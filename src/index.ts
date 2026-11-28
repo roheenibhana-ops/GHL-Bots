@@ -362,6 +362,21 @@ export default {
       }
       return json({ looked: rows.length, kept: keep.length, parked: park.length, customers: keep.filter((k) => k.kind === "customer").length, recentQuotes: keep.filter((k) => k.kind === "recent_quote").length, sample: keep.slice(0, 2).map((k) => k.body) });
     }
+    // Read only: one page of Santa's Lights Jobber clients, counted by how well they know the business.
+    if (url.pathname === "/admin/lights/count") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const after = url.searchParams.get("after") || null;
+      const d = await gql<{ clients: { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { isArchived: boolean; phones: { number: string; smsStopped: boolean }[]; quotes: { nodes: { createdAt: string; sentAt: string | null; quoteStatus: string }[] }; jobs: { nodes: { completedAt: string | null; jobStatus: string }[] } }[] } }>(env, "lights",
+        `query($after: String) { clients(first: 50, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { isArchived phones { number smsStopped } quotes(first: 20) { nodes { createdAt sentAt quoteStatus } } jobs(first: 10) { nodes { completedAt jobStatus } } } } }`, { after });
+      const out: { kind: string; phone: string | null; stopped: boolean; lastQuote: string | null; lastJob: string | null }[] = [];
+      for (const c of d.clients.nodes) {
+        const ph = c.phones.find((p) => !p.smsStopped) ?? c.phones[0];
+        const lastJob = c.jobs.nodes.map((j) => j.completedAt).filter((x): x is string => !!x).sort().pop() ?? null;
+        const lastQuote = c.quotes.nodes.map((q) => q.sentAt || q.createdAt).filter(Boolean).sort().pop() ?? null;
+        out.push({ kind: lastJob ? "customer" : lastQuote ? "quoted" : "none", phone: normalizePhone(ph?.number) ?? null, stopped: c.phones.length > 0 && c.phones.every((p) => p.smsStopped), lastQuote, lastJob });
+      }
+      return json({ total: d.clients.totalCount, next: d.clients.pageInfo.hasNextPage ? d.clients.pageInfo.endCursor : null, clients: out });
+    }
     if (url.pathname === "/admin/pilot/approve-batch" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { campaign?: string; count?: number };
