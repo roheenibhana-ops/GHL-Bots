@@ -27,3 +27,11 @@ describe("promo deadlines", () => {
     expect(systemPrompt({ firstName: "Al" } as never)).toContain("No end date has been set");
   });
 });
+
+it("reads the date from the new wording and does not repeat it", async () => {
+  const { withPromoNote } = await import("../src/batch");
+  const body = "Hi Al, it's Clark from Dunzo Gutters. We're running a Winter Ready special through Dec 15.\nReply STOP to opt out.";
+  expect(withPromoNote(body, deadlineNote("2026-12-15"))).toBe(body);
+  expect(deadlineFor(body, "", new Date("2026-11-28T18:00:00Z"))).toBe("2026-12-15");
+  expect(withPromoNote("Hi Al. Reply STOP to opt out.", deadlineNote("2026-12-15"))).toContain("Price good through December 15.");
+});

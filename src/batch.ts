@@ -32,6 +32,9 @@ export function planBatch(o: { cap: number; sentToday: number; msSinceMidnight: 
 export function withPromoNote(body: string, note: string | undefined): string {
   const n = (note ?? "").trim();
   if (!n || body.includes(n)) return body;
+  // The text already gives the date in its own words, like "through Dec 15": do not repeat it.
+  const m = /through ([A-Z][a-z]+) (\d{1,2})/.exec(n);
+  if (m && new RegExp(`through ${m[1].slice(0, 3)}[a-z]*\\.? ${m[2]}\\b`).test(body)) return body;
   return /Reply STOP to opt out\.?\s*$/.test(body) ? body.replace(/\s*Reply STOP to opt out\.?\s*$/, ` ${n} Reply STOP to opt out.`) : `${body} ${n}`;
 }
 

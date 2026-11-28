@@ -20,9 +20,9 @@ export function deadlineNote(iso: string | undefined | null): string {
  * Falls back to the campaign default for people texted before deadlines existed. Returns an ISO date or null.
  */
 export function deadlineFor(opening: string | undefined | null, defaultIso: string | undefined | null, now = new Date()): string | null {
-  const m = /good through ([A-Z][a-z]+) (\d{1,2})/.exec(opening ?? "");
+  const m = /through ([A-Z][a-z]+)\.? (\d{1,2})/.exec(opening ?? "");
   if (m) {
-    const mi = MONTHS.indexOf(m[1]);
+    const mi = MONTHS.findIndex((x) => x.slice(0, 3) === m[1].slice(0, 3));
     if (mi >= 0) {
       let year = now.getUTCFullYear();
       // A January deadline read in December belongs to next year.
