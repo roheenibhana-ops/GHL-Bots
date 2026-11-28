@@ -341,23 +341,24 @@ export default {
     // Re-checks the queued promo texts against Jobber: keeps past customers and recent quotes (with a line saying why we are texting), parks everyone else.
     if (url.pathname === "/admin/pilot/requalify" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      const b = (await req.json()) as { campaign?: string; dryRun?: boolean; limit?: number };
+      const b = (await req.json()) as { campaign?: string; dryRun?: boolean; limit?: number; from?: string; quoteDays?: number; offset?: number };
       const { requalify, PROMO_V3 } = await import("./requalify");
       const { renderMessage } = await import("./pilot");
       const { plainPunctuation } = await import("./bot");
       const camp = encodeURIComponent(b.campaign ?? "pilot-2");
-      const rows = await sb<{ id: string; account: Account; contact_name: string | null; phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${camp}&status=eq.approved&body=not.ilike.${encodeURIComponent("*back in*")}&select=id,account,contact_name,phone_e164&order=id.asc&limit=${Math.min(Number(b.limit ?? 30), 30)}`);
+      const rows = await sb<{ id: string; account: Account; contact_name: string | null; phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${camp}&status=eq.${b.from === "parked" ? "parked" : "approved"}${b.from === "parked" ? "" : `&body=not.ilike.${encodeURIComponent("*back in*")}`}&select=id,account,contact_name,phone_e164&order=id.asc&limit=${Math.min(Number(b.limit ?? 30), 30)}&offset=${Math.max(0, Number(b.offset ?? 0))}`);
       const phones = [...new Set(rows.map((r) => r.phone_e164).filter(Boolean))];
       const found = phones.length ? await findClientsByPhones(env, "dunzo", phones) : new Map();
       const keep: { id: string; body: string; kind: string }[] = [], park: string[] = [];
       for (const r of rows) {
-        const q = requalify(found.get(r.phone_e164) ?? [], r.phone_e164);
+        const q = requalify(found.get(r.phone_e164) ?? [], r.phone_e164, new Date(), Math.min(Math.max(Number(b.quoteDays ?? 365), 30), 1500));
         if (!q.keep) { park.push(r.id); continue; }
         keep.push({ id: r.id, kind: q.kind, body: plainPunctuation(renderMessage(PROMO_V3.replace("{history}", q.line), (r.contact_name ?? "").split(" ")[0], r.account)) });
       }
       if (!b.dryRun) {
-        if (park.length) await sb(env, "PATCH", `messages?id=in.(${park.join(",")})&status=eq.approved`, { status: "parked" }, "return=minimal");
-        for (const k of keep) await sb(env, "PATCH", `messages?id=eq.${k.id}&status=eq.approved`, { body: k.body }, "return=minimal");
+        const st = b.from === "parked" ? "parked" : "approved";
+        if (park.length && st === "approved") await sb(env, "PATCH", `messages?id=in.(${park.join(",")})&status=eq.approved`, { status: "parked" }, "return=minimal");
+        for (const k of keep) await sb(env, "PATCH", `messages?id=eq.${k.id}&status=eq.${st}`, { body: k.body, status: "approved" }, "return=minimal");
       }
       return json({ looked: rows.length, kept: keep.length, parked: park.length, customers: keep.filter((k) => k.kind === "customer").length, recentQuotes: keep.filter((k) => k.kind === "recent_quote").length, sample: keep.slice(0, 2).map((k) => k.body) });
     }

@@ -9,12 +9,12 @@ const when = (iso: string, now: Date) => { const d = new Date(iso); return MONTH
  * Keep: past customers (a finished job) and anyone we quoted in the last 12 months. Everyone else is parked:
  * people who never dealt with Dunzo are the ones who say STOP and report spam.
  */
-export function requalify(clients: JClient[], phone: string, now = new Date()): { keep: boolean; kind: "customer" | "recent_quote" | "none"; line: string } {
+export function requalify(clients: JClient[], phone: string, now = new Date(), quoteDays = 365): { keep: boolean; kind: "customer" | "recent_quote" | "none"; line: string } {
   const mine = clients.filter((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone));
   const done = mine.flatMap((c) => c.jobs.nodes ?? []).map((j) => j.completedAt).filter((x): x is string => !!x).sort().pop();
   if (done) return { keep: true, kind: "customer", line: `We were out at your place back in ${when(done, now)}.` };
   const quoted = mine.flatMap((c) => c.quotes.nodes).map((q) => q.sentAt || q.createdAt).filter((x): x is string => !!x).sort().pop();
-  if (quoted && now.getTime() - Date.parse(quoted) < 365 * 86_400_000) return { keep: true, kind: "recent_quote", line: `You asked us about your gutters back in ${when(quoted, now)}.` };
+  if (quoted && now.getTime() - Date.parse(quoted) < quoteDays * 86_400_000) return { keep: true, kind: "recent_quote", line: `You asked us about your gutters back in ${when(quoted, now)}.` };
   return { keep: false, kind: "none", line: "" };
 }
 
