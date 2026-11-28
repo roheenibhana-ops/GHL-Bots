@@ -11,7 +11,7 @@ import { createGutterQuote, linkMessage } from "./quote";
 import { botAllowed, inSendWindow, isStopMessage, normalizePhone } from "./safety";
 import type { Account, Env } from "./types";
 
-export interface InboundPayload { contactId?: string; locationId?: string; body?: string; direction?: string; firstName?: string; phone?: string; attachments?: unknown }
+export interface InboundPayload { contactId?: string; locationId?: string; body?: string; direction?: string; firstName?: string; phone?: string; attachments?: unknown; /** Dry runs only: act as if this promo text had just been sent from the Lights number. */ testLightsPromo?: string }
 type Row = { direction: "inbound" | "outbound"; body: string };
 
 /**
@@ -110,7 +110,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   let viaLights = false;
   if (account !== "dunzo") {
     const promo = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(p.contactId)}&account=eq.lights&campaign=eq.${encodeURIComponent(env.BATCH_CAMPAIGN ?? "pilot-2")}&status=eq.sent&select=id&limit=1`);
-    if (!promo.length) return { ...log, skipped: "lights account is not handled by the sales bot yet" };
+    if (!promo.length && !(dryRun && p.testLightsPromo)) return { ...log, skipped: "lights account is not handled by the sales bot yet" };
     viaLights = true;
   }
 
@@ -144,7 +144,8 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
     return { skipped: `conversation is ${conv.status}` };
   }
   const rows = await sb<Row[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(p.contactId)}&status=in.(sent,received)&order=created_at.asc&select=direction,body&limit=40`);
-  const built = buildHistory(rows.concat(dryRun ? [{ direction: "inbound" as const, body }] : []));
+  const opener: Row[] = dryRun && p.testLightsPromo && !rows.length ? [{ direction: "outbound", body: p.testLightsPromo }] : [];
+  const built = buildHistory(opener.concat(rows, dryRun ? [{ direction: "inbound" as const, body }] : []));
   if (!built.history.length) return { skipped: "nothing new to answer" };
   const facts: BotFacts = {
     ...(conv?.facts ?? {}),
