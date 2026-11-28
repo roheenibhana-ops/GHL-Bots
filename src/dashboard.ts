@@ -58,6 +58,8 @@ export const DASH_HTML = String.raw`<!doctype html>
 .plan-big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}.plan-big small{font-size:13px;font-weight:500;color:var(--mute);margin-left:6px}
 .pbar{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--line);gap:2px}
 .pbar i{display:block;height:100%;transition:width .6s}.pbar .s{background:var(--brand)}.pbar .a{background:var(--vio)}.pbar .w{background:var(--blue)}.pbar .h{background:var(--warn)}
+.srct{margin-top:12px;display:grid;gap:6px}.srow{display:grid;grid-template-columns:2.4fr repeat(5,1fr);gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg,#f6f7f9)}.srow.sh{background:none;padding:0 12px;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.snm{display:flex;align-items:center;gap:8px;font-weight:600}.snm i{width:10px;height:10px;border-radius:50%;flex:none}.snum{font-variant-numeric:tabular-nums;font-weight:600}.snum.bad{color:var(--bad,#c0392b)}
+@media(max-width:700px){.srow{grid-template-columns:repeat(3,1fr)}.srow.sh{display:none}.snm{grid-column:1/-1}.snum::before{content:attr(data-l);display:block;font-size:11px;font-weight:400;color:var(--mute)}}
 .pleg{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 16px;font-size:13px;color:var(--mute)}.pleg b{color:var(--ink);font-variant-numeric:tabular-nums}
 .pleg span:before{content:'';display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;background:var(--c)}
 .pdays{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
@@ -281,6 +283,12 @@ function vOverview(p){
  var pc=el('div','card');pc.style.marginTop='16px';p.appendChild(pc);
  var qc=el('div','card');qc.style.marginTop='16px';qc.appendChild(el('h3',null,'Promo queue ('+s.BATCH_CAMPAIGN+')'));
  var qg=el('div','grid g4');[['Waiting for approval',q.waiting],['Approved, to send',q.approved],['Sent',q.sent],['Held or failed',q.held+q.failed]].forEach(function(x){qg.appendChild(el('div','kpi',null,[el('div','n',String(x[1])),el('div','l',x[0])]))});qc.appendChild(qg);p.appendChild(qc);
+ if(S.sources&&S.sources.length){var sc=el('div','card');sc.style.marginTop='16px';sc.appendChild(el('h3',null,'Where they came from'));sc.appendChild(el('div','sub','Each list the promo goes to, by the database it came from. Replied counts people who answered and did not opt out.'));
+  var cols=['var(--brand)','var(--vio)','var(--blue)','var(--warn)'];
+  var tb=el('div','srct');var hr=el('div','srow sh');['List','Sent','To send','Held back','Replied','Opted out'].forEach(function(h){hr.appendChild(el('div',null,h))});tb.appendChild(hr);
+  S.sources.forEach(function(x,i){var r=el('div','srow');var nm=el('div','snm',null,[el('i')]);nm.firstChild.style.background=cols[i%4];nm.appendChild(document.createTextNode(x.source));r.appendChild(nm);
+   [x.sent,x.toSend,x.held,x.replied,x.optedOut].forEach(function(v,k){var c=el('div','snum',String(v));c.setAttribute('data-l',['Sent','To send','Held back','Replied','Opted out'][k]);if(k===4&&x.sent&&v/x.sent>0.04)c.className='snum bad';r.appendChild(c)});tb.appendChild(r)});
+  sc.appendChild(tb);p.appendChild(sc)}
  api('/admin/dash/inbox'+accQ()).then(function(d){var need=d.rows.filter(function(r){return r.status==='handed_off'||r.waiting}).slice(0,6);
   if(!need.length)left.appendChild(el('div','empty','Nothing needs you right now.'));
   need.forEach(function(r){left.appendChild(rowFor(r,true))})});

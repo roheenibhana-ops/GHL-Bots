@@ -129,8 +129,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const [convs, today, queue] = await Promise.all([
         sb<Conv[]>(env, "GET", "conversations?select=contact_id,account,status,facts,updated_at&order=updated_at.desc&limit=500" + af),
         sb<{ direction: string; status: string; campaign: string }[]>(env, "GET", `messages?or=(created_at.gte.${dayStart},sent_at.gte.${dayStart})&status=neq.archived&select=direction,status,campaign&limit=2000${af}`),
-        sbAll<{ status: string }>(env, `messages?campaign=eq.${enc(eff.BATCH_CAMPAIGN)}&select=status&order=id.asc${af}`),
+        sbAll<{ status: string; account: string; segment: string | null; contact_id: string }>(env, `messages?campaign=eq.${enc(eff.BATCH_CAMPAIGN)}&select=status,account,segment,contact_id&order=id.asc${af}`),
       ]);
+      const stops = new Set((await sbAll<{ contact_id: string }>(env, "optouts?select=contact_id&order=contact_id.asc").catch(() => [])).map((o) => o.contact_id));
+      const talked = new Set(convs.map((c) => c.contact_id));
       const byStatus: Record<string, number> = {};
       for (const c of convs) byStatus[c.status] = (byStatus[c.status] ?? 0) + 1;
       const q: Record<string, number> = {};
@@ -146,6 +148,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           promoSent: today.filter((m) => m.campaign === eff.BATCH_CAMPAIGN && m.status === "sent").length,
         },
         conversations: { total: convs.length, active: byStatus.active ?? 0, withTeam: byStatus.handed_off ?? 0, closed: byStatus.closed ?? 0, quotes, approved },
+        sources: promoSources(queue, talked, stops),
         queue: { waiting: q.pending_approval ?? 0, approved: q.approved ?? 0, sent: q.sent ?? 0, held: q.held ?? 0, failed: q.failed ?? 0, skipped: q.skipped ?? 0 },
       });
     }
@@ -664,4 +667,33 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
   } catch (e) {
     return json({ error: (e as Error).message }, 502);
   }
+}
+
+/** Which list a promo text came from, by the account it goes from and its segment. Pure. */
+export function sourceOf(account: string, segment: string | null): string {
+  const seg = segment ?? "";
+  if (seg.startsWith("import-dunzo")) return "Dunzo Jobber, added to GoHighLevel";
+  if (seg.startsWith("import-lights")) return "Santa's Lights Jobber, added to GoHighLevel";
+  if (seg.startsWith("lights-") || account === "lights") return "Santa's Lights Jobber, already in GoHighLevel";
+  return "Dunzo GoHighLevel list";
+}
+
+export const SOURCE_ORDER = ["Dunzo GoHighLevel list", "Santa's Lights Jobber, already in GoHighLevel", "Dunzo Jobber, added to GoHighLevel", "Santa's Lights Jobber, added to GoHighLevel"];
+
+/** Promo counts for each list: sent, still to send, held back, replied (has a conversation) and opted out. Pure. */
+export function promoSources(rows: { status: string; account: string; segment: string | null; contact_id: string }[], talked: Set<string>, stops: Set<string>) {
+  const by = new Map<string, { source: string; sent: number; toSend: number; held: number; replied: number; optedOut: number }>();
+  for (const name of SOURCE_ORDER) by.set(name, { source: name, sent: 0, toSend: 0, held: 0, replied: 0, optedOut: 0 });
+  for (const r of rows) {
+    const name = sourceOf(r.account, r.segment);
+    const x = by.get(name) ?? { source: name, sent: 0, toSend: 0, held: 0, replied: 0, optedOut: 0 };
+    by.set(name, x);
+    if (r.status === "sent") {
+      x.sent++;
+      if (stops.has(r.contact_id)) x.optedOut++;
+      else if (talked.has(r.contact_id)) x.replied++;
+    } else if (r.status === "approved" || r.status === "sending") x.toSend++;
+    else if (r.status === "held" || r.status === "parked" || r.status === "failed") x.held++;
+  }
+  return [...by.values()].filter((x) => x.sent + x.toSend + x.held > 0);
 }

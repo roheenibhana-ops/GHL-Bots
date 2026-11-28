@@ -19,3 +19,14 @@ it("words the Lights list by what they did with Santa's Lights", () => {
   expect(lightsLine(c({}), "+19165550100", now).kind).toBe("none");
   expect(LIGHTS_PROMO).not.toMatch(/[–—-]/);
 });
+
+import { promoSources, sourceOf } from "../src/dash";
+it("sorts promo texts by the database they came from", () => {
+  expect(sourceOf("dunzo", "lost")).toBe("Dunzo GoHighLevel list");
+  expect(sourceOf("lights", "lights-quoted")).toBe("Santa's Lights Jobber, already in GoHighLevel");
+  expect(sourceOf("dunzo", "import-dunzo-customer")).toBe("Dunzo Jobber, added to GoHighLevel");
+  expect(sourceOf("lights", "import-lights-quoted")).toBe("Santa's Lights Jobber, added to GoHighLevel");
+  const s = promoSources([{ status: "sent", account: "dunzo", segment: "lost", contact_id: "a" }, { status: "sent", account: "dunzo", segment: "lost", contact_id: "b" }, { status: "approved", account: "lights", segment: "lights-customer", contact_id: "c" }], new Set(["a", "b"]), new Set(["b"]));
+  expect(s[0]).toEqual({ source: "Dunzo GoHighLevel list", sent: 2, toSend: 0, held: 0, replied: 1, optedOut: 1 });
+  expect(s[1].toSend).toBe(1);
+});
