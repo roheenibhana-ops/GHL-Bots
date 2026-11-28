@@ -400,11 +400,24 @@ export default {
       if (rows.length && !b.dryRun) await sb(env, "POST", "messages", rows, "return=minimal");
       return json({ queued: b.dryRun ? 0 : rows.length, wouldQueue: rows.length, out });
     }
+    // Read only: which of up to 30 phones already have a contact in one company's GoHighLevel.
+    if (url.pathname === "/admin/ghl/has" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; phones?: string[] };
+      const { ghlRaw } = await import("./ghl");
+      const creds = credsFor(env, b.account === "lights" ? "lights" : "dunzo");
+      const out: Record<string, boolean | null> = {};
+      for (const ph of (b.phones ?? []).slice(0, 30)) {
+        const r = await ghlRaw<{ contact?: { id: string } | null }>(creds, "GET", `/contacts/search/duplicate?locationId=${creds.locationId}&number=${encodeURIComponent(ph)}`).catch(() => undefined);
+        out[ph] = r === undefined ? null : !!r.contact?.id;
+      }
+      return json(out);
+    }
     // Read only: one page of Santa's Lights Jobber clients, counted by how well they know the business.
     if (url.pathname === "/admin/lights/count") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const after = url.searchParams.get("after") || null;
-      const d = await gql<{ clients: { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { isArchived: boolean; phones: { number: string; smsStopped: boolean }[]; quotes: { nodes: { createdAt: string; sentAt: string | null; quoteStatus: string }[] }; jobs: { nodes: { completedAt: string | null; jobStatus: string }[] } }[] } }>(env, "lights",
+      const d = await gql<{ clients: { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { isArchived: boolean; phones: { number: string; smsStopped: boolean }[]; quotes: { nodes: { createdAt: string; sentAt: string | null; quoteStatus: string }[] }; jobs: { nodes: { completedAt: string | null; jobStatus: string }[] } }[] } }>(env, url.searchParams.get("account") === "dunzo" ? "dunzo" : "lights",
         `query($after: String) { clients(first: 50, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { isArchived phones { number smsStopped } quotes(first: 20) { nodes { createdAt sentAt quoteStatus } } jobs(first: 10) { nodes { completedAt jobStatus } } } } }`, { after });
       const out: { kind: string; phone: string | null; stopped: boolean; lastQuote: string | null; lastJob: string | null }[] = [];
       for (const c of d.clients.nodes) {
