@@ -305,10 +305,10 @@ function rowFor(r,toInbox){var tone=r.status==='handed_off'?'o':(r.stage==='Appr
  row.onclick=function(){openId=r.contactId;view='inbox';nav();$('title').textContent='Inbox';render()};return row}
 function vInbox(p){
  var wrap=el('div');var chips=el('div','chips');
- [['all','All'],['team','With the team'],['waiting','Customer waiting'],['quote','Quote sent'],['active','Active'],['closed','Closed']].forEach(function(f){var c=el('button','chip'+(filter===f[0]?' on':''),f[1]);c.onclick=function(){filter=f[0];render()};chips.appendChild(c)});
+ [['all','All'],['team','With the team'],['waiting','Customer waiting'],['quote','Quote sent'],['active','Active'],['closed','Closed'],['optout','Opted out']].forEach(function(f){var c=el('button','chip'+(filter===f[0]?' on':''),f[1]);c.onclick=function(){filter=f[0];render()};chips.appendChild(c)});
  var split=el('div','split');var list=el('div','card'),lst=el('div','list');list.appendChild(lst);var thread=el('div','card');split.appendChild(list);split.appendChild(thread);wrap.appendChild(chips);wrap.appendChild(split);p.appendChild(wrap);
  thread.appendChild(el('div','empty','Pick a conversation to read it.'));
- api('/admin/dash/inbox'+accQ()).then(function(d){var rows=d.rows.filter(function(r){return filter==='all'||(filter==='team'&&r.status==='handed_off')||(filter==='waiting'&&r.waiting)||(filter==='quote'&&(r.stage==='Quote sent'||r.stage==='Approved'))||(filter==='active'&&r.status==='active')||(filter==='closed'&&r.status==='closed')});
+ api('/admin/dash/inbox'+accQ()).then(function(d){var rows=d.rows.filter(function(r){if(filter==='optout')return r.optedOut;if(r.optedOut)return false;return filter==='all'||(filter==='team'&&r.status==='handed_off')||(filter==='waiting'&&r.waiting)||(filter==='quote'&&(r.stage==='Quote sent'||r.stage==='Approved'))||(filter==='active'&&r.status==='active')||(filter==='closed'&&r.status==='closed')});
   if(!rows.length)lst.appendChild(el('div','empty','No conversations here yet.'));
   rows.forEach(function(r){var x=rowFor(r);x.onclick=function(){openId=r.contactId;openConv(thread)};lst.appendChild(x)});if(openId)openConv(thread)})}
 function openConv(box){box.textContent='';box.appendChild(el('div','empty','Loading...'));

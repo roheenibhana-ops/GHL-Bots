@@ -154,7 +154,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         sb<Conv[]>(env, "GET", "conversations?select=contact_id,account,status,facts,updated_at&order=updated_at.desc&limit=300" + af),
         sb<Msg[]>(env, "GET", "messages?status=in.(sent,received,queued_hours)&direction=in.(inbound,outbound)&order=created_at.desc&limit=900&select=contact_id,direction,status,campaign,body,created_at,sent_at,contact_name" + af),
       ]);
-      return json({ rows: buildInbox(convs, msgs) });
+      const opted = new Set((await sbAll<{ contact_id: string }>(env, "optouts?select=contact_id&order=contact_id.asc").catch(() => [])).map((o) => o.contact_id));
+      return json({ rows: buildInbox(convs, msgs).map((r) => ({ ...r, optedOut: opted.has(r.contactId) })) });
     }
 
     if (p === "/admin/dash/conversation") {
