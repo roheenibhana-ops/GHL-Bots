@@ -88,12 +88,14 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   // 1. Opt-outs come first, for everyone, in every mode.
   if (isStopMessage(body)) {
     if (!dryRun) {
-      await sb(env, "POST", "messages", { account, contact_id: p.contactId, direction: "inbound", body, status: "received", campaign: "bot" }, "return=minimal").catch(() => undefined);
+      const who = await getContact(creds, p.contactId).catch(() => null);
+      const name = [who?.firstName, who?.lastName].filter(Boolean).join(" ") || p.firstName || null;
+      await sb(env, "POST", "messages", { account, contact_id: p.contactId, direction: "inbound", body, status: "received", campaign: "bot", contact_name: name }, "return=minimal").catch(() => undefined);
       await setDnd(creds, p.contactId);
       await addTags(creds, p.contactId, ["bot-opted-out"]);
       await sb(env, "POST", "optouts", { account, contact_id: p.contactId }, "resolution=ignore-duplicates,return=minimal");
       await propagateOptOut(env, account, normalizePhone(p.phone));
-      await sb(env, "POST", "conversations?on_conflict=contact_id", { contact_id: p.contactId, account, status: "closed", updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+      await sb(env, "POST", "conversations?on_conflict=contact_id", { contact_id: p.contactId, account, status: "closed", ...(name ? { facts: { firstName: name } } : {}), updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
     }
     return { optedOut: true };
   }

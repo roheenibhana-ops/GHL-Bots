@@ -354,6 +354,22 @@ export default {
       const creds = credsFor(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo");
       try { return json({ ok: true, data: await ghlRaw(creds, "GET", path.replace("{loc}", creds.locationId)) }); } catch (e) { return json({ ok: false, error: (e as Error).message.slice(0, 400) }); }
     }
+    // Fills in the name on conversations that have none (people who only ever sent STOP), so the inbox shows who they are.
+    if (url.pathname === "/admin/fix-names" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const rows = await sb<{ contact_id: string; account: Account; facts: Record<string, unknown> | null }[]>(env, "GET", "conversations?select=contact_id,account,facts&limit=500");
+      const todo = rows.filter((r) => !r.facts?.firstName).slice(0, 30);
+      let fixed = 0;
+      for (const r of todo) {
+        const c = await getContact(credsFor(env, r.account), r.contact_id).catch(() => null);
+        const name = [c?.firstName, c?.lastName].filter(Boolean).join(" ");
+        if (!name) continue;
+        await sb(env, "PATCH", `conversations?contact_id=eq.${encodeURIComponent(r.contact_id)}`, { facts: { ...(r.facts ?? {}), firstName: name } }, "return=minimal");
+        await sb(env, "PATCH", `messages?contact_id=eq.${encodeURIComponent(r.contact_id)}&contact_name=is.null`, { contact_name: name }, "return=minimal").catch(() => undefined);
+        fixed++;
+      }
+      return json({ checked: todo.length, fixed, left: rows.filter((r) => !r.facts?.firstName).length - fixed });
+    }
     if (url.pathname === "/admin/lookup") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const { lookupCustomer } = await import("./lookup");
@@ -564,6 +580,7 @@ export default {
     }
     await sendQueuedReplies(env).catch(() => undefined); // bot replies held overnight
     await syncApprovals(env).catch(() => undefined);
+    await (await import("./stages")).sendThanks(env).catch(() => undefined);
     await runDailyBatch(env).catch(() => undefined);
     await runDash(env).catch(() => undefined);
   },

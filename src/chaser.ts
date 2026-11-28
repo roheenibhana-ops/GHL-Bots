@@ -1,7 +1,7 @@
 import { runAgent } from "./agents";
 import { isBlackout } from "./batch";
 import { plainPunctuation, replyProblems, type BotFacts } from "./bot";
-import { sb } from "./db";
+import { sb, sbAll } from "./db";
 import { credsFor, getContact, sendSms } from "./ghl";
 import { deadlineFor, deadlinePassed, formatDeadline } from "./deadline";
 import { voiceBlock } from "./voice";
@@ -26,7 +26,7 @@ export interface Target { kind: "promo" | "quote"; contactId: string; account: A
  * Promo: one follow up, a few days after the offer, only if they never replied.
  * Quote: up to two follow ups after a quote went out, only while the customer is quiet and the quote is not approved.
  */
-export function pickTargets(o: { promos: Promo[]; convs: Conv[]; msgs: Msg[]; now: number; promoDays: number; maxQuoteFollowUps: number }): Target[] {
+export function pickTargets(o: { promos: Promo[]; convs: Conv[]; msgs: Msg[]; now: number; promoDays: number; maxQuoteFollowUps: number; optedOut?: Set<string> }): Target[] {
   const by = new Map<string, Msg[]>();
   for (const m of o.msgs) { if (!by.has(m.contact_id)) by.set(m.contact_id, []); by.get(m.contact_id)!.push(m); }
   const when = (m: Msg) => new Date(m.sent_at ?? m.created_at).getTime();
@@ -34,7 +34,7 @@ export function pickTargets(o: { promos: Promo[]; convs: Conv[]; msgs: Msg[]; no
   const convBy = new Map(o.convs.map((c) => [c.contact_id, c]));
 
   for (const p of o.promos) {
-    if (!p.sent_at) continue;
+    if (!p.sent_at || o.optedOut?.has(p.contact_id)) continue;
     const sent = new Date(p.sent_at).getTime();
     if (o.now - sent < o.promoDays * DAY || o.now - sent > 14 * DAY) continue;
     const ms = by.get(p.contact_id) ?? [];
@@ -46,7 +46,7 @@ export function pickTargets(o: { promos: Promo[]; convs: Conv[]; msgs: Msg[]; no
 
   for (const c of o.convs) {
     const f = c.facts ?? {};
-    if (c.status !== "active" || !f.quoteId || f.approvedAt) continue;
+    if (c.status !== "active" || !f.quoteId || f.approvedAt || o.optedOut?.has(c.contact_id)) continue;
     if (f.dashHoldUntil && f.dashHoldUntil > o.now) continue; // they asked for time: leave them be
     const ms = (by.get(c.contact_id) ?? []).filter((m) => ["sent", "received"].includes(m.status)).sort((a, b) => when(a) - when(b));
     const last = ms[ms.length - 1];
@@ -112,6 +112,12 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
   const campaign = env.BATCH_CAMPAIGN ?? "pilot-2";
   const since = new Date(now.getTime() - 16 * DAY).toISOString();
 
+  // ---- 0. Anyone who said STOP never hears from Dash: drop any follow up still waiting for them ----
+  const optedOut = new Set((await sbAll<{ contact_id: string }>(env, "optouts?select=contact_id&order=contact_id.asc")).map((r) => r.contact_id));
+  const waiting = await sb<{ id: string; contact_id: string }[]>(env, "GET", `messages?campaign=eq.${DASH_CAMPAIGN}&status=in.(pending_approval,approved)&select=id,contact_id&limit=500`);
+  const drop = waiting.filter((w) => optedOut.has(w.contact_id)).map((w) => w.id);
+  if (drop.length) await sb(env, "PATCH", `messages?id=in.(${drop.join(",")})&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal");
+
   // ---- 1. Send what has been approved (at most two a run) ----
   const ready = await sb<{ id: string; account: Account; contact_id: string; body: string; created_at: string; segment: string | null }[]>(env, "GET", `messages?campaign=eq.${DASH_CAMPAIGN}&status=eq.approved&order=created_at.asc&limit=2&select=id,account,contact_id,body,created_at,segment`);
   for (const m of ready) {
@@ -123,7 +129,7 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
       const tags = (c.tags ?? []).map((x) => x.toLowerCase());
       const replied = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(m.contact_id)}&direction=eq.inbound&created_at=gt.${enc(m.created_at)}&select=id&limit=1`);
       const [conv] = await sb<Conv[]>(env, "GET", `conversations?contact_id=eq.${enc(m.contact_id)}&select=contact_id,account,status,facts&limit=1`);
-      const stop = isSmsDnd(c) || NEVER_TEXT_TAGS.some((x) => tags.includes(x)) || replied.length > 0 || conv?.status === "closed" || conv?.status === "handed_off" || !!conv?.facts?.approvedAt;
+      const stop = optedOut.has(m.contact_id) || isSmsDnd(c) || NEVER_TEXT_TAGS.some((x) => tags.includes(x)) || replied.length > 0 || conv?.status === "closed" || conv?.status === "handed_off" || !!conv?.facts?.approvedAt;
       if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); result.skipped++; continue; }
       await sendSms(creds, m.contact_id, m.body);
       await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString() }, "return=minimal");
@@ -139,7 +145,7 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
   const ids = [...new Set([...promos.map((p) => p.contact_id), ...convs.filter((c) => c.facts?.quoteId).map((c) => c.contact_id)])].slice(0, 150);
   if (!ids.length) return result;
   const msgs = await sb<Msg[]>(env, "GET", `messages?contact_id=in.(${ids.map(enc).join(",")})&status=neq.archived&order=created_at.asc&limit=2000&select=contact_id,direction,campaign,status,body,created_at,sent_at`);
-  let targets = pickTargets({ promos, convs, msgs, now: now.getTime(), promoDays: Number(env.DASH_PROMO_DAYS ?? 3), maxQuoteFollowUps: 2 });
+  let targets = pickTargets({ promos, convs, msgs, now: now.getTime(), promoDays: Number(env.DASH_PROMO_DAYS ?? 3), maxQuoteFollowUps: 2, optedOut });
 
   // A quote follow up only makes sense while the quote is still waiting in Jobber.
   const quoteIds = targets.filter((t) => t.kind === "quote").map((t) => convs.find((c) => c.contact_id === t.contactId)?.facts?.quoteId).filter((x): x is string => !!x);

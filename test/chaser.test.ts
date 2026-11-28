@@ -47,3 +47,14 @@ describe("when Dash sends by himself", () => {
     expect(dashMode("off", "2026-11-30", "2026-12-05")).toBe("off");
   });
 });
+
+describe("people who said STOP", () => {
+  it("never get a follow up from Dash", () => {
+    const p = [promo("a", "2026-11-24T16:20:00Z")];
+    expect(pick({ promos: p }).map((t) => t.contactId)).toEqual(["a"]);
+    expect(pick({ promos: p, optedOut: new Set(["a"]) })).toEqual([]);
+    const c = [conv("q", { quoteId: "Q1", firstName: "Sam" })];
+    const m = [msg("q", "outbound", "bot", "2026-11-26T10:00:00Z")];
+    expect(pick({ convs: c, msgs: m, optedOut: new Set(["q"]) })).toEqual([]);
+  });
+});

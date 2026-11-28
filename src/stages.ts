@@ -1,5 +1,5 @@
 import { sb } from "./db";
-import { addNote, addTags, createOpportunity, credsFor, getContact, getPipelines, listOpportunities, moveOpportunity } from "./ghl";
+import { addNote, addTags, createOpportunity, credsFor, getContact, getPipelines, listOpportunities, moveOpportunity, sendSms } from "./ghl";
 import { quoteStatuses } from "./stats";
 import type { BotFacts } from "./bot";
 import { OUR_NOTE_PREFIX } from "./profile";
@@ -53,6 +53,36 @@ export async function setStage(env: Env, account: "dunzo" | "lights", contactId:
 }
 
 /** Looks at Jobber for quotes the bot created. When one is approved, moves the opportunity to Quote Approved. Runs from the cron. */
+/**
+ * The thank you text when a customer approves their quote. Once per customer, only in sending hours, never to anyone who opted out.
+ * Covers customers the bot quoted. The GoHighLevel thank you agent ignores them (they carry the winter promo tag), so nobody else thanks them.
+ */
+export async function sendThanks(env: Env, max = 3): Promise<number> {
+  const { inSendWindow, isSmsDnd } = await import("./safety");
+  const { AGENT_TEXT } = await import("./flows");
+  if (!inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) return 0;
+  const since = Date.now() - 4 * 86_400_000;
+  const rows = await sb<{ contact_id: string; account: "dunzo" | "lights"; facts: (BotFacts & { approvedAt?: string; thankedAt?: string }) | null }[]>(env, "GET", "conversations?select=contact_id,account,facts&order=updated_at.desc&limit=200");
+  const due = rows.filter((r) => r.facts?.approvedAt && !r.facts.thankedAt && Date.parse(r.facts.approvedAt) > since).slice(0, max);
+  let sent = 0;
+  for (const r of due) {
+    const facts = { ...r.facts!, thankedAt: new Date().toISOString() };
+    // Claim first, so two runs can never thank the same person twice.
+    await sb(env, "PATCH", `conversations?contact_id=eq.${encodeURIComponent(r.contact_id)}`, { facts }, "return=minimal");
+    const creds = credsFor(env, r.account);
+    const opted = await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${encodeURIComponent(r.contact_id)}&select=contact_id&limit=1`);
+    const c = await getContact(creds, r.contact_id).catch(() => null);
+    const tags = (c?.tags ?? []).map((t) => t.toLowerCase());
+    if (!c || opted.length || isSmsDnd(c) || tags.includes("bot-opted-out")) continue;
+    const first = (c.firstName || r.facts!.firstName || "").split(" ")[0];
+    const text = AGENT_TEXT[r.account].approved(first);
+    await sendSms(creds, r.contact_id, text);
+    await sb(env, "POST", "messages", { account: r.account, contact_id: r.contact_id, direction: "outbound", body: text, status: "sent", sent_at: new Date().toISOString(), campaign: "thanks", contact_name: [c.firstName, c.lastName].filter(Boolean).join(" ") || null }, "return=minimal");
+    sent++;
+  }
+  return sent;
+}
+
 export async function syncApprovals(env: Env): Promise<{ checked: number; approved: number }> {
   const rows = await sb<{ contact_id: string; account: "dunzo" | "lights"; facts: BotFacts & { approvedAt?: string } | null }[]>(env, "GET", "conversations?select=contact_id,account,facts&order=updated_at.desc&limit=200");
   const pending = rows.filter((r) => r.facts?.quoteId && !r.facts.approvedAt && r.account === "dunzo").slice(0, 10);
