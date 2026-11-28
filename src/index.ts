@@ -374,7 +374,7 @@ export default {
       const { ghlRaw } = await import("./ghl");
       const camp = env.BATCH_CAMPAIGN ?? "pilot-2";
       const phones = [...new Set((b.phones ?? []).map((x) => normalizePhone(x)).filter((x): x is string => !!x))].slice(0, 20);
-      const have = phones.length ? await sb<{ phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(camp)}&phone_e164=in.(${phones.map(encodeURIComponent).join(",")})&select=phone_e164`) : [];
+      const have = phones.length ? await sb<{ phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(camp)}&status=in.(approved,pending_approval,sending,sent,held)&phone_e164=in.(${phones.map(encodeURIComponent).join(",")})&select=phone_e164`) : [];
       const onList = new Set(have.map((h) => h.phone_e164));
       // STOP carries across both companies: anyone who opted out on either number is left off.
       const known = phones.length ? await sb<{ contact_id: string; phone_e164: string }[]>(env, "GET", `messages?phone_e164=in.(${phones.map(encodeURIComponent).join(",")})&select=contact_id,phone_e164&limit=500`) : [];
