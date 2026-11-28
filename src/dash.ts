@@ -190,7 +190,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     if (p === "/admin/dash/send" && req.method === "POST") {
-      const b = (await req.json()) as { contactId?: string; message?: string };
+      const b = (await req.json()) as { contactId?: string; message?: string; keepBot?: boolean };
       const message = (b.message ?? "").trim();
       if (!b.contactId || !message || message.length > 600) return json({ error: "A contact and a message under 600 characters are needed" }, 400);
       const [conv] = await sb<Conv[]>(env, "GET", `conversations?contact_id=eq.${enc(b.contactId)}&select=contact_id,account,status,facts,updated_at&limit=1`);
@@ -199,7 +199,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const c = await getContact(creds, b.contactId);
       if (isSmsDnd(c)) return json({ error: "That customer opted out of texts. Not sending." }, 409);
       await sendSms(creds, b.contactId, message);
-      await sb(env, "POST", "messages", { account, contact_id: b.contactId, direction: "outbound", body: message, status: "sent", campaign: "human", sent_at: new Date().toISOString() }, "return=minimal");
+      await sb(env, "POST", "messages", { account, contact_id: b.contactId, direction: "outbound", body: message, status: "sent", campaign: b.keepBot ? "bot" : "human", sent_at: new Date().toISOString() }, "return=minimal");
+      // A nudge sent on the bot's behalf: the bot keeps the conversation, so it answers their reply.
+      if (b.keepBot) return json({ ok: true, botKeepsIt: true });
       // A person has joined in: the bot stays quiet on this customer until someone resumes it.
       await addTags(creds, b.contactId, ["bot-paused"]).catch(() => undefined);
       if (conv) await sb(env, "PATCH", `conversations?contact_id=eq.${enc(b.contactId)}`, { status: "handed_off", updated_at: new Date().toISOString() }, "return=minimal");
