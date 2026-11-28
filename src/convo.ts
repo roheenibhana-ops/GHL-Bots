@@ -116,7 +116,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
 
   const contact = await getContact(creds, p.contactId);
   const tags = lc(contact.tags);
-  if (!botAllowed(env.BOT_MODE, env.BOT_TAG, tags)) return { skipped: "the bot only acts on contacts tagged bot-test (or the campaign tag when live)" };
+  if (!(dryRun && p.testLightsPromo) && !botAllowed(env.BOT_MODE, env.BOT_TAG, tags)) return { skipped: "the bot only acts on contacts tagged bot-test (or the campaign tag when live)" };
   const who = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "A customer";
   if (tags.includes("bot-paused") || tags.includes("bot-needs-human")) {
     if (!dryRun) {
