@@ -283,7 +283,7 @@ function vOverview(p){
  var pc=el('div','card');pc.style.marginTop='16px';p.appendChild(pc);
  var qc=el('div','card');qc.style.marginTop='16px';qc.appendChild(el('h3',null,'Promo queue ('+s.BATCH_CAMPAIGN+')'));
  var qg=el('div','grid g4');[['Waiting for approval',q.waiting],['Approved, to send',q.approved],['Sent',q.sent],['Held or failed',q.held+q.failed]].forEach(function(x){qg.appendChild(el('div','kpi',null,[el('div','n',String(x[1])),el('div','l',x[0])]))});qc.appendChild(qg);p.appendChild(qc);
- if(S.sources&&S.sources.length){var sc=el('div','card');sc.style.marginTop='16px';sc.appendChild(el('h3',null,'Where they came from'));sc.appendChild(el('div','sub','Each list the promo goes to, by the database it came from. Replied counts people who answered and did not opt out.'));
+ if(S.sources&&S.sources.length){var sc=el('div','card');sc.style.marginTop='16px';sc.appendChild(el('h3',null,'Where they came from'));var sx=el('div','sub','Each list the promo goes to, by the database it came from. Replied counts people who answered and did not opt out.');sx.style.whiteSpace='normal';sc.appendChild(sx);
   var cols=['var(--brand)','var(--vio)','var(--blue)','var(--warn)'];
   var tb=el('div','srct');var hr=el('div','srow sh');['List','Sent','To send','Held back','Replied','Opted out'].forEach(function(h){hr.appendChild(el('div',null,h))});tb.appendChild(hr);
   S.sources.forEach(function(x,i){var r=el('div','srow');var nm=el('div','snm',null,[el('i')]);nm.firstChild.style.background=cols[i%4];nm.appendChild(document.createTextNode(x.source));r.appendChild(nm);
