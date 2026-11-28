@@ -452,6 +452,21 @@ export default {
       if (rows.length) await sb(env, "POST", "messages", rows, "return=minimal");
       return json({ queued: rows.length, out });
     }
+    // Contact clean up: deletes the listed spam contacts and tags others for a person to review. Up to 40 ids a call.
+    // Never touches a contact the app has messages or a conversation for.
+    if (url.pathname === "/admin/ghl/cleanup" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; deleteIds?: string[]; tagIds?: string[]; tag?: string };
+      const { ghlRaw } = await import("./ghl");
+      const creds = credsFor(env, b.account === "lights" ? "lights" : "dunzo");
+      const del = (b.deleteIds ?? []).slice(0, 40), tag = (b.tagIds ?? []).slice(0, 40 - del.length);
+      const all = [...del, ...tag].filter((x) => /^[A-Za-z0-9]{10,40}$/.test(x));
+      const used = all.length ? new Set([...(await sb<{ contact_id: string }[]>(env, "GET", `messages?contact_id=in.(${all.join(",")})&select=contact_id`)), ...(await sb<{ contact_id: string }[]>(env, "GET", `conversations?contact_id=in.(${all.join(",")})&select=contact_id`))].map((r) => r.contact_id)) : new Set<string>();
+      const out: Record<string, string> = {};
+      for (const id of del) out[id] = used.has(id) ? "kept: the app has messages for it" : await ghlRaw(creds, "DELETE", `/contacts/${id}`).then(() => "deleted", (e) => "failed: " + (e as Error).message.slice(0, 80));
+      for (const id of tag) out[id] = await addTags(creds, id, [b.tag || "no-contact-details"]).then(() => "tagged", (e) => "failed: " + (e as Error).message.slice(0, 80));
+      return json(out);
+    }
     // Read only: which of up to 30 phones already have a contact in one company's GoHighLevel.
     if (url.pathname === "/admin/ghl/has" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
