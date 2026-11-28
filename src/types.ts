@@ -44,6 +44,8 @@ export interface Env {
   DASH_PROMO_DAYS?: string;
   /** When DASH_MODE is auto, follow ups still wait for approval until this date (YYYY-MM-DD, Sacramento). */
   DASH_AUTO_FROM?: string;
+  /** "on": Dash also follows up people who never replied to the promo. Off by default. */
+  DASH_PROMO_FOLLOWUPS?: string;
   /** Dates (Pacific, YYYY-MM-DD, comma separated) when no promo or follow up texts are sent. */
   BLACKOUT_DATES?: string;
   /** GHL user id to make the owner of each contact a promo is sent to, when they have no owner yet. */

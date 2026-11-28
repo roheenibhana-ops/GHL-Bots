@@ -33,6 +33,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "PROMO_DEADLINE", group: "Promo texts", label: "Offer deadline for the next texts", help: "A date like 2026-12-15. Each promo text sent from now on says the price is good through this date, and each customer is held to the date in their own text. Change it before each new batch.", type: "text" },
   { key: "BATCH_CAMPAIGN", group: "Promo texts", label: "Campaign name", help: "Which campaign the daily sender releases. Leave as it is unless you made a new one.", type: "text" },
   { key: "DASH_MODE", group: "Follow ups (Dash)", label: "Follow ups", help: "Off: Dash does nothing. Approve: Dash writes follow ups and they wait on the Approvals page for you. Auto: they send by themselves.", type: "select", options: ["off", "approve", "auto"] },
+  { key: "DASH_PROMO_FOLLOWUPS", group: "Follow ups (Dash)", label: "Also chase people who never replied to the promo", help: "Off: Dash only follows up people who have a quote. On: he also sends one nudge to anyone who got the promo and never answered. A second unwanted text is what makes people say STOP, so keep this off unless the list is people who know you.", type: "select", options: ["off", "on"] },
   { key: "DASH_AUTO_FROM", group: "Follow ups (Dash)", label: "Start sending by himself on (date)", help: "Only matters when Follow ups is set to Auto. Until this date, like 2026-11-30, his follow ups still wait on the Approvals page. Leave empty to start straight away.", type: "text" },
   { key: "DASH_PROMO_DAYS", group: "Follow ups (Dash)", label: "Days before following up a promo with no reply", help: "How many days after the promo text Dash waits before one follow up.", type: "number" },
   { key: "WINDOW_START", group: "Hours", label: "Start texting at (hour, 0 to 23)", help: "Pacific time. 8 means 8am.", type: "number" },
@@ -72,6 +73,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.DAILY_CAP_DATES !== undefined) o.DAILY_CAP_DATES = map.DAILY_CAP_DATES;
   set("DASH_MODE", map.DASH_MODE);
   set("DASH_PROMO_DAYS", map.DASH_PROMO_DAYS);
+  set("DASH_PROMO_FOLLOWUPS", map.DASH_PROMO_FOLLOWUPS);
   if (map.DASH_AUTO_FROM !== undefined) o.DASH_AUTO_FROM = map.DASH_AUTO_FROM;
   if (map.BLACKOUT_DATES !== undefined) o.BLACKOUT_DATES = map.BLACKOUT_DATES;
   set("PROMO_OWNER_ID", map.PROMO_OWNER_ID);
@@ -205,6 +207,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     DASH_MODE: map.DASH_MODE ?? e.DASH_MODE ?? "off",
     DASH_PROMO_DAYS: map.DASH_PROMO_DAYS ?? e.DASH_PROMO_DAYS ?? "3",
     DASH_AUTO_FROM: map.DASH_AUTO_FROM ?? e.DASH_AUTO_FROM ?? "",
+    DASH_PROMO_FOLLOWUPS: map.DASH_PROMO_FOLLOWUPS ?? e.DASH_PROMO_FOLLOWUPS ?? "off",
     BLACKOUT_DATES: map.BLACKOUT_DATES ?? e.BLACKOUT_DATES ?? "",
     PROMO_OWNER_ID: map.PROMO_OWNER_ID ?? e.PROMO_OWNER_ID ?? "",
     WINDOW_START: map.WINDOW_START ?? e.BOT_START_HOUR ?? "8",

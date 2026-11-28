@@ -145,7 +145,13 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
   const ids = [...new Set([...promos.map((p) => p.contact_id), ...convs.filter((c) => c.facts?.quoteId).map((c) => c.contact_id)])].slice(0, 150);
   if (!ids.length) return result;
   const msgs = await sb<Msg[]>(env, "GET", `messages?contact_id=in.(${ids.map(enc).join(",")})&status=neq.archived&order=created_at.asc&limit=2000&select=contact_id,direction,campaign,status,body,created_at,sent_at`);
-  let targets = pickTargets({ promos, convs, msgs, now: now.getTime(), promoDays: Number(env.DASH_PROMO_DAYS ?? 3), maxQuoteFollowUps: 2, optedOut });
+  // Silent promo recipients are only chased when the owner switches that on: a second unwanted text is what drives STOPs.
+  const chasePromos = env.DASH_PROMO_FOLLOWUPS === "on";
+  if (!chasePromos) {
+    const old = await sb<{ id: string }[]>(env, "GET", `messages?campaign=eq.${DASH_CAMPAIGN}&segment=eq.promo&status=in.(pending_approval,approved)&select=id&limit=200`);
+    if (old.length) await sb(env, "PATCH", `messages?id=in.(${old.map((o) => o.id).join(",")})&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal");
+  }
+  let targets = pickTargets({ promos: chasePromos ? promos : [], convs, msgs, now: now.getTime(), promoDays: Number(env.DASH_PROMO_DAYS ?? 3), maxQuoteFollowUps: 2, optedOut });
 
   // A quote follow up only makes sense while the quote is still waiting in Jobber.
   const quoteIds = targets.filter((t) => t.kind === "quote").map((t) => convs.find((c) => c.contact_id === t.contactId)?.facts?.quoteId).filter((x): x is string => !!x);
