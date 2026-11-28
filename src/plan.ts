@@ -57,7 +57,7 @@ export function buildPlan(o: {
   const dl = formatDeadline(o.deadline) ? (o.deadline as string) : null;
   return {
     days,
-    totals: { sent: count.sent ?? 0, toSend: (count.approved ?? 0) + (count.sending ?? 0), waiting: count.pending_approval ?? 0, held: (count.held ?? 0) + (count.skipped ?? 0) + (count.failed ?? 0), all: o.rows.length },
+    totals: { sent: count.sent ?? 0, toSend: (count.approved ?? 0) + (count.sending ?? 0), waiting: count.pending_approval ?? 0, held: (count.held ?? 0) + (count.skipped ?? 0) + (count.failed ?? 0) + (count.parked ?? 0), all: o.rows.length },
     finish, finishLabel: finish ? label(finish) : null,
     deadline: dl, deadlineLabel: dl ? label(dl) : null,
     late: !!(finish && dl && finish > dl),
