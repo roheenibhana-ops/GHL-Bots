@@ -47,6 +47,11 @@ export function capForDate(base: number, special: string | undefined, today: str
   return base;
 }
 
+/** The opt out brake: too many STOPs among recent promo texts. Pure. */
+export function brakeTripped(sent: number, stops: number, limit = 0.04, minSent = 25): boolean {
+  return sent >= minSent && stops / sent > limit;
+}
+
 /** True when today (a Pacific date, YYYY-MM-DD) is on the list of days with no sending. */
 export function isBlackout(list: string | undefined, today: string): boolean {
   return (list ?? "").split(",").map((x) => x.trim()).includes(today);
@@ -67,6 +72,20 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
   if (!(cap > 0)) return { skipped: "DAILY_CAP is not set" };
   if (env.START_ON && today < env.START_ON) return { skipped: `waiting for the start date ${env.START_ON}` };
   if (isBlackout(env.BLACKOUT_DATES, today)) return { skipped: `no sending today (${today} is a day off)` };
+  // Opt out brake: carriers and GoHighLevel suspend numbers whose opt out rate runs high (a healthy rate is under 2%).
+  // If more than 4% of the last 3 days' promo texts ended in STOP, sending switches itself off and the team is told.
+  const recent = await sb<{ contact_id: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(campaign)}&status=eq.sent&sent_at=gte.${new Date(now.getTime() - 3 * 86_400_000).toISOString()}&select=contact_id&limit=1000`);
+  if (recent.length) {
+    const ids = [...new Set(recent.map((r) => r.contact_id))];
+    const stops = (await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.slice(0, 300).map(encodeURIComponent).join(",")})&select=contact_id`)).length;
+    if (brakeTripped(ids.length, stops, Number(env.OPTOUT_BRAKE ?? 0.04))) {
+      const { saveSetting } = await import("./settings");
+      await saveSetting(env, "SENDING_ENABLED", "false");
+      const { alertTeam } = await import("./convo");
+      await alertTeam(env, `Promo texts paused automatically: ${stops} of the last ${ids.length} people texted replied STOP (${Math.round((stops / ids.length) * 100)}%). Above 2% risks the number being suspended. Check the list before switching sending back on.`).catch(() => undefined);
+      return { skipped: `opt out brake: ${stops} of ${ids.length} opted out` };
+    }
+  }
   const ms = pacificMsSinceMidnight(now);
   const dayStart = new Date(now.getTime() - ms).toISOString();
   const enc = encodeURIComponent(campaign);

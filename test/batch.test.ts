@@ -46,3 +46,10 @@ describe("promo note", () => {
     expect(withPromoNote(body, undefined)).toBe(body);
   });
 });
+
+import { brakeTripped } from "../src/batch";
+it("switches sending off when too many people say STOP", () => {
+  expect(brakeTripped(57, 11)).toBe(true);
+  expect(brakeTripped(60, 2)).toBe(false);
+  expect(brakeTripped(10, 3)).toBe(false); // too few sent to judge
+});

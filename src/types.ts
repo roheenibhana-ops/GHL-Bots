@@ -37,6 +37,8 @@ export interface Env {
   VOICE_PROFILE?: string;
   /** Special daily limits for single dates, like "2026-11-27:100,2026-12-01:50". */
   DAILY_CAP_DATES?: string;
+  /** Promo sending switches itself off when more than this share of recent texts end in STOP (default 0.04). */
+  OPTOUT_BRAKE?: string;
   /** Dash, the follow up agent: off | approve (drafts wait for you) | auto. */
   DASH_MODE?: string;
   DASH_PROMO_DAYS?: string;
