@@ -31,6 +31,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "PROMO_OWNER_ID", group: "Promo texts", label: "Owner for promo leads (GHL user ID)", help: "Each contact a promo is sent to gets this GHL user as its owner, replacing any owner it had. Set to Clark.", type: "text" },
   { key: "BLACKOUT_DATES", group: "Promo texts", label: "No sending on these dates", help: "Holidays and days off, Pacific time, like 2026-11-26,2026-12-25. No promo or follow up texts go out on these dates. Customers who text us still get an answer.", type: "text" },
   { key: "PROMO_DEADLINE", group: "Promo texts", label: "Offer deadline for the next texts", help: "A date like 2026-12-15. Each promo text sent from now on says the price is good through this date, and each customer is held to the date in their own text. Change it before each new batch.", type: "text" },
+  { key: "PROMO_DEADLINE_STEPS", group: "Promo texts", label: "Later deadlines for later texts", help: "Pairs of dates: texts sent on or after the first date say the price is good through the second. Like 2026-12-13:2026-12-31,2027-01-05:2027-01-31. Each customer is still held to the date in their own text.", type: "text" },
   { key: "BATCH_CAMPAIGN", group: "Promo texts", label: "Campaign name", help: "Which campaign the daily sender releases. Leave as it is unless you made a new one.", type: "text" },
   { key: "DASH_MODE", group: "Follow ups (Dash)", label: "Follow ups", help: "Off: Dash does nothing. Approve: Dash writes follow ups and they wait on the Approvals page for you. Auto: they send by themselves.", type: "select", options: ["off", "approve", "auto"] },
   { key: "DASH_PROMO_FOLLOWUPS", group: "Follow ups (Dash)", label: "Also chase people who never replied to the promo", help: "Off: Dash only follows up people who have a quote. On: he also sends one nudge to anyone who got the promo and never answered. A second unwanted text is what makes people say STOP, so keep this off unless the list is people who know you.", type: "select", options: ["off", "on"] },
@@ -70,6 +71,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   set("BATCH_CAMPAIGN", map.BATCH_CAMPAIGN);
   set("START_ON", map.START_ON);
   if (map.PROMO_DEADLINE !== undefined) o.PROMO_DEADLINE = map.PROMO_DEADLINE;
+  if (map.PROMO_DEADLINE_STEPS !== undefined) o.PROMO_DEADLINE_STEPS = map.PROMO_DEADLINE_STEPS;
   if (map.DAILY_CAP_DATES !== undefined) o.DAILY_CAP_DATES = map.DAILY_CAP_DATES;
   set("DASH_MODE", map.DASH_MODE);
   set("DASH_PROMO_DAYS", map.DASH_PROMO_DAYS);
@@ -204,6 +206,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     DAILY_CAP_DATES: map.DAILY_CAP_DATES ?? e.DAILY_CAP_DATES ?? "",
     START_ON: map.START_ON ?? e.START_ON ?? "",
     PROMO_DEADLINE: map.PROMO_DEADLINE ?? e.PROMO_DEADLINE ?? "",
+    PROMO_DEADLINE_STEPS: map.PROMO_DEADLINE_STEPS ?? e.PROMO_DEADLINE_STEPS ?? "",
     DASH_MODE: map.DASH_MODE ?? e.DASH_MODE ?? "off",
     DASH_PROMO_DAYS: map.DASH_PROMO_DAYS ?? e.DASH_PROMO_DAYS ?? "3",
     DASH_AUTO_FROM: map.DASH_AUTO_FROM ?? e.DASH_AUTO_FROM ?? "",
@@ -227,6 +230,7 @@ export function validSetting(key: string, value: string): string | null {
   }
   if (key === "DASH_AUTO_FROM") return value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value) ? null : "Use a date like 2026-11-30";
   if (key === "PROMO_DEADLINE") return value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value) ? null : "Use a date like 2026-12-15";
+  if (key === "PROMO_DEADLINE_STEPS") return value === "" || /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}){0,10}$/.test(value) ? null : "Use pairs like 2026-12-13:2026-12-31, separated by commas";
   if (key === "DAILY_CAP_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}:\d{1,4}(,\s*\d{4}-\d{2}-\d{2}:\d{1,4}){0,20}$/.test(value) ? null : "Use a date and a number like 2026-11-27:100";
   if (key === "BLACKOUT_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}){0,30}$/.test(value) ? null : "Use dates like 2026-11-26, separated by commas";
   if (def.type === "text" && !/^[A-Za-z0-9_-]{1,40}$/.test(value)) return "Letters, numbers, dashes only";

@@ -400,6 +400,58 @@ export default {
       if (rows.length && !b.dryRun) await sb(env, "POST", "messages", rows, "return=minimal");
       return json({ queued: b.dryRun ? 0 : rows.length, wouldQueue: rows.length, out });
     }
+    // Brings Jobber clients who are missing from a company's GoHighLevel across, and queues the promo for them.
+    // Up to 10 phones a call. Adds the contact (tagged with where they came from), then queues the text in that
+    // company's wording. Skips anyone already on the promo list, anyone who said STOP on either number or in Jobber,
+    // and anyone without a quote or job at that company.
+    if (url.pathname === "/admin/jobber/import" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; phones?: string[]; dryRun?: boolean };
+      const account: Account = b.account === "lights" ? "lights" : "dunzo";
+      const { lightsLine, LIGHTS_PROMO, requalify, PROMO_V3 } = await import("./requalify");
+      const { renderMessage } = await import("./pilot");
+      const { plainPunctuation } = await import("./bot");
+      const { ghlRaw } = await import("./ghl");
+      const camp = env.BATCH_CAMPAIGN ?? "pilot-2";
+      const phones = [...new Set((b.phones ?? []).map((x) => normalizePhone(x)).filter((x): x is string => !!x))].slice(0, 10);
+      const inList = (col: string) => `${col}=in.(${phones.map(encodeURIComponent).join(",")})`;
+      const skip = new Set((phones.length ? await sb<{ phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(camp)}&status=in.(approved,pending_approval,sending,sent,held)&${inList("phone_e164")}&select=phone_e164`) : []).map((h) => h.phone_e164));
+      const known = phones.length ? await sb<{ contact_id: string; phone_e164: string }[]>(env, "GET", `messages?${inList("phone_e164")}&select=contact_id,phone_e164&limit=500`) : [];
+      const ids = [...new Set(known.map((k) => k.contact_id))];
+      const stopped = ids.length ? new Set((await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.map(encodeURIComponent).join(",")})&select=contact_id`)).map((o) => o.contact_id)) : new Set<string>();
+      for (const k of known) if (stopped.has(k.contact_id)) skip.add(k.phone_e164);
+      type JC = { id: string; firstName: string | null; lastName: string | null; companyName: string | null; isCompany: boolean; emails: { address: string; primary: boolean }[]; billingAddress: { street1: string | null; city: string | null; province: string | null; postalCode: string | null } | null; phones: { number: string; normalizedPhoneNumber?: string | null; smsStopped: boolean }[]; quotes: { nodes: { quoteStatus: string; sentAt: string | null; createdAt: string | null; title: string | null }[] }; jobs: { totalCount: number; nodes: { jobStatus: string; completedAt: string | null }[] } };
+      const todo = phones.filter((x) => !skip.has(x));
+      const vars: Record<string, string> = {};
+      const q = todo.map((ph, k) => { vars[`p${k}`] = ph.replace(/^\+1/, ""); return `c${k}: clients(searchTerm: $p${k}, searchFields: [PHONES], first: 5) { nodes { id firstName lastName companyName isCompany emails { address primary } billingAddress { street1 city province postalCode } phones { number normalizedPhoneNumber smsStopped } quotes(first: 20) { nodes { quoteStatus sentAt createdAt title } } jobs(first: 10) { totalCount nodes { jobStatus completedAt } } } }`; }).join("\n");
+      const d = todo.length ? await gql<Record<string, { nodes: JC[] }>>(env, account, `query(${todo.map((_, k) => `$p${k}: String`).join(", ")}) { ${q} }`, vars) : {};
+      const creds = credsFor(env, account);
+      const out: { phone: string; result: string; body?: string }[] = phones.filter((x) => skip.has(x)).map((phone) => ({ phone, result: "already on the list or opted out" }));
+      const rows: Record<string, unknown>[] = [];
+      for (const [k, phone] of todo.entries()) {
+        const mine = (d[`c${k}`]?.nodes ?? []).filter((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone));
+        if (!mine.length) { out.push({ phone, result: "not found in Jobber" }); continue; }
+        if (mine.some((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone && p.smsStopped))) { out.push({ phone, result: "texts stopped in Jobber" }); continue; }
+        let line = "", kind = "";
+        if (account === "lights") { const h = lightsLine(mine as never, phone); kind = h.kind; line = h.line; }
+        else { const h = requalify(mine as never, phone, new Date(), 730); kind = h.kind; line = h.line; }
+        if (!line) { out.push({ phone, result: "no quote or job in the last 2 years" }); continue; }
+        const c = mine[0];
+        const first = c.isCompany && !c.firstName ? "" : (c.firstName ?? "").trim();
+        const email = (c.emails.find((e) => e.primary) ?? c.emails[0])?.address;
+        const a = c.billingAddress;
+        const body = plainPunctuation(renderMessage((account === "lights" ? LIGHTS_PROMO : PROMO_V3).replace("{history}", line), first, account));
+        if (b.dryRun) { out.push({ phone, result: `would add and queue (${kind})`, body }); continue; }
+        const tags = ["jobber-import", `from-jobber-${account}`];
+        const up = await ghlRaw<{ contact?: { id: string } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, phone, firstName: c.firstName ?? undefined, lastName: c.lastName ?? undefined, companyName: c.companyName ?? undefined, email: email || undefined, address1: a?.street1 || undefined, city: a?.city || undefined, state: a?.province || undefined, postalCode: a?.postalCode || undefined, source: `Jobber import (${account === "lights" ? "Santa's Lights" : "Dunzo"})`, tags }).catch((e) => ({ error: (e as Error).message }));
+        const id = (up as { contact?: { id: string } }).contact?.id;
+        if (!id) { out.push({ phone, result: "could not add to GoHighLevel: " + String((up as { error?: string }).error ?? "").slice(0, 120) }); continue; }
+        rows.push({ account, contact_id: id, direction: "outbound", body, status: "approved", campaign: camp, segment: `import-${account}-${kind}`, contact_name: [c.firstName, c.lastName].filter(Boolean).join(" ") || c.companyName || null, phone_e164: phone });
+        out.push({ phone, result: `added and queued (${kind})`, body });
+      }
+      if (rows.length) await sb(env, "POST", "messages", rows, "return=minimal");
+      return json({ queued: rows.length, out });
+    }
     // Read only: which of up to 30 phones already have a contact in one company's GoHighLevel.
     if (url.pathname === "/admin/ghl/has" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

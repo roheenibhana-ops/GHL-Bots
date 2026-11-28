@@ -27,6 +27,8 @@ export function deadlineFor(opening: string | undefined | null, defaultIso: stri
       let year = now.getUTCFullYear();
       // A January deadline read in December belongs to next year.
       if (mi < now.getUTCMonth() - 6) year += 1;
+      // A December deadline read in January belongs to last year.
+      if (mi > now.getUTCMonth() + 6) year -= 1;
       return `${year}-${String(mi + 1).padStart(2, "0")}-${String(Number(m[2])).padStart(2, "0")}`;
     }
   }
@@ -37,4 +39,28 @@ export function deadlineFor(opening: string | undefined | null, defaultIso: stri
 export function deadlinePassed(iso: string, now = new Date()): boolean {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
   return today > iso;
+}
+
+/**
+ * The deadline to print in a promo text sent today (a Pacific date). Later sends get a later date, from steps like
+ * "2026-12-13:2026-12-31,2027-01-05:2027-01-31" (sent on or after the first date, good through the second). Pure.
+ */
+export function promoDeadline(base: string | undefined | null, steps: string | undefined | null, today: string): string | null {
+  let out = formatDeadline(base) ? (base as string).trim() : null;
+  const list = (steps ?? "").split(",").map((x) => x.trim().split(":")).filter((x) => x.length === 2 && formatDeadline(x[0]) && formatDeadline(x[1])).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [from, until] of list) if (today >= from) out = until;
+  return out;
+}
+
+/** The last deadline any promo text can carry: the base or the latest step. */
+export function lastDeadline(base: string | undefined | null, steps: string | undefined | null): string | null {
+  return promoDeadline(base, steps, "9999-12-31");
+}
+
+/** Puts a deadline into a promo text in place of the one it was drafted with ("through Dec 15" becomes "through Dec 31"). Pure. */
+export function withDeadline(body: string, iso: string | null): string {
+  const d = formatDeadline(iso);
+  if (!d) return body;
+  const [month, day] = d.split(" ");
+  return body.replace(/through (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}\b/, `through ${month.slice(0, 3)} ${day}`);
 }

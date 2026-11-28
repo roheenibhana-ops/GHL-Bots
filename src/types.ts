@@ -25,6 +25,8 @@ export interface Env {
   START_ON?: string;
   /** The promo deadline for texts sent from now on (YYYY-MM-DD). Change it for each batch. */
   PROMO_DEADLINE?: string;
+  /** Later deadlines for later sends, like 2026-12-13:2026-12-31,2027-01-05:2027-01-31. */
+  PROMO_DEADLINE_STEPS?: string;
   /** "off" stops the flow watcher. It only ever reads. */
   FLOWS_WATCH?: string;
   /** CompanyCam access token. Read only use. */
