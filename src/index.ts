@@ -362,6 +362,44 @@ export default {
       }
       return json({ looked: rows.length, kept: keep.length, parked: park.length, customers: keep.filter((k) => k.kind === "customer").length, recentQuotes: keep.filter((k) => k.kind === "recent_quote").length, sample: keep.slice(0, 2).map((k) => k.body) });
     }
+    // Queues the Dunzo promo for Santa's Lights clients, to go from the Lights number. Up to 20 phones a call.
+    // Finds each person in Lights GoHighLevel (never creates a contact), words the text from their Lights history,
+    // and skips anyone already on the promo list, with DND on, or with no quote or job at Lights.
+    if (url.pathname === "/admin/lights/queue" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { phones?: string[]; dryRun?: boolean; status?: string };
+      const { lightsLine, LIGHTS_PROMO } = await import("./requalify");
+      const { renderMessage } = await import("./pilot");
+      const { plainPunctuation } = await import("./bot");
+      const { ghlRaw } = await import("./ghl");
+      const camp = env.BATCH_CAMPAIGN ?? "pilot-2";
+      const phones = [...new Set((b.phones ?? []).map((x) => normalizePhone(x)).filter((x): x is string => !!x))].slice(0, 20);
+      const have = phones.length ? await sb<{ phone_e164: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(camp)}&phone_e164=in.(${phones.map(encodeURIComponent).join(",")})&select=phone_e164`) : [];
+      const onList = new Set(have.map((h) => h.phone_e164));
+      // STOP carries across both companies: anyone who opted out on either number is left off.
+      const known = phones.length ? await sb<{ contact_id: string; phone_e164: string }[]>(env, "GET", `messages?phone_e164=in.(${phones.map(encodeURIComponent).join(",")})&select=contact_id,phone_e164&limit=500`) : [];
+      const ids = [...new Set(known.map((k) => k.contact_id))];
+      const stopped = ids.length ? new Set((await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.map(encodeURIComponent).join(",")})&select=contact_id`)).map((o) => o.contact_id)) : new Set<string>();
+      for (const k of known) if (stopped.has(k.contact_id)) onList.add(k.phone_e164);
+      const todo = phones.filter((x) => !onList.has(x));
+      const found = todo.length ? await findClientsByPhones(env, "lights", todo) : new Map();
+      const creds = credsFor(env, "lights");
+      const out: { phone: string; result: string; body?: string }[] = phones.filter((x) => onList.has(x)).map((phone) => ({ phone, result: "already on the list or opted out" }));
+      const rows: Record<string, unknown>[] = [];
+      for (const phone of todo) {
+        const h = lightsLine(found.get(phone) ?? [], phone);
+        if (h.kind === "none") { out.push({ phone, result: "no quote or job at Lights" }); continue; }
+        const r = await ghlRaw<{ contact?: { id: string; firstName?: string; lastName?: string; dnd?: boolean; dndSettings?: unknown; timezone?: string } | null }>(creds, "GET", `/contacts/search/duplicate?locationId=${creds.locationId}&number=${encodeURIComponent(phone)}`).catch(() => ({ contact: null }));
+        const c = r.contact;
+        if (!c?.id) { out.push({ phone, result: "not in Lights GoHighLevel" }); continue; }
+        if (isSmsDnd(c as never)) { out.push({ phone, result: "DND on" }); continue; }
+        const body = plainPunctuation(renderMessage(LIGHTS_PROMO.replace("{history}", h.line), c.firstName, "lights"));
+        rows.push({ account: "lights", contact_id: c.id, direction: "outbound", body, status: b.status === "pending_approval" ? "pending_approval" : "approved", campaign: camp, segment: `lights-${h.kind}`, contact_name: [c.firstName, c.lastName].filter(Boolean).join(" ") || null, phone_e164: phone, timezone: c.timezone ?? null });
+        out.push({ phone, result: `queued (${h.kind})`, body });
+      }
+      if (rows.length && !b.dryRun) await sb(env, "POST", "messages", rows, "return=minimal");
+      return json({ queued: b.dryRun ? 0 : rows.length, wouldQueue: rows.length, out });
+    }
     // Read only: one page of Santa's Lights Jobber clients, counted by how well they know the business.
     if (url.pathname === "/admin/lights/count") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

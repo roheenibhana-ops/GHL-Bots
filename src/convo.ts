@@ -106,7 +106,13 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
     log.photo = r.skipped;
   }
   // The bot speaks as Dunzo Gutters, so it only handles the Dunzo account for now.
-  if (account !== "dunzo") return { ...log, skipped: "lights account is not handled by the sales bot yet" };
+  // The one exception: Santa's Lights clients who got the Dunzo promo from the Lights number. Gus answers them there.
+  let viaLights = false;
+  if (account !== "dunzo") {
+    const promo = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(p.contactId)}&account=eq.lights&campaign=eq.${encodeURIComponent(env.BATCH_CAMPAIGN ?? "pilot-2")}&status=eq.sent&select=id&limit=1`);
+    if (!promo.length) return { ...log, skipped: "lights account is not handled by the sales bot yet" };
+    viaLights = true;
+  }
 
   const contact = await getContact(creds, p.contactId);
   const tags = lc(contact.tags);
@@ -143,6 +149,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   const facts: BotFacts = {
     ...(conv?.facts ?? {}),
     firstName: contact.firstName || p.firstName,
+    ...(viaLights ? { viaLights: true } : {}),
     opening: built.opening ?? conv?.facts?.opening,
     address: conv?.facts?.address ?? (contact.address1 && contact.postalCode ? { street1: contact.address1, city: contact.city ?? "", province: contact.state ?? "CA", postalCode: contact.postalCode } : undefined),
   };

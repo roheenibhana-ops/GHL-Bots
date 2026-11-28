@@ -59,7 +59,7 @@ export function isBlackout(list: string | undefined, today: string): boolean {
 
 const NEVER_TEXT_TAGS = ["bot-paused", "bot-needs-human", "bot-opted-out"];
 
-type Row = { id: string; account: Account; contact_id: string; body: string };
+type Row = { id: string; account: Account; contact_id: string; body: string; phone_e164: string | null };
 
 /** Sends today's share of approved campaign texts. Does nothing unless sending is enabled and a daily cap is set. */
 export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> {
@@ -94,7 +94,7 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
   const n = planBatch({ cap, sentToday, msSinceMidnight: ms, startHour: Number(env.QUIET_END_HOUR), endHour: Number(env.QUIET_START_HOUR), maxPerRun: Number(env.BATCH_MAX_PER_RUN ?? 8) });
   if (n === 0) return { skipped: "nothing due this run", sentToday, cap };
 
-  const rows = await sb<Row[]>(env, "GET", `messages?campaign=eq.${enc}&status=eq.approved&order=created_at.asc&limit=${n}&select=id,account,contact_id,body`);
+  const rows = await sb<Row[]>(env, "GET", `messages?campaign=eq.${enc}&status=eq.approved&order=created_at.asc&limit=${n}&select=id,account,contact_id,body,phone_e164`);
   const result = { sent: 0, skipped: 0, held: 0, failed: 0, sentToday, cap };
   for (const m of rows) {
     // Claim first: only one run can ever send a given message.
@@ -103,7 +103,9 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
     try {
       // Never text the same person twice in one campaign, whatever the list says.
       const prior = await sb<{ id: string }[]>(env, "GET", `messages?campaign=eq.${enc}&contact_id=eq.${encodeURIComponent(m.contact_id)}&status=in.(sent,sending)&id=neq.${m.id}&select=id&limit=1`);
-      if (prior.length) {
+      // The same phone can be on both companies' lists (two contacts, one person): only ever one promo per number.
+      const samePhone = m.phone_e164 ? await sb<{ id: string }[]>(env, "GET", `messages?campaign=eq.${enc}&phone_e164=eq.${encodeURIComponent(m.phone_e164)}&status=in.(sent,sending)&id=neq.${m.id}&select=id&limit=1`) : [];
+      if (prior.length || samePhone.length) {
         await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal");
         result.skipped++;
         continue;
@@ -118,7 +120,8 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
       }
       // Always look in Jobber right before sending: no promo to someone with an open quote, an existing cleaning quote, a recent booking request, or a recent or unfinished job.
       const phone = normalizePhone(c.phone);
-      if (m.account === "dunzo" && phone) {
+      // The offer is Dunzo's, so it is always Dunzo's Jobber that is checked, whichever number the text goes from.
+      if (phone) {
         const found = await findClientsByPhones(env, "dunzo", [phone]);
         const a = assess(found.get(phone) ?? [], phone);
         if (a.found && (a.openQuotes > 0 || a.cleaningQuotes > 0 || a.recentJobs > 0 || a.recentRequests > 0)) {
@@ -132,7 +135,7 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
       if (text !== m.body) await sb(env, "PATCH", `messages?id=eq.${m.id}`, { body: text }, "return=minimal");
       await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString() }, "return=minimal");
       if (env.BOT_TAG) await addTags(creds, m.contact_id, [env.BOT_TAG]).catch(() => undefined);
-      if (env.PROMO_OWNER_ID && c.assignedTo !== env.PROMO_OWNER_ID) await updateContact(creds, m.contact_id, { assignedTo: env.PROMO_OWNER_ID }).catch(() => undefined);
+      if (m.account === "dunzo" && env.PROMO_OWNER_ID && c.assignedTo !== env.PROMO_OWNER_ID) await updateContact(creds, m.contact_id, { assignedTo: env.PROMO_OWNER_ID }).catch(() => undefined);
       await setStage(env, m.account, m.contact_id, "New Lead");
       result.sent++;
     } catch {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { requalify } from "../src/requalify";
+import { requalify, lightsLine, LIGHTS_PROMO } from "../src/requalify";
 
 const now = new Date("2026-11-28T18:00:00Z");
 const c = (o: object) => [{ id: "1", name: "Pat", phones: [{ number: "+19165550100" }], quotes: { nodes: [] }, jobs: { totalCount: 0, nodes: [] }, ...o }];
@@ -10,4 +10,12 @@ it("keeps past customers and recent quotes, and parks everyone else", () => {
   expect(requalify(c({ quotes: { nodes: [{ quoteStatus: "archived", createdAt: "2026-03-02T00:00:00Z" }] } }), "+19165550100", now).kind).toBe("recent_quote");
   expect(requalify(c({ quotes: { nodes: [{ quoteStatus: "archived", createdAt: "2025-01-02T00:00:00Z" }] } }), "+19165550100", now).keep).toBe(false);
   expect(requalify([], "+19165550100", now).keep).toBe(false);
+});
+
+it("words the Lights list by what they did with Santa's Lights", () => {
+  expect(lightsLine(c({ jobs: { totalCount: 1, nodes: [{ jobStatus: "upcoming", completedAt: null }] } }), "+19165550100", now)).toEqual({ kind: "customer", line: "Thanks for choosing us for your Christmas lights." });
+  expect(lightsLine(c({ quotes: { nodes: [{ quoteStatus: "awaiting_response", sentAt: "2026-10-02T00:00:00Z" }] } }), "+19165550100", now).line).toBe("You asked us about Christmas lights back in October.");
+  expect(lightsLine(c({ quotes: { nodes: [{ quoteStatus: "archived", createdAt: "2025-09-02T00:00:00Z" }] } }), "+19165550100", now).line).toBe("You asked us about Christmas lights back in September 2025.");
+  expect(lightsLine(c({}), "+19165550100", now).kind).toBe("none");
+  expect(LIGHTS_PROMO).not.toMatch(/[–—-]/);
 });

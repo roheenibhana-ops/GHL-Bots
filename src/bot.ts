@@ -33,6 +33,8 @@ export interface BotFacts {
   /** The Jobber quote the bot created for them, so approvals can be counted later. */
   quoteId?: string;
   quoteNumber?: string;
+  /** A Santa's Lights client who got the Dunzo promo from the Lights number. */
+  viaLights?: boolean;
 }
 
 export type BotIntent =
@@ -119,6 +121,7 @@ export function systemParts(f: BotFacts, playbook?: string, dials?: Dials): { st
     "",
     "THIS CUSTOMER (everything below is about the person you are texting right now):",
     f.opening ? `The first message we sent them was: "${f.opening}"` : "",
+    f.viaLights ? "HOW THEY KNOW US: they are a Santa's Lights client (our sister company), and this conversation is on the Santa's Lights number. You are still helping them with the Dunzo Gutters cleaning, so carry on exactly as normal for that. Do not cross sell Christmas lights to them, they already know Lights. If they ask about their lights (an install, takedown, a light out, their lights quote or bill), use intent handoff with reason \"lights question\" so the Lights team picks it up." : "",
     `STILL NEEDED FROM THE CUSTOMER: ${stillNeeded(f)}`,
     done ? "The quote request has ALREADY been sent on. Do not ask for those details again. If a quote link was already texted to them (the conversation shows it), never say it is on its way or that you are sending it now: it is already in their messages. Answer any follow-up question helpfully." : "",
     "",
