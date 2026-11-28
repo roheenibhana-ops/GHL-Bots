@@ -406,7 +406,7 @@ export default {
     // and anyone without a quote or job at that company.
     if (url.pathname === "/admin/jobber/import" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      const b = (await req.json()) as { account?: string; phones?: string[]; dryRun?: boolean };
+      const b = (await req.json()) as { account?: string; phones?: string[]; dryRun?: boolean; addOnly?: boolean };
       const account: Account = b.account === "lights" ? "lights" : "dunzo";
       const { lightsLine, LIGHTS_PROMO, requalify, PROMO_V3 } = await import("./requalify");
       const { renderMessage } = await import("./pilot");
@@ -420,6 +420,10 @@ export default {
       const ids = [...new Set(known.map((k) => k.contact_id))];
       const stopped = ids.length ? new Set((await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.map(encodeURIComponent).join(",")})&select=contact_id`)).map((o) => o.contact_id)) : new Set<string>();
       for (const k of known) if (stopped.has(k.contact_id)) skip.add(k.phone_e164);
+      // Add only: the contact goes into GoHighLevel and nothing is queued (they already get the promo from the other number).
+      // Anyone who said STOP anywhere goes in with do not disturb on.
+      const optedOut = new Set(known.filter((k) => stopped.has(k.contact_id)).map((k) => k.phone_e164));
+      if (b.addOnly) skip.clear();
       type JC = { id: string; firstName: string | null; lastName: string | null; companyName: string | null; isCompany: boolean; emails: { address: string; primary: boolean }[]; billingAddress: { street1: string | null; city: string | null; province: string | null; postalCode: string | null } | null; phones: { number: string; normalizedPhoneNumber?: string | null; smsStopped: boolean }[]; quotes: { nodes: { quoteStatus: string; sentAt: string | null; createdAt: string | null; title: string | null }[] }; jobs: { totalCount: number; nodes: { jobStatus: string; completedAt: string | null }[] } };
       const todo = phones.filter((x) => !skip.has(x));
       const vars: Record<string, string> = {};
@@ -431,11 +435,12 @@ export default {
       for (const [k, phone] of todo.entries()) {
         const mine = (d[`c${k}`]?.nodes ?? []).filter((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone));
         if (!mine.length) { out.push({ phone, result: "not found in Jobber" }); continue; }
-        if (mine.some((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone && p.smsStopped))) { out.push({ phone, result: "texts stopped in Jobber" }); continue; }
+        const jobberStop = mine.some((c) => c.phones.some((p) => normalizePhone(p.normalizedPhoneNumber || p.number) === phone && p.smsStopped));
+        if (jobberStop && !b.addOnly) { out.push({ phone, result: "texts stopped in Jobber" }); continue; }
         let line = "", kind = "";
         if (account === "lights") { const h = lightsLine(mine as never, phone); kind = h.kind; line = h.line; }
         else { const h = requalify(mine as never, phone, new Date(), 730); kind = h.kind; line = h.line; }
-        if (!line) { out.push({ phone, result: "no quote or job in the last 2 years" }); continue; }
+        if (!line && !b.addOnly) { out.push({ phone, result: "no quote or job in the last 2 years" }); continue; }
         const c = mine[0];
         const first = c.isCompany && !c.firstName ? "" : (c.firstName ?? "").trim();
         const email = (c.emails.find((e) => e.primary) ?? c.emails[0])?.address;
@@ -443,9 +448,10 @@ export default {
         const body = plainPunctuation(renderMessage((account === "lights" ? LIGHTS_PROMO : PROMO_V3).replace("{history}", line), first, account));
         if (b.dryRun) { out.push({ phone, result: `would add and queue (${kind})`, body }); continue; }
         const tags = ["jobber-import", `from-jobber-${account}`];
-        const up = await ghlRaw<{ contact?: { id: string } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, phone, firstName: c.firstName ?? undefined, lastName: c.lastName ?? undefined, companyName: c.companyName ?? undefined, email: email || undefined, address1: a?.street1 || undefined, city: a?.city || undefined, state: a?.province || undefined, postalCode: a?.postalCode || undefined, source: `Jobber import (${account === "lights" ? "Santa's Lights" : "Dunzo"})`, tags }).catch((e) => ({ error: (e as Error).message }));
+        const up = await ghlRaw<{ contact?: { id: string } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, phone, firstName: c.firstName ?? undefined, lastName: c.lastName ?? undefined, companyName: c.companyName ?? undefined, email: email || undefined, address1: a?.street1 || undefined, city: a?.city || undefined, state: a?.province || undefined, postalCode: a?.postalCode || undefined, source: `Jobber import (${account === "lights" ? "Santa's Lights" : "Dunzo"})`, tags, ...(jobberStop || optedOut.has(phone) ? { dnd: true } : {}) }).catch((e) => ({ error: (e as Error).message }));
         const id = (up as { contact?: { id: string } }).contact?.id;
         if (!id) { out.push({ phone, result: "could not add to GoHighLevel: " + String((up as { error?: string }).error ?? "").slice(0, 120) }); continue; }
+        if (b.addOnly) { out.push({ phone, result: jobberStop || optedOut.has(phone) ? "added, do not disturb on" : "added" }); continue; }
         rows.push({ account, contact_id: id, direction: "outbound", body, status: "approved", campaign: camp, segment: `import-${account}-${kind}`, contact_name: [c.firstName, c.lastName].filter(Boolean).join(" ") || c.companyName || null, phone_e164: phone });
         out.push({ phone, result: `added and queued (${kind})`, body });
       }
