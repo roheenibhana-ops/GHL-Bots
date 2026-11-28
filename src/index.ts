@@ -327,13 +327,13 @@ export default {
     // Rewrites promo texts that have not gone out yet with new wording, for each person's own first name. Sent texts are never touched.
     if (url.pathname === "/admin/pilot/rewrite" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      const b = (await req.json()) as { campaign?: string; template?: string; dryRun?: boolean; limit?: number };
+      const b = (await req.json()) as { campaign?: string; template?: string; dryRun?: boolean; limit?: number; marker?: string };
       const template = String(b.template ?? "");
       if (!template.includes("{firstName}") || !/stop/i.test(template)) return json({ error: "The wording needs {firstName} and the opt out line" }, 400);
       const { renderMessage } = await import("./pilot");
       const { plainPunctuation } = await import("./bot");
       const camp = encodeURIComponent(b.campaign ?? "pilot-2");
-      const rows = await sb<{ id: string; account: Account; contact_name: string | null; body: string }[]>(env, "GET", `messages?campaign=eq.${camp}&status=in.(approved,pending_approval)&select=id,account,contact_name,body&order=id.asc&limit=${Math.min(Number(b.limit ?? 120), 200)}&body=neq.${encodeURIComponent("__")}`);
+      const rows = await sb<{ id: string; account: Account; contact_name: string | null; body: string }[]>(env, "GET", `messages?campaign=eq.${camp}&status=in.(approved,pending_approval)&select=id,account,contact_name,body&order=id.asc&limit=${Math.min(Number(b.limit ?? 120), 200)}${b.marker ? `&body=not.ilike.${encodeURIComponent("*" + b.marker + "*")}` : ""}`);
       const todo = rows.map((r) => ({ id: r.id, body: plainPunctuation(renderMessage(template, (r.contact_name ?? "").split(" ")[0], r.account)), old: r.body })).filter((r) => r.body !== r.old);
       if (!b.dryRun) for (const r of todo) await sb(env, "PATCH", `messages?id=eq.${r.id}&status=in.(approved,pending_approval)`, { body: r.body }, "return=minimal");
       return json({ looked: rows.length, changed: b.dryRun ? 0 : todo.length, wouldChange: todo.length, sample: todo.slice(0, 2).map((r) => r.body) });
