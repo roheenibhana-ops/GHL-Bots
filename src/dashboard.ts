@@ -143,7 +143,7 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
-.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc .oc2{padding:22px 18px}.oteam-panel{margin-top:18px;border:2px solid var(--cc);border-radius:22px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;position:relative}.oteam-panel::before{content:"";position:absolute;top:-20px;left:50%;height:18px;border-left:2px solid var(--cc)}.oteam-ttl{grid-column:1/-1;font-weight:800;color:var(--cc);text-align:center;font-size:15px}.od{white-space:nowrap}.oc2-hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}.oc2-hd .sub{white-space:normal}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc .oc2{padding:22px 18px}.oteam-panel{margin-top:18px;border:2px solid var(--cc);border-radius:22px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;position:relative}.oteam-ttl{grid-column:1/-1;font-weight:800;color:var(--cc);text-align:center;font-size:15px}.od{white-space:nowrap}.oc2-hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}.oc2-hd .sub{white-space:normal}
 .otree{overflow-x:auto;padding:4px 0 8px}.otree ul{display:flex;justify-content:center;position:relative;margin:0;padding:26px 0 0}.otree>ul{padding-top:0}
 .otree li{list-style:none;position:relative;padding:26px 10px 0;display:flex;flex-direction:column;align-items:center;min-width:0}
 .otree li::before,.otree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:26px;border-top:2px solid var(--line)}
@@ -778,7 +778,7 @@ function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList
  if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
 var OC_DIR=null,OC_CO=null,OC_SH=false;
 function ocOpen(m){studioKey=m.agent||('profile:'+m.name);studioMeta=m;render()}
-function ocDot(m){var st=m.label?'human':m.state;var w={live:'Live',external:'Your Claude',planned:'Soon',human:m.label||''}[st]||'';if(m.state==='live'&&m.label)w=m.label;return el('span','od od-'+st,w)}
+function ocDot(m){var st=m.state==='human'?'human':m.label&&!m.tone?'off':m.tone==='g'?'live':m.tone==='o'?'planned':m.tone==='b'?'external':m.state;var w=m.label||{live:'Live',external:'Your Claude',planned:'Soon'}[st]||'';return el('span','od od-'+st,w)}
 function ocTile(m){var t=el('button','otile');t.type='button';t.appendChild(avatar(m,40));t.appendChild(el('div','ot-tx',null,[el('div','ot-nm',m.name),el('div','ot-rl',m.role),ocDot(m)]));t.title=m.does;t.onclick=function(){ocOpen(m)};return t}
 function orgChart(p,d){var c=el('div','card oc2');ALLMATES=d.mates;
  function by(u){return d.mates.filter(function(m){return m.unit===u})}
