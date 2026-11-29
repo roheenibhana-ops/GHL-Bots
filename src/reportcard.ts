@@ -36,7 +36,7 @@ export interface CardData {
   unclear: string[];
 }
 export interface CardPhoto { id: string; thumb: string; full: string }
-export interface ReportCard { id: string; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
+export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
 
 const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim().slice(0, 200) : null);
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : typeof x === "string" && /^\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : null);
@@ -206,4 +206,24 @@ export async function saveCard(env: Env, id: string, card: unknown, status?: "dr
   const c = card && typeof card === "object" ? cleanCard(card as Record<string, unknown>) : cur.card;
   const [saved] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { card: c, flags: cardFlags(c, !!cur.front, !!cur.back), ...(status ? { status } : {}), updated_at: new Date().toISOString() }, "return=representation");
   return saved ?? null;
+}
+
+/** Cleans the facts a person typed in for pricing. Pure. */
+export function cleanFacts(x: Record<string, unknown>): import("./pricebook").QuoteFacts {
+  const n = (v: unknown, max: number) => { const k = Number(v); return Number.isFinite(k) && k > 0 && k <= max ? Math.round(k) : null; };
+  return {
+    stories: x.stories === 1 || x.stories === "1" ? 1 : x.stories === 2 || x.stories === "2" ? 2 : null,
+    homeSqft: n(x.homeSqft, 20000), roofSqft: n(x.roofSqft, 30000),
+    walkable: x.walkable === true || x.walkable === "yes" ? true : x.walkable === false || x.walkable === "no" ? false : null,
+    complexAccess: x.complexAccess === true, recurring: x.recurring === true,
+    extraTravelHours: n(x.extraTravelHours, 6),
+  };
+}
+
+/** Saves the pricing facts for a card and returns the priced card. */
+export async function priceSaved(env: Env, id: string, facts: Record<string, unknown>) {
+  const { priceCard } = await import("./pricebook");
+  const f = cleanFacts(facts);
+  const [rc] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote_facts: f, updated_at: new Date().toISOString() }, "return=representation");
+  return rc ? { card: rc, priced: priceCard(rc.card, f) } : null;
 }

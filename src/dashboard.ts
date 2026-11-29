@@ -24,6 +24,11 @@ export const DASH_HTML = String.raw`<!doctype html>
 .wfbr{margin-top:9px;display:grid;gap:6px}.wfbr div{display:flex;gap:8px;align-items:flex-start;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
 .wfbr b{color:var(--warn);white-space:nowrap}.wfbr em{font-style:normal;color:var(--mute)}.wfbr span{flex:1}
 .wfgo{color:var(--brand);font-weight:700;font-size:12px;margin:-18px 0 8px 44px;position:relative}
+.rprice{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}.rpt{display:block;font-size:16px}.rpf{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.rpi{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute);font-weight:600}.rpi input,.rpi select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400}.rpi input[type=checkbox]{width:20px;height:20px;padding:0}
+.rpg{background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:8px}.rpgh{display:flex;gap:10px;font-weight:700}.rpgh .tag{margin-left:8px}.rpl{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);font-size:14px}.rpl:first-of-type{border-top:0}.rpl .sub{white-space:nowrap}.rpamt{font-variant-numeric:tabular-nums;font-weight:600;min-width:80px;text-align:right}
+.rptot{display:flex;gap:10px;margin-top:12px;padding:12px;border-radius:12px;background:var(--brand2,#e8f5ee);font-weight:800;font-size:17px}
+.rpneed,.rpmgr,.rpnote{margin-top:10px;border-radius:12px;padding:10px 14px}.rpneed{background:var(--blue2,#e8f0fe)}.rpmgr{background:var(--bad2,#fdecea)}.rpnote{background:var(--bg)}.rpneed ul,.rpmgr ul,.rpnote ul{margin:6px 0 0 18px;padding:0}
+@media(max-width:700px){.rpf{grid-template-columns:1fr 1fr}.rpl{flex-wrap:wrap}}
 .rcard{border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px;background:var(--panel)}.rch{display:flex;gap:12px;align-items:flex-start}.rch .nm{font-weight:700;font-size:16px;white-space:normal}.rch .sub{white-space:normal}
 .rphs{display:flex;gap:10px;margin-top:12px}.rph{position:relative;display:block;width:92px;height:120px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}.rph img{width:100%;height:100%;object-fit:cover}.rph span{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px}
 .rsec{margin-top:14px}.rsec>b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin-bottom:8px}.rsec .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -381,8 +386,28 @@ function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
  var rs=el('div','rsec');rs.appendChild(el('b',null,'What we recommend'));if(!(c.recommendations||[]).length)rs.appendChild(el('div','sub','Nothing ticked on the back.'));
  (c.recommendations||[]).forEach(function(r){var q=[r.feet!=null?r.feet+' ft':'',r.count!=null?r.count+' of them':''].filter(Boolean).join(', ');var row=el('div','rrec',null,[el('div','ra',r.area),el('div','grow',null,[el('div','chips',null,(r.actions||[]).map(function(x){return el('span','tag b',x)}).concat(q?[el('span','tag',q)]:[])),r.why?el('div','rw','\u201c'+r.why+'\u201d'):el('div')])]);rs.appendChild(row)});w.appendChild(rs);
  if((rc.flags||[]).length){var fl=el('div','rflags');fl.appendChild(el('b',null,'Check these before it is used'));var ul=el('ul');rc.flags.forEach(function(f){ul.appendChild(el('li',null,f))});fl.appendChild(ul);w.appendChild(fl)}
+ if(rc.priced)w.appendChild(priceEl(rc,function(nc){w.replaceWith(cardEl(nc,withJob))}));
  var bt=el('button','btn sm'+(rc.status==='checked'?'':' pri'),rc.status==='checked'?'Mark as needs checking':'Mark as checked');bt.onclick=function(){bt.disabled=true;api('/admin/dash/card-save',{id:rc.id,status:rc.status==='checked'?'draft':'checked'}).then(function(d){w.replaceWith(cardEl(d.card,withJob))}).catch(function(e){bt.disabled=false;toast(e.message)})};
  var ac=el('div','set',null,[el('div','grow'),bt]);w.appendChild(ac);return w}
+function money(n){return '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:Number(n)%1?2:0,maximumFractionDigits:2})}
+function priceEl(rc,redraw){var f=rc.quote_facts||{},pr=rc.priced,box=el('div','rprice');box.appendChild(el('b','rpt','Price it'));
+ box.appendChild(el('div','sub','From the Dunzo price book. Fill in what the card does not say and the price updates. Nothing goes to the customer from here.'));
+ var form=el('div','rpf');function inp(label,key,type,opts){var w=el('label','rpi');w.appendChild(el('span',null,label));var i;
+  if(type==='select'){i=el('select');opts.forEach(function(o){var op=el('option',null,o[1]);op.value=o[0];if(String(f[key]==null?'':f[key])===o[0])op.selected=true;i.appendChild(op)})}
+  else if(type==='check'){i=el('input');i.type='checkbox';i.checked=f[key]===true}
+  else{i=el('input');i.type='number';i.min='0';i.value=f[key]==null?'':f[key];i.placeholder='not set'}
+  i.onchange=function(){f[key]=type==='check'?i.checked:type==='select'?(i.value===''?null:(key==='stories'?Number(i.value):i.value)):(i.value===''?null:Number(i.value));save()};w.appendChild(i);form.appendChild(w)}
+ inp('Stories','stories','select',[['','Not set'],['1','1 story'],['2','2 story']]);inp('Home sq ft','homeSqft','num');inp('Roof sq ft','roofSqft','num');
+ inp('Roof walkable','walkable','select',[['','From stories'],['yes','Yes'],['no','No']]);inp('Extra travel hours each way','extraTravelHours','num');inp('Complex access, add 30%','complexAccess','check');inp('Maintenance plan, 10% off','recurring','check');
+ box.appendChild(form);
+ function save(){api('/admin/dash/card-price',{id:rc.id,facts:f}).then(function(d){redraw(d.card)}).catch(function(e){toast(e.message)})}
+ pr.groups.forEach(function(g){var gb=el('div','rpg');gb.appendChild(el('div','rpgh',null,[el('div','grow',g.group,g.later?[el('span','tag o','Card says later')]:[]),el('div','rpamt',money(g.subtotal))]));
+  g.lines.forEach(function(l){gb.appendChild(el('div','rpl',null,[el('div','grow',l.item),el('div','sub',l.unit?(l.qty+' '+l.unit+' \u00d7 '+money(l.rate)):''),el('div','rpamt',money(l.amount))]))});
+  if(g.minimumApplied)gb.appendChild(el('div','sub',g.minimumApplied));box.appendChild(gb)});
+ box.appendChild(el('div','rptot',null,[el('div','grow','Total if they pick everything'),el('div',null,money(pr.total))]));
+ function list(cls,title,items){if(!items.length)return;var d=el('div',cls);d.appendChild(el('b',null,title));var ul=el('ul');items.forEach(function(x){ul.appendChild(el('li',null,x))});d.appendChild(ul);box.appendChild(d)}
+ list('rpneed','Still needed to price it',pr.needs);list('rpmgr','Needs a manager',pr.management);list('rpnote','Notes',pr.notes);
+ return box}
 function reportEditor(p,id){var bk=el('button','btn sm','Back to reports');bk.onclick=function(){ROPEN=null;render()};p.appendChild(bk);var c=el('div','card rep');c.style.marginTop='14px';p.appendChild(c);c.appendChild(el('div','empty','Loading...'));
  function draw(d){var r=d.report,b=JSON.parse(JSON.stringify(r.body));c.textContent='';var gut=r.kind==='gutter';
   var tone=r.status==='sent'?'g':r.status==='approved'?'b':'o';c.appendChild(el('div','prof',null,[el('div','grow',null,[el('div','nm',r.project_name||'Untitled job'),el('div','sub2',(gut?'Gutter Health Report':'Lighting design preview')+(r.address?' \u00b7 '+r.address:'')),el('span','tag '+tone,r.status==='sent'?'Sent to the customer':r.status==='approved'?'Approved, not sent':'Draft, only you can see it')])]));

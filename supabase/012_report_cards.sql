@@ -15,3 +15,5 @@ create table if not exists public.report_cards (
 create index if not exists report_cards_project on public.report_cards (project_id, created_at desc);
 alter table public.report_cards enable row level security;
 grant all on public.report_cards to service_role;
+-- The facts a person fills in to price a card (stories, home and roof size, access, plan).
+alter table public.report_cards add column if not exists quote_facts jsonb not null default '{}'::jsonb;
