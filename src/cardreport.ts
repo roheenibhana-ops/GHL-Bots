@@ -1,4 +1,4 @@
-import type { CardData, ReportCard } from "./reportcard";
+import type { CardData, JobPhoto, ReportCard } from "./reportcard";
 
 /**
  * The customer's version of a report card: a home checkup so simple a child could read it.
@@ -88,7 +88,7 @@ export function cardParts(c: CardData) {
 }
 
 /** The whole customer page. */
-export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "address">, opts: { firstName?: string; phone?: string } = {}): string {
+export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "address"> & { job_photos?: JobPhoto[] }, opts: { firstName?: string; phone?: string } = {}): string {
   const c = rc.card;
   const first = clean((opts.firstName ?? (rc.project_name ?? "").split(/\s+/)[0] ?? "").trim()) || "there";
   const parts = cardParts(c);
@@ -99,6 +99,10 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
   const phone = opts.phone ?? "916 571 6644";
   const tel = "+1" + phone.replace(/\D/g, "").slice(-10);
   const did = c.servicedToday.filter((s) => s !== "Other");
+  const pics = (rc.job_photos ?? []).filter((x) => x.chosen);
+  const shot = (x: JobPhoto, label?: string) => `<figure class="shot"><a href="${esc(x.full)}" target="_blank" rel="noopener"><img src="${esc(x.full)}" alt="${esc(x.caption)}" loading="lazy"></a>${label ? `<span class="lab">${esc(label)}</span>` : ""}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ""}</figure>`;
+  const problemPics = (key: string) => pics.filter((x) => x.area === key && x.kind !== "after").slice(0, 3);
+  const pairs = PARTS.map((p) => ({ p, before: pics.find((x) => x.area === p.key && x.kind === "before"), after: pics.find((x) => x.area === p.key && x.kind === "after") })).filter((x) => x.after);
   const buckets = c.bucketsRemoved ?? 0;
 
   const tile = (p: (typeof parts)[number]) => `<div class="tile" style="--c:${p.tone?.color ?? "#94a3b8"};--s:${p.tone?.soft ?? "#f1f5f9"}"><div class="ic">${p.icon}</div><div class="nm">${esc(p.name)}</div><div class="gr">${esc(p.grade ?? "")}</div><div class="wd">${esc(p.tone?.word ?? "Not checked")}</div></div>`;
@@ -108,6 +112,7 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
       <p class="what"><b>What is it?</b> ${esc(p.what)}</p>
       <p>${esc(p.tone && p.tone.rank >= 2 ? p.tone.line : "This is working now. Our tech suggests an upgrade to keep it that way.")}</p>
       ${p.found ? `<p class="found"><b>What our tech saw:</b> “${esc(p.found)}”</p>` : ""}
+      ${problemPics(p.key).length ? `<div class="shots">${problemPics(p.key).map((x) => shot(x)).join("")}</div>` : ""}
       <p class="why"><b>Why it matters:</b> ${esc(p.why)}</p>
       ${p.todo.length ? `<div class="todo"><b>What we suggest</b><ul>${p.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
     </section>`;
@@ -138,6 +143,10 @@ h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
 .buckets{margin-top:14px;font-size:34px;letter-spacing:4px}.buckets small{display:block;font-size:17px;letter-spacing:0;font-weight:700;color:#475569}
 .next{margin-top:16px;background:#1e3a5f;color:#fff;border-radius:24px;padding:20px 22px}.next h2{margin:0 0 6px;font-size:22px;font-weight:900}.next p{margin:6px 0 0;opacity:.95}
 .call{display:block;text-align:center;margin-top:14px;background:#fbbf24;color:#1e3a5f;font-weight:900;font-size:20px;padding:16px;border-radius:18px;text-decoration:none}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}.shots.two{grid-template-columns:1fr 1fr}
+.shot{margin:0;position:relative}.shot img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;display:block;background:#e2e8f0}.shot figcaption{font-size:14px;color:#475569;margin-top:6px;line-height:1.35}
+.shot .lab{position:absolute;left:10px;top:10px;background:#0f172a;color:#fff;font-weight:900;font-size:14px;border-radius:99px;padding:3px 12px}
+.pair{margin-top:16px}.pair b{font-size:18px}
 .foot{text-align:center;color:#64748b;font-size:14px;margin-top:22px}
 @media(max-width:520px){body{font-size:17px}.top h1{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><div class="wrap">
@@ -149,7 +158,7 @@ h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
 ${help.length ? `<h2 class="sec">What needs help</h2>${help.map(helpCard).join("")}` : ""}
 ${ups.length ? `<h2 class="sec">Upgrades we suggest</h2>${ups.map((p, i) => helpCard(p, help.length + i)).join("")}` : ""}
 ${good.length ? `<h2 class="sec">What is in good shape</h2><div class="goods">${good.map((p) => `<div class="gd"><span class="ic">${p.icon}</span><b>${esc(p.name)}</b><span class="ok">${p.tone?.face ?? ""} ${esc(p.tone?.word ?? "")}</span></div>`).join("")}</div>` : ""}
-${did.length || buckets ? `<h2 class="sec">What we did today</h2><div class="did">${did.length ? `<div class="chips">${did.map((d) => `<span class="chip">✔\u{FE0F} ${esc(d)}</span>`).join("")}</div>` : ""}${buckets ? `<div class="buckets">${"\u{1FAA3}".repeat(Math.min(buckets, 10))}<small>We pulled ${plural(buckets, "big bucket", "big buckets")} of gunk out of your gutters.</small></div>` : ""}</div>` : ""}
+${did.length || buckets || pairs.length ? `<h2 class="sec">What we did today</h2><div class="did">${did.length ? `<div class="chips">${did.map((d) => `<span class="chip">✔\u{FE0F} ${esc(d)}</span>`).join("")}</div>` : ""}${pairs.length ? pairs.map((x) => `<div class="pair"><b>${x.p.icon} ${esc(x.p.name)}</b><div class="shots two">${x.before ? shot(x.before, "Before") : ""}${shot(x.after!, "After")}</div></div>`).join("") : ""}${buckets ? `<div class="buckets">${"\u{1FAA3}".repeat(Math.min(buckets, 10))}<small>We pulled ${plural(buckets, "big bucket", "big buckets")} of gunk out of your gutters.</small></div>` : ""}</div>` : ""}
 <div class="next"><h2>What happens next</h2><p>${help.length || ups.length ? "We will send you your options and prices. You pick what you want. Nothing happens until you say yes." : "Nothing to do right now."}</p>${c.nextVisit === "Spring" || c.nextVisit === "Fall" ? `<p>We suggest your next visit in the ${c.nextVisit.toLowerCase()}.</p>` : ""}
 <a class="call" href="tel:${tel}">\u{1F4DE} Questions? Call or text ${esc(phone)}</a></div>
 <p class="foot">From the Dunzo Gutters team. Licensed and insured.</p>

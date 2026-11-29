@@ -17,3 +17,5 @@ alter table public.report_cards enable row level security;
 grant all on public.report_cards to service_role;
 -- The facts a person fills in to price a card (stories, home and roof size, access, plan).
 alter table public.report_cards add column if not exists quote_facts jsonb not null default '{}'::jsonb;
+-- Job photos chosen for the customer report: each labelled by part of the home and kind of shot.
+alter table public.report_cards add column if not exists job_photos jsonb not null default '[]'::jsonb;

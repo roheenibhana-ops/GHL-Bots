@@ -42,3 +42,22 @@ it("flags grades and recommendations that disagree, and gaps, without repeats", 
   expect(cardFlags({ ...c, unclear: ["Solar Panels graded C but nothing recommended on the back"] }, true, true).filter((x) => x.startsWith("Solar")).length).toBe(1);
   expect(cardFlags(cleanCard({}), false, true)[0]).toMatch(/No photo of the front/);
 });
+
+import { choosePhotos, parseTags } from "../src/reportcard";
+it("labels job photos and picks the clearest shots of each problem, plus before and after", () => {
+  const tags = parseTags(JSON.stringify({ photos: [
+    { photo: 1, area: "roofCleaning", kind: "problem", quality: 3, caption: "Thick green moss on the north side" },
+    { photo: 2, area: "roofCleaning", kind: "problem", quality: 1, caption: "Blurry roof" },
+    { photo: 3, area: "gutters", kind: "before", quality: 3, caption: "Leaves fill the gutter" },
+    { photo: 4, area: "gutters", kind: "after", quality: 2, caption: "Clean gutter - all clear" },
+    { photo: 5, area: "ladder", kind: "other", quality: 3, caption: "A ladder" },
+    { photo: 9, area: "gutters", kind: "problem", quality: 3, caption: "" },
+  ] }), 5);
+  expect(tags.length).toBe(5);
+  expect(tags[3].caption).toBe("Clean gutter, all clear");
+  expect(tags[4].area).toBe("none");
+  const card = cleanCard({ grades: { roofCleaning: "D", gutters: "A" }, recommendations: [{ area: "Roof Cleaning", actions: ["Full roof"] }] });
+  const photos = tags.map((t) => ({ id: String(t.photo), thumb: "", full: "", takenAt: null, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption }));
+  const chosen = choosePhotos(card, photos).filter((p) => p.chosen).map((p) => p.id);
+  expect(chosen).toEqual(["1", "3", "4"]);
+});
