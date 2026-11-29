@@ -1,4 +1,5 @@
 import { sb } from "./db";
+import { liveSet } from "./flowlive";
 import { ALL_FLOWS, STAGES, planClient, planJob, planNewLead, planPhotos, planQuoCall, planQuoMessage, planQuote, type JClientEvent, type JJob, type JQuote, type Person, type Plan } from "./flows";
 import { credsFor, ghlRaw } from "./ghl";
 import { gql } from "./jobber";
@@ -19,21 +20,21 @@ const C = "id firstName lastName jobberWebUri phones { number primary } emails {
 type JC = { id: string; firstName: string; lastName: string; phones?: { number: string; primary: boolean }[]; emails?: { address: string; primary: boolean }[]; billingAddress?: Addr | null };
 type Addr = { street1?: string | null; city?: string | null; province?: string | null; postalCode?: string | null };
 const addr = (a?: Addr | null) => (a ? [a.street1, a.city, a.province, a.postalCode].filter(Boolean).join(", ") : "");
-const person = (c: JC | null | undefined, a?: Addr | null): Person => ({ name: [c?.firstName, c?.lastName].filter(Boolean).join(" ").trim(), phone: c?.phones?.find((p) => p.primary)?.number ?? c?.phones?.[0]?.number ?? null, email: c?.emails?.find((e) => e.primary)?.address ?? c?.emails?.[0]?.address ?? null, address: addr(a) || null });
+const person = (c: (JC & { jobberWebUri?: string | null }) | null | undefined, a?: Addr | null): Person => ({ name: [c?.firstName, c?.lastName].filter(Boolean).join(" ").trim(), firstName: c?.firstName ?? "", lastName: c?.lastName ?? "", phone: c?.phones?.find((p) => p.primary)?.number ?? c?.phones?.[0]?.number ?? null, email: c?.emails?.find((e) => e.primary)?.address ?? c?.emails?.[0]?.address ?? null, address: addr(a) || null, street: a?.street1 ?? null, city: a?.city ?? null, province: a?.province ?? null, postalCode: a?.postalCode ?? null, jobberId: c?.id ?? null, jobberUrl: c?.jobberWebUri ?? null });
 
 async function jobberPlans(env: Env, a: Account, st: State): Promise<Plan[]> {
   const since = st.since;
   const d = await gql<{
-    quotes: { nodes: { id: string; quoteNumber: string; quoteStatus: string; sentAt: string | null; updatedAt: string; title: string | null; amounts: { total: number }; lineItems: { nodes: { name: string; description: string | null; totalPrice: number | null }[] }; client: JC | null; property: { address: Addr } | null }[] };
+    quotes: { nodes: { id: string; quoteNumber: string; quoteStatus: string; sentAt: string | null; createdAt: string; approvedAt: string | null; updatedAt: string; title: string | null; amounts: { total: number }; lineItems: { nodes: { name: string; description: string | null; totalPrice: number | null }[] }; client: JC | null; property: { address: Addr } | null }[] };
     jobs: { nodes: { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt: string | null; startAt: string | null; total: number; client: JC; property: { address: Addr } | null }[] };
     clients: { nodes: (JC & { createdAt: string; updatedAt: string })[] };
   }>(env, a, `query($r: Iso8601DateTimeRangeInput!) {
-    quotes(filter: { updatedAt: $r }, first: 40) { nodes { id quoteNumber quoteStatus sentAt updatedAt title amounts { total } lineItems(first: 8) { nodes { name description totalPrice } } client { ${C} } property { address { street1 city province postalCode } } } }
+    quotes(filter: { updatedAt: $r }, first: 40) { nodes { id quoteNumber quoteStatus sentAt createdAt approvedAt updatedAt title amounts { total } lineItems(first: 8) { nodes { name description totalPrice } } client { ${C} } property { address { street1 city province postalCode } } } }
     jobs(sort: [{ key: UPDATED_AT, direction: DESCENDING }], first: 30) { nodes { id jobNumber jobStatus createdAt updatedAt completedAt startAt total client { ${C} } property { address { street1 city province postalCode } } } }
     clients(filter: { updatedAt: $r }, first: 50) { nodes { ${C} createdAt updatedAt billingAddress { street1 city province postalCode } } }
   }`, { r: { after: since } });
   const plans: Plan[] = [];
-  for (const q of d.quotes.nodes) plans.push(...planQuote(a, { id: q.id, quoteNumber: q.quoteNumber, quoteStatus: q.quoteStatus, sentAt: q.sentAt, updatedAt: q.updatedAt, title: q.title, total: q.amounts?.total || q.lineItems.nodes.reduce((n, i) => n + (i.totalPrice ?? 0), 0), items: q.lineItems.nodes, person: person(q.client, q.property?.address) } satisfies JQuote, since));
+  for (const q of d.quotes.nodes) plans.push(...planQuote(a, { id: q.id, quoteNumber: q.quoteNumber, quoteStatus: q.quoteStatus, sentAt: q.sentAt, createdAt: q.createdAt, approvedAt: q.approvedAt, updatedAt: q.updatedAt, title: q.title, total: q.amounts?.total || q.lineItems.nodes.reduce((n, i) => n + (i.totalPrice ?? 0), 0), items: q.lineItems.nodes, person: person(q.client, q.property?.address) } satisfies JQuote, since));
   for (const j of d.jobs.nodes) {
     const k = `${a}:${j.id}`;
     const ev: JJob = { id: j.id, jobNumber: j.jobNumber, jobStatus: j.jobStatus, createdAt: j.createdAt, updatedAt: j.updatedAt, completedAt: j.completedAt, startAt: j.startAt, total: j.total, person: person(j.client, j.property?.address) };
@@ -48,8 +49,8 @@ async function ghlPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
   const creds = credsFor(env, a);
   const stageId = await newLeadStage(env, a);
   if (!stageId) return [];
-  const d = await ghlRaw<{ opportunities?: { id: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=20`);
-  return (d.opportunities ?? []).filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since).flatMap((o) => { const ev = { id: o.id, changedAt: o.lastStageChangeAt ?? o.updatedAt ?? since, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }; return [planNewLead(a, ev), planPhotos(a, ev)]; });
+  const d = await ghlRaw<{ opportunities?: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=20`);
+  return (d.opportunities ?? []).filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since).flatMap((o) => { const ev = { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: o.lastStageChangeAt ?? o.updatedAt ?? since, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }; return [planNewLead(a, ev), planPhotos(a, ev)]; });
 }
 
 const stageCache = new Map<string, Record<string, string>>();
@@ -71,9 +72,9 @@ async function quoPlans(env: Env, since: string): Promise<Plan[]> {
   const msgs = await quoGet<{ data: QuoMessage[] }>(env, "/messages", { "createdAt[gt]": since, limit: 50 });
   for (const m of msgs.data) {
     const a = QUO_LINE[m.phoneNumberId ?? ""];
-    if (!a || !m.text?.trim()) continue;
+    if (!a || (!m.text?.trim() && !((m as { media?: unknown[] }).media ?? []).length)) continue;
     if (m.direction === "outgoing" && m.status && m.status !== "delivered" && m.status !== "sent") continue;
-    plans.push(planQuoMessage(a, { id: m.id, direction: m.direction, text: m.text, other: m.direction === "outgoing" ? m.to?.[0] ?? "" : m.from, createdAt: m.createdAt }));
+    plans.push(planQuoMessage(a, { id: m.id, direction: m.direction, text: m.text, other: m.direction === "outgoing" ? m.to?.[0] ?? "" : m.from, createdAt: m.createdAt, media: ((m as { media?: { url?: string }[] }).media ?? []).map((x) => x.url ?? "").filter(Boolean) }));
   }
   const calls = await quoGet<{ data: (QuoCall & { phoneNumberId?: string | null })[] }>(env, "/calls", { "createdAt[gte]": since, limit: 30 });
   for (const c of calls.data) {
@@ -105,7 +106,8 @@ export async function watchFlows(env: Env): Promise<{ seen: number; errors: stri
   await tryIt("Quo", () => quoPlans(env, st.since));
   let seen = 0;
   if (plans.length) {
-    const rows = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: p.stage ?? null, at: p.at }, mode: "watch" }));
+    const live = liveSet(env);
+    const rows = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: p.stage ?? null, at: p.at, data: p.data ?? null }, mode: live.has(p.flow) ? "pending" : "watch" }));
     const saved = await sb<{ id: number }[]>(env, "POST", "flow_runs?on_conflict=key", rows, "resolution=ignore-duplicates,return=representation").catch((e) => { errors.push("save: " + (e as Error).message.slice(0, 160)); return []; });
     seen = saved.length;
   }
@@ -150,16 +152,19 @@ export async function checkFlows(env: Env, max = 4): Promise<number> {
 
 /** For the dashboard: every flow with how much it has seen. */
 export async function flowsOverview(env: Env) {
-  const rows = await sb<{ flow: string; account: string; verdict: string | null; created_at: string }[]>(env, "GET", "flow_runs?select=flow,account,verdict,created_at&order=created_at.desc&limit=1000").catch(() => []);
+  const rows = await sb<{ flow: string; account: string; verdict: string | null; mode: string; created_at: string }[]>(env, "GET", "flow_runs?select=flow,account,verdict,mode,created_at&order=created_at.desc&limit=3000").catch(() => []);
   const st = await getState(env).catch(() => null);
-  const by = new Map<string, { seen: number; match: number; checked: number; last: string | null }>();
+  type S = { seen: number; match: number; checked: number; last: string | null; done: number; failed: number; skipped: number; pending: number };
+  const by = new Map<string, S>();
   for (const r of rows) {
     const k = `${r.flow}:${r.account}`;
-    const x = by.get(k) ?? { seen: 0, match: 0, checked: 0, last: null };
+    const x = by.get(k) ?? { seen: 0, match: 0, checked: 0, last: null, done: 0, failed: 0, skipped: 0, pending: 0 };
     x.seen++; if (r.verdict === "match") x.match++; if (r.verdict === "match" || r.verdict === "moved") x.checked++; x.last = x.last ?? r.created_at;
+    if (r.mode === "done") x.done++; if (r.mode === "failed") x.failed++; if (r.mode === "skipped") x.skipped++; if (r.mode === "pending" || r.mode === "running") x.pending++;
     by.set(k, x);
   }
-  return { watching: env.FLOWS_WATCH !== "off", lastLook: st?.id ? st.body.since : null, flows: ALL_FLOWS().map((f) => ({ ...f, stats: by.get(`${f.key}:${f.account}`) ?? { seen: 0, match: 0, checked: 0, last: null } })) };
+  const live = liveSet(env);
+  return { watching: env.FLOWS_WATCH !== "off", liveCount: live.size, lastLook: st?.id ? st.body.since : null, flows: ALL_FLOWS().map((f) => ({ ...f, live: live.has(f.key), canGoLive: f.kind !== "agent", stats: by.get(`${f.key}:${f.account}`) ?? { seen: 0, match: 0, checked: 0, last: null, done: 0, failed: 0, skipped: 0, pending: 0 } })) };
 }
 
-export const flowRuns = (env: Env, flow: string, account: string) => sb<{ id: number; subject: string; summary: string; plan: { steps: string[]; stage?: string | null; at?: string }; verdict: string | null; verdict_note: string | null; created_at: string }[]>(env, "GET", `flow_runs?flow=eq.${encodeURIComponent(flow)}&account=eq.${encodeURIComponent(account)}&select=id,subject,summary,plan,verdict,verdict_note,created_at&order=created_at.desc&limit=40`);
+export const flowRuns = (env: Env, flow: string, account: string) => sb<{ id: number; subject: string; summary: string; plan: { steps: string[]; stage?: string | null; at?: string }; verdict: string | null; verdict_note: string | null; mode: string; created_at: string }[]>(env, "GET", `flow_runs?flow=eq.${encodeURIComponent(flow)}&account=eq.${encodeURIComponent(account)}&select=id,subject,summary,plan->steps,plan->stage,plan->at,verdict,verdict_note,mode,created_at&order=created_at.desc&limit=40`).then((rows) => rows.map((r) => { const x = r as unknown as { steps: string[]; stage?: string | null; at?: string }; return { ...r, plan: { steps: x.steps ?? [], stage: x.stage, at: x.at } }; }));

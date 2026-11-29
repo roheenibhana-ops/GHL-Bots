@@ -1,0 +1,295 @@
+import { sb } from "./db";
+import { LIVE_FLOWS, STAGE_IDS, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
+import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
+import { findClientsByPhones, gql } from "./jobber";
+import { normalizePhone } from "./safety";
+import type { Account, Env, GhlCreds } from "./types";
+
+/**
+ * Live flows: the app doing what each Zap did. The watcher (flowwatch.ts) queues every event for a live flow as a
+ * pending run; this works through the queue a few at a time, within the Cloudflare limit on outside calls per run,
+ * and writes down exactly what it did on each run. A flow is live only when it is switched on (FLOWS_LIVE).
+ * Anything that would text a customer stays with the agents: no flow here sends a message.
+ */
+
+/** The flows switched live: FLOWS_LIVE is "all" or a comma list of flow keys. Only Zap flows can be live. */
+export function liveSet(env: Env): Set<string> {
+  const v = ((env as unknown as Record<string, string | undefined>).FLOWS_LIVE ?? "").trim();
+  if (v === "all") return new Set(LIVE_FLOWS);
+  return new Set(v.split(",").map((x) => x.trim()).filter((x) => LIVE_FLOWS.includes(x)));
+}
+
+/** Roughly how many outside calls each flow makes, so a run stays under the limit. */
+export const COST: Record<string, number> = { quo_out: 3, quo_in: 5, quo_transcript: 4, contact_update: 3, job_completed: 3, quote_sent: 8, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 9, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+
+const split = (p: Person) => {
+  const parts = (p.name || "").trim().split(/\s+/);
+  return { firstName: p.firstName || parts[0] || "", lastName: p.lastName ?? parts.slice(1).join(" ") };
+};
+
+// ---------- GoHighLevel ----------
+const cfCache = new Map<string, Record<string, string>>();
+/** Custom field keys (contact.jobber_client_url) to ids, read from GoHighLevel. */
+async function customFieldIds(c: GhlCreds): Promise<Record<string, string>> {
+  if (cfCache.has(c.locationId)) return cfCache.get(c.locationId)!;
+  const d = await ghlRaw<{ customFields?: { id: string; fieldKey?: string; name?: string }[] }>(c, "GET", `/locations/${c.locationId}/customFields`).catch(() => ({ customFields: [] }));
+  const m = Object.fromEntries((d.customFields ?? []).filter((f) => f.fieldKey).map((f) => [String(f.fieldKey).replace(/^contact\./, ""), f.id]));
+  cfCache.set(c.locationId, m);
+  return m;
+}
+
+/**
+ * Find or create the contact by phone or email and bring its details up to date, as the Zaps' "add or update contact" did.
+ * Tags are added separately, so the contact's other tags are never replaced.
+ */
+export async function upsertContact(c: GhlCreds, p: Person, o: { source?: string; fields?: Record<string, string | null | undefined> } = {}): Promise<string> {
+  const phone = normalizePhone(p.phone ?? "") ?? undefined;
+  const email = (p.email ?? "").trim() || undefined;
+  if (!phone && !email) throw new Error("No phone or email to find the contact by");
+  const n = split(p);
+  const body: Record<string, unknown> = { locationId: c.locationId };
+  if (n.firstName) body.firstName = n.firstName;
+  if (n.lastName) body.lastName = n.lastName;
+  if (phone) body.phone = phone;
+  if (email) body.email = email;
+  if (p.street) body.address1 = p.street;
+  if (p.city) body.city = p.city;
+  if (p.postalCode) body.postalCode = p.postalCode;
+  if (o.source) body.source = o.source;
+  const wanted = Object.entries(o.fields ?? {}).filter(([, v]) => v);
+  if (wanted.length) {
+    const ids = await customFieldIds(c);
+    const cf = wanted.filter(([k]) => ids[k]).map(([k, v]) => ({ id: ids[k], field_value: v }));
+    if (cf.length) body.customFields = cf;
+  }
+  const r = await ghlRaw<{ contact?: { id: string } }>(c, "POST", "/contacts/upsert", body);
+  if (!r.contact?.id) throw new Error("GoHighLevel did not return the contact");
+  return r.contact.id;
+}
+
+/** Moves the contact's lead in this pipeline to the stage, or opens one there, as the Zaps' "add or update opportunity" did. */
+export async function setOppStage(c: GhlCreds, contactId: string, pipelineId: string, stageId: string, name: string): Promise<string> {
+  const opps = (await listOpportunities(c, contactId)).filter((o) => o.pipelineId === pipelineId);
+  const open = opps.find((o) => o.status === "open") ?? opps[0];
+  if (open) {
+    if (open.pipelineStageId === stageId) return "already in that stage";
+    await moveOpportunity(c, open.id, stageId);
+    return "moved";
+  }
+  await createOpportunity(c, { pipelineId, stageId, contactId, name: name || "Lead" });
+  return "opened a new lead";
+}
+
+// ---------- Jobber ----------
+async function jobberFindClient(env: Env, a: Account, p: Person): Promise<string | null> {
+  const phone = normalizePhone(p.phone ?? "");
+  if (phone) {
+    const hits = (await findClientsByPhones(env, a, [phone])).get(phone) ?? [];
+    const exact = hits.find((h) => h.phones.some((x) => normalizePhone(x.normalizedPhoneNumber || x.number) === phone));
+    if (exact) return exact.id;
+  }
+  const email = (p.email ?? "").trim().toLowerCase();
+  if (email) {
+    const d = await gql<{ clients: { nodes: { id: string; emails: { address: string }[] }[] } }>(env, a, `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id emails { address } } } }`, { q: email });
+    const hit = d.clients.nodes.find((x) => x.emails.some((e) => e.address.trim().toLowerCase() === email));
+    if (hit) return hit.id;
+  }
+  return null;
+}
+
+async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<string> {
+  const n = split(p);
+  const phone = normalizePhone(p.phone ?? "");
+  const input: Record<string, unknown> = { firstName: n.firstName || "New", lastName: n.lastName || "Lead" };
+  if (phone) input.phones = [{ number: phone, description: "MOBILE", primary: true }];
+  if (p.email) input.emails = [{ address: p.email, primary: true }];
+  if (p.street) input.properties = [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }];
+  const d = await gql<{ clientCreate: { client: { id: string } | null; userErrors: { message: string }[] } }>(env, a, `mutation($input: ClientCreateInput!) { clientCreate(input: $input) { client { id } userErrors { message } } }`, { input });
+  if (!d.clientCreate.client) throw new Error("Jobber did not create the client: " + d.clientCreate.userErrors.map((e) => e.message).join("; "));
+  return d.clientCreate.client.id;
+}
+
+// ---------- CompanyCam and the scoreboard ----------
+const CC = "https://api.companycam.com/public_api/v1";
+const ccTok = (env: Env) => (env as unknown as Record<string, string | undefined>).COMPANYCAM_TOKEN;
+const SCOREBOARD = "https://pcjzinbwevnjvojoqdrd.supabase.co/functions/v1/ingest";
+
+async function scoreboard(env: Env, body: Record<string, unknown>): Promise<string> {
+  const secret = (env as unknown as Record<string, string | undefined>).SCOREBOARD_INGEST_SECRET;
+  if (!secret) throw new Error("SKIP: the scoreboard key is not saved in Settings, Connections. The scoreboard's own Refresh from Jobber still picks this up.");
+  const res = await fetch(SCOREBOARD, { method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ source: "jobber", ...body }) });
+  if (!res.ok) throw new Error(`Scoreboard said ${res.status}: ${(await res.text()).slice(0, 120)}`);
+  return `sent to the scoreboard as ${body.stage}`;
+}
+
+// ---------- Quo ----------
+async function classify(env: Env, text: string): Promise<"positive" | "negative" | "none"> {
+  const { runAgent } = await import("./agents");
+  const system = "You read one text message a customer sent to a home services company. Answer with exactly one word: Positive if they showed interest, asked questions, or said they will get back or think about it; Negative if they said no thanks, not interested, too expensive, or clearly declined; None if it is mostly a voicemail, a very short hello, or nothing meaningful.";
+  const raw = await runAgent(env, { name: "library", system, maxTokens: 20, model: env.BOT_MODEL }, [{ role: "user", content: text.slice(0, 1500) }]);
+  const w = raw.trim().toLowerCase();
+  return w.startsWith("positive") ? "positive" : w.startsWith("negative") ? "negative" : "none";
+}
+
+// ---------- One run ----------
+type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; stage?: string | null; steps?: string[]; at?: string } };
+
+/** Does one queued run. Returns a short plain note of what was done. Throws on failure; "SKIP:" errors are not retried. */
+export async function runOne(env: Env, r: Run): Promise<string> {
+  const a = r.account;
+  const c = credsFor(env, a);
+  const ids = STAGE_IDS[a];
+  const d = (r.plan.data ?? {}) as Record<string, unknown>;
+  const person = (d.person ?? {}) as Person;
+  const contactName = person.name || r.subject;
+
+  switch (r.flow) {
+    case "contact_update": {
+      const id = await upsertContact(c, person, { source: "Jobber" });
+      await addTags(c, id, ["contact details updated"]);
+      return "Updated the contact and tagged contact details updated";
+    }
+    case "job_completed": {
+      const id = await upsertContact(c, person, { source: "Jobber" });
+      await addTags(c, id, ["job closed"]);
+      return "Tagged the contact job closed";
+    }
+    case "quote_sent": {
+      const q = d as unknown as JQuote;
+      const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (q.sentAt ?? q.createdAt ?? "").slice(0, 10), message: q.quoteNumber } });
+      await addTags(c, id, ["quote sent"]);
+      const moved = await setOppStage(c, id, ids.pipeline, ids.quoteSent, contactName);
+      const items = (q.items ?? []);
+      await addNote(c, id, `Quote Number${q.quoteNumber} | Item: ${items.map((i) => i.name).join(",")} | Description: ${items.map((i) => (i.description ?? "").replace(/\s+/g, " ").slice(0, 300)).join(",")} | Price: ${items.map((i) => i.totalPrice ?? "").join(",")}`);
+      return `Tagged quote sent, lead ${moved} (Quote Sent), quote noted`;
+    }
+    case "quote_approved": {
+      const q = d as unknown as JQuote;
+      const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (q.createdAt ?? "").slice(0, 10), message: q.quoteNumber } });
+      await addTags(c, id, ["quote approved"]);
+      const moved = await setOppStage(c, id, ids.pipeline, ids.quoteApproved, contactName);
+      return `Tagged quote approved, lead ${moved} (Quote Approved)`;
+    }
+    case "job_created": {
+      const j = d as unknown as JJob;
+      const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
+      await addTags(c, id, ["job scheduled"]);
+      const moved = await setOppStage(c, id, ids.pipeline, ids.jobScheduled, contactName);
+      return `Tagged job scheduled, lead ${moved} (Job Scheduled)`;
+    }
+    case "job_schedule": {
+      const j = d as unknown as JJob;
+      const dated = j.jobStatus === "upcoming" || j.jobStatus === "today";
+      if (!dated && j.jobStatus !== "unscheduled") throw new Error("SKIP: the job is neither scheduled nor unscheduled now");
+      const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
+      await addTags(c, id, [dated ? "job scheduled" : "job unscheduled"]);
+      const moved = await setOppStage(c, id, ids.pipeline, dated ? ids.jobScheduled : ids.jobUnscheduled, contactName);
+      return `Tagged ${dated ? "job scheduled" : "job unscheduled"}, lead ${moved}`;
+    }
+    case "archived_lost": {
+      const j = d as unknown as JJob;
+      if (j.completedAt) throw new Error("SKIP: the job was completed, so this is a finished customer, not a lost lead");
+      const id = await upsertContact(c, person, {});
+      await addTags(c, id, [a === "dunzo" ? "dunzo lost" : "lights lost"]);
+      const moved = await setOppStage(c, id, ids.pipeline, ids.lost, contactName);
+      return `Tagged ${a === "dunzo" ? "dunzo lost" : "lights lost"}, lead ${moved} (Lost)`;
+    }
+    case "quo_out": {
+      const m = d as { text?: string; other?: string };
+      const id = await upsertContact(c, { name: "", phone: m.other }, { source: "Quo Call" });
+      await addNote(c, id, `Text sent from Quo: ${(m.text ?? "").slice(0, 3000)}`);
+      return "Saved the team's text as a note";
+    }
+    case "quo_in": {
+      const m = d as { text?: string; other?: string; media?: string[] };
+      const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
+      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)";
+      const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
+      await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
+      await addNote(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`);
+      return `Read it as ${label}: tagged and saved as a note`;
+    }
+    case "quo_transcript": {
+      const call = d as { id?: string; other?: string; duration?: number };
+      const { quoTranscript } = await import("./quo");
+      const t = (await quoTranscript(env, String(call.id ?? "")))[0];
+      if (!t || !t.dialogue?.length) {
+        if (Date.now() - Date.parse(r.plan.at ?? "") < 3 * 3600_000) throw new Error("No transcript yet, will try again");
+        throw new Error("SKIP: Quo has no transcript for this call");
+      }
+      const id = await upsertContact(c, { name: "", phone: call.other }, {});
+      const lines = t.dialogue.map((x) => `${x.identifier === call.other ? "Customer" : "Team"}: ${x.content}`).join("\n");
+      await addNote(c, id, `Call transcript (${Math.max(1, Math.round((call.duration ?? t.duration ?? 0) / 60))} min)\n${lines}`.slice(0, 20000));
+      return "Saved the call transcript as a note";
+    }
+    case "new_lead": {
+      const o = d as { contactId?: string; person?: Person; tags?: string[] };
+      if (!o.contactId) throw new Error("SKIP: no GoHighLevel contact on the lead");
+      const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; address1?: string; city?: string; state?: string; postalCode?: string; tags?: string[]; customFields?: { id: string; value?: unknown }[] } }>(c, "GET", `/contacts/${o.contactId}`);
+      const ct = full.contact ?? {};
+      const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" "), firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email, street: ct.address1, city: ct.city, province: ct.state, postalCode: ct.postalCode };
+      let clientId = await jobberFindClient(env, a, p);
+      const made = !clientId;
+      if (!clientId) clientId = await jobberCreateClient(env, a, p);
+      const tags = (ct.tags ?? o.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30);
+      if (tags.length) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { tagsToAdd: tags } });
+      const ids2 = await customFieldIds(c);
+      const want = ids2[a === "dunzo" ? "quote_request_summary" : "latest_quote_summary"];
+      const summary = String((ct.customFields ?? []).find((f) => f.id === want)?.value ?? "").trim();
+      let noted = "no request summary to add";
+      if (summary) {
+        const ex = await gql<{ client: { notes: { nodes: { message?: string | null }[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { notes(first: 30) { nodes { ... on ClientNote { message } } } } }`, { id: clientId }).catch(() => null);
+        if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === summary)) noted = "request summary already noted";
+        else { await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message: summary } }); noted = "request summary noted"; }
+      }
+      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added, ${noted}`;
+    }
+    case "cc_project": {
+      const e = d as unknown as JClientEvent;
+      const tok = ccTok(env);
+      if (!tok) throw new Error("SKIP: CompanyCam is not connected");
+      const name = [person.firstName, person.lastName].filter(Boolean).join(" ") || e.person?.name || r.subject;
+      const s = await fetch(`${CC}/projects/search?query=${encodeURIComponent(name)}&limit=20`, { headers: { Authorization: `Bearer ${tok}`, Accept: "application/json" } });
+      const found = s.ok ? ((await s.json()) as { data?: { name?: string; address?: { street_address_1?: string | null } }[] }).data ?? [] : [];
+      if (found.some((x) => (x.name ?? "").trim().toLowerCase() === name.toLowerCase() && (!person.street || (x.address?.street_address_1 ?? "").toLowerCase().startsWith(person.street.toLowerCase().slice(0, 8))))) return "A project with this name and address already exists";
+      const res = await fetch(`${CC}/projects`, { method: "POST", headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ name, address: { street_address_1: person.street ?? "", city: person.city ?? "", state: person.province ?? "", postal_code: person.postalCode ?? "", country: "US" } }) });
+      if (!res.ok) throw new Error(`CompanyCam said ${res.status}: ${(await res.text()).slice(0, 120)}`);
+      return "Created the CompanyCam project";
+    }
+    case "sb_lead": { const e = d as unknown as JClientEvent; return scoreboard(env, { stage: "lead", external_id: e.id, client_id: e.id, occurred_at: e.createdAt }); }
+    case "sb_quote": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "quote", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.sentAt ?? q.createdAt, value: (q.items ?? []).reduce((t, i) => t + (i.totalPrice ?? 0), 0) || q.total }); }
+    case "sb_sold": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "sold", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.approvedAt ?? q.updatedAt, value: (q.items ?? []).reduce((t, i) => t + (i.totalPrice ?? 0), 0) || q.total }); }
+    case "sb_installed": { const j = d as unknown as JJob; return scoreboard(env, { stage: "installed", external_id: String(j.jobNumber), client_id: person.jobberId, occurred_at: j.completedAt, value: j.total }); }
+  }
+  throw new Error("SKIP: this flow has no live version");
+}
+
+/** Works through the queue of pending live runs, oldest first, until the call budget for this run is used. */
+export async function runFlowQueue(env: Env, budget = Number((env as unknown as Record<string, string | undefined>).FLOWS_BUDGET ?? 30)): Promise<{ done: number; failed: number; skipped: number; left: number }> {
+  const rows = await sb<Run[]>(env, "GET", "flow_runs?mode=eq.pending&select=id,flow,account,subject,plan&order=created_at.asc&limit=25");
+  let used = 1, done = 0, failed = 0, skipped = 0;
+  const live = liveSet(env);
+  for (const r of rows) {
+    const cost = COST[r.flow] ?? 6;
+    if (used + cost > budget) break;
+    used += cost + 1;
+    // A flow switched off while runs were waiting goes back to watching, untouched.
+    if (!live.has(r.flow)) { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}&mode=eq.pending`, { mode: "watch" }, "return=minimal"); continue; }
+    // Claim it first, so two runs never act on the same event.
+    const claimed = await sb<{ id: number }[]>(env, "PATCH", `flow_runs?id=eq.${r.id}&mode=eq.pending`, { mode: "running" }, "return=representation");
+    if (!claimed.length) continue;
+    try {
+      const note = await runOne(env, r);
+      await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "done", verdict: "done", verdict_note: note.slice(0, 300) }, "return=minimal");
+      done++;
+    } catch (e) {
+      const msg = (e as Error).message;
+      const attempts = (r.plan.attempts ?? 0) + 1;
+      if (msg.startsWith("SKIP:")) { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "skipped", verdict: "skipped", verdict_note: msg.slice(5).trim().slice(0, 300) }, "return=minimal"); skipped++; }
+      else if (attempts < 3) await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "pending", plan: { ...r.plan, attempts }, verdict_note: ("Will try again: " + msg).slice(0, 300) }, "return=minimal");
+      else { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "failed", verdict: "failed", verdict_note: msg.slice(0, 300) }, "return=minimal"); failed++; }
+    }
+  }
+  const left = (await sb<{ id: number }[]>(env, "GET", "flow_runs?mode=eq.pending&select=id&limit=500")).length;
+  return { done, failed, skipped, left };
+}

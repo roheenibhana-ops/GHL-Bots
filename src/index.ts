@@ -563,6 +563,19 @@ export default {
         return json({ ok: !r.quoteEdit.userErrors.length, errors: r.quoteEdit.userErrors });
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // How many outside calls one run may make on this Cloudflare plan (50 on free, 1000 on paid). Reads only.
+    if (url.pathname === "/admin/subrequest-probe") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      let n = 0;
+      try { for (let i = 0; i < 70; i++) { await sb(env, "GET", "settings?select=key&limit=1"); n++; } return json({ ok: true, calls: n, plan: "paid (more than 50 calls a run)" }); }
+      catch (e) { return json({ ok: false, calls: n, plan: n < 55 ? "free (50 calls a run)" : "unknown", error: (e as Error).message.slice(0, 160) }); }
+    }
+    // Runs the live flow queue once now, as the timer would.
+    if (url.pathname === "/admin/flows/run" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const { runFlowQueue } = await import("./flowlive");
+      return json(await runFlowQueue(env));
+    }
     // Read only: one Dunzo quote as Jobber has it, to check a draft the app made.
     if (url.pathname === "/admin/jobber/quote") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
@@ -777,8 +790,11 @@ export default {
     // The flow watcher has its own run. It only reads, and writes down what each flow would have done.
     if (event.cron === "5-59/10 * * * *") {
       const { watchFlows, checkFlows } = await import("./flowwatch");
+      const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);
-      await checkFlows(env).catch(() => undefined);
+      // Live flows act on what was just seen. Comparing with the Zaps is only worth the calls while nothing is live.
+      if (liveSet(env).size) await runFlowQueue(env).catch(() => undefined);
+      else await checkFlows(env).catch(() => undefined);
       return;
     }
     await sendQueuedReplies(env).catch(() => undefined); // bot replies held overnight

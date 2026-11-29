@@ -432,6 +432,18 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     // The Worker cannot read Zapier itself, so the list is saved here whenever it is checked.
     // ---------- Flows: the app's own copy of each Zap, in watch mode ----------
     if (p === "/admin/dash/flows") { const F = await import("./flowwatch"); return json(await F.flowsOverview(env)); }
+    if (p === "/admin/dash/flow-live" && req.method === "POST") {
+      const b = (await req.json()) as { key?: string; on?: boolean };
+      const { LIVE_FLOWS } = await import("./flows");
+      const { liveSet } = await import("./flowlive");
+      const cur = liveSet(env);
+      if (b.key === "all") { if (b.on) LIVE_FLOWS.forEach((k) => cur.add(k)); else cur.clear(); }
+      else if (b.key && LIVE_FLOWS.includes(b.key)) { if (b.on) cur.add(b.key); else cur.delete(b.key); }
+      else return json({ error: "That flow cannot go live" }, 400);
+      const { saveSetting } = await import("./settings");
+      await saveSetting(env, "FLOWS_LIVE", LIVE_FLOWS.filter((k) => cur.has(k)).join(","));
+      return json({ live: LIVE_FLOWS.filter((k) => cur.has(k)) });
+    }
     if (p === "/admin/dash/flow-runs") { const F = await import("./flowwatch"); return json({ runs: await F.flowRuns(env, url.searchParams.get("flow") ?? "", url.searchParams.get("account") ?? "") }); }
     if (p === "/admin/dash/flow-look" && req.method === "POST") {
       const F = await import("./flowwatch");

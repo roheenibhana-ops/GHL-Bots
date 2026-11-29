@@ -43,6 +43,10 @@ export interface Env {
   OPTOUT_BRAKE?: string;
   /** The opt out brake only counts promo texts sent at or after this time (ISO), when later than 3 days ago. */
   BRAKE_FROM?: string;
+  /** Flows switched live: "all" or a comma list of flow keys. */
+  FLOWS_LIVE?: string;
+  /** Outside calls the live flow runner may use per run. */
+  FLOWS_BUDGET?: string;
   /** Dash, the follow up agent: off | approve (drafts wait for you) | auto. */
   DASH_MODE?: string;
   DASH_PROMO_DAYS?: string;

@@ -11,6 +11,13 @@ export interface FlowDef { key: string; account: Account; title: string; zap: st
 
 const NAME = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" } as const;
 const PIPELINE = { dunzo: "Lead Nurture Pipeline 2027", lights: "the Santa's Lights pipeline" } as const;
+/** Full stage ids, exactly as the live Zaps use them (docs/zap-map.md). */
+export const STAGE_IDS: Record<Account, { pipeline: string; quoteSent: string; quoteApproved: string; jobScheduled: string; jobUnscheduled: string; lost: string }> = {
+  dunzo: { pipeline: "zsWyKWFJMybbPdMehZFE", quoteSent: "f52cb263-87c1-44e8-960e-cc98cded9a9a", quoteApproved: "5458517f-9c63-4a76-ad72-71baf2807190", jobScheduled: "84a0da26-172e-4b29-a4ab-f2d8b4652aef", jobUnscheduled: "5cdeb439-5a5f-4401-a09b-ecd67bd3b8cb", lost: "092b835e-90cb-4146-a2ab-12510de4b176" },
+  lights: { pipeline: "wfoJW8c5BbVDhZ7BiKo6", quoteSent: "904ff8d0-e002-44a0-8b1e-6f033fd1fa33", quoteApproved: "1e5570bf-692f-479c-a642-dbe960640482", jobScheduled: "3d0ccc37-1635-48e6-9fdb-56ccf7fa3f1a", jobUnscheduled: "c387daa8-a192-4af1-8343-2f13c640a0e6", lost: "8c3828b4-45e6-4ac4-b76e-40b9df4a010c" },
+};
+/** Every Zap flow that can go live (the agent flows stay with their own agents). */
+export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
 /** Stage ids from the live Zaps, kept for the day a flow goes live. */
 export const STAGES: Record<Account, Record<string, string>> = {
   dunzo: { pipeline: "zsWyKWFJMybbPdMehZFE", newLead: "86aa38d0-656c-46b5-bbad-c2b5cc6fd36a", quoteSent: "f52cb263", quoteApproved: "5458517f-9c63-4a76-ad72-71baf2807190", jobScheduled: "84a0da26", jobUnscheduled: "5cdeb439", lost: "092b835e-90cb-4146-a2ab-12510de4b176" },
@@ -153,19 +160,20 @@ export const AGENT_FLOWS: FlowDef[] = [...agentsFor("dunzo"), ...agentsFor("ligh
 export const ALL_FLOWS = (): FlowDef[] => [...FLOWS.map((x) => ({ ...x, kind: "zap" as const })), ...AGENT_FLOWS];
 
 // ---------- Planners: one real event in, the list of things the flow would do out. All pure. ----------
-export interface Person { name: string; phone?: string | null; email?: string | null; address?: string | null }
-export interface Plan { flow: string; account: Account; key: string; subject: string; summary: string; steps: string[]; stage?: string; at: string }
+export interface Person { name: string; firstName?: string; lastName?: string; phone?: string | null; email?: string | null; address?: string | null; street?: string | null; city?: string | null; province?: string | null; postalCode?: string | null; jobberId?: string | null; jobberUrl?: string | null }
+/** data carries the event itself, so a live flow can act on it later. */
+export interface Plan { flow: string; account: Account; key: string; subject: string; summary: string; steps: string[]; stage?: string; at: string; data?: Record<string, unknown> }
 const who = (p: Person) => p.name || p.phone || p.email || "Unknown";
 const first = (p: Person) => (p.name || "").trim().split(/\s+/)[0] || "";
 const money = (n: number | null | undefined) => (typeof n === "number" ? "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "");
 
-export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; sentAt?: string | null; updatedAt: string; title?: string | null; total?: number | null; items: { name: string; description?: string | null; totalPrice?: number | null }[]; person: Person }
+export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; sentAt?: string | null; approvedAt?: string | null; createdAt?: string | null; updatedAt: string; title?: string | null; total?: number | null; items: { name: string; description?: string | null; totalPrice?: number | null }[]; person: Person }
 export interface JJob { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt?: string | null; startAt?: string | null; total?: number | null; person: Person }
 export interface JClientEvent { id: string; createdAt: string; updatedAt: string; person: Person }
 
 export function planQuote(a: Account, q: JQuote, since: string): Plan[] {
   const out: Plan[] = [];
-  const base = { account: a, subject: who(q.person), at: q.updatedAt };
+  const base = { account: a, subject: who(q.person), at: q.updatedAt, data: q as unknown as Record<string, unknown> };
   if (q.sentAt && q.sentAt > since) {
     const note = `Quote Number${q.quoteNumber} | Item: ${q.items.map((i) => i.name).join(",")} | Price: ${q.items.map((i) => i.totalPrice ?? "").join(",")}`;
     out.push({ ...base, flow: "quote_sent", key: `quote_sent:${a}:${q.id}`, stage: "Quote Sent", summary: `Quote ${q.quoteNumber} sent, ${money(q.total)}`,
@@ -185,7 +193,7 @@ export function planQuote(a: Account, q: JQuote, since: string): Plan[] {
 /** prev is the status this job had the last time we looked, if we have seen it before. */
 export function planJob(a: Account, j: JJob, since: string, prev?: string): Plan[] {
   const out: Plan[] = [];
-  const base = { account: a, subject: who(j.person), at: j.updatedAt };
+  const base = { account: a, subject: who(j.person), at: j.updatedAt, data: j as unknown as Record<string, unknown> };
   if (j.createdAt > since) out.push({ ...base, flow: "job_created", key: `job_created:${a}:${j.id}`, stage: "Job Scheduled", summary: `Job ${j.jobNumber} created`,
     steps: [`Update the contact for ${who(j.person)} and add the tag job scheduled`, "Move the lead to Job Scheduled"] });
   if (prev !== undefined && prev !== j.jobStatus) {
@@ -205,7 +213,7 @@ export function planJob(a: Account, j: JJob, since: string, prev?: string): Plan
 }
 
 export function planClient(a: Account, c: JClientEvent, since: string): Plan[] {
-  const base = { account: a, subject: who(c.person), at: c.updatedAt };
+  const base = { account: a, subject: who(c.person), at: c.updatedAt, data: c as unknown as Record<string, unknown> };
   if (c.createdAt > since) {
     const out: Plan[] = [{ ...base, flow: "cc_project", key: `cc_project:${a}:${c.id}`, summary: "New client", steps: [`Create a CompanyCam project called ${who(c.person)}${c.person.address ? " at " + c.person.address : ""}`] }];
     if (a === "lights") out.push({ ...base, flow: "sb_lead", key: `sb_lead:${c.id}`, summary: "New client", steps: ['Send to the scoreboard as "lead"'] });
@@ -214,8 +222,8 @@ export function planClient(a: Account, c: JClientEvent, since: string): Plan[] {
   return [{ ...base, flow: "contact_update", key: `contact_update:${a}:${c.id}:${c.updatedAt}`, summary: "Client edited in Jobber", steps: [`Update the GoHighLevel contact for ${who(c.person)} with the latest name, phone, email and address`, "Add the tag contact details updated"] }];
 }
 
-export function planNewLead(a: Account, o: { id: string; changedAt: string; person: Person; tags: string[] }): Plan {
-  return { flow: "new_lead", account: a, key: `new_lead:${a}:${o.id}:${o.changedAt}`, subject: who(o.person), at: o.changedAt, summary: "Moved to New Lead",
+export function planNewLead(a: Account, o: { id: string; changedAt: string; person: Person; tags: string[]; contactId?: string }): Plan {
+  return { flow: "new_lead", account: a, key: `new_lead:${a}:${o.id}:${o.changedAt}`, subject: who(o.person), at: o.changedAt, summary: "Moved to New Lead", data: o as unknown as Record<string, unknown>,
     steps: [`Find ${who(o.person)} in Jobber by phone or email, or create them`, o.tags.length ? `Add the tags: ${o.tags.join(", ")}` : "No tags to add", "Add the quote request summary as a note, unless it is already there"] };
 }
 
@@ -229,12 +237,12 @@ export function planPhotos(a: Account, o: { id: string; changedAt: string; perso
   return { ...base, summary: "New lead, no photos yet", steps: ["Check the address is real and in the area", "Check it is safe to text them", `Text: ${AGENT_TEXT[a].photoRequest}`, "Remind at 9am on the set days until photos arrive, then stop after week 3"] };
 }
 
-export function planQuoMessage(a: Account, m: { id: string; direction: string; text: string; other: string; createdAt: string }): Plan {
+export function planQuoMessage(a: Account, m: { id: string; direction: string; text: string; other: string; createdAt: string; media?: string[] }): Plan {
   const out = m.direction === "outgoing";
-  return { flow: out ? "quo_out" : "quo_in", account: a, key: `${out ? "quo_out" : "quo_in"}:${m.id}`, subject: m.other, at: m.createdAt, summary: out ? "Team sent a text" : "Customer sent a text",
+  return { flow: out ? "quo_out" : "quo_in", account: a, key: `${out ? "quo_out" : "quo_in"}:${m.id}`, subject: m.other, at: m.createdAt, summary: out ? "Team sent a text" : "Customer sent a text", data: m as unknown as Record<string, unknown>,
     steps: out ? [`Save the text as a note on the contact for ${m.other}`] : ["Ask the AI whether it is positive, negative or neither", "If positive or negative: save it as a note with the matching tag. If neither: stop."] };
 }
 
 export function planQuoCall(a: Account, c: { id: string; other: string; duration: number; createdAt: string }): Plan {
-  return { flow: "quo_transcript", account: a, key: `quo_transcript:${c.id}`, subject: c.other, at: c.createdAt, summary: `Call of about ${Math.max(1, Math.round(c.duration / 60))} min`, steps: [`Save the call transcript as a note on the contact for ${c.other}`] };
+  return { flow: "quo_transcript", account: a, key: `quo_transcript:${c.id}`, subject: c.other, at: c.createdAt, data: c as unknown as Record<string, unknown>, summary: `Call of about ${Math.max(1, Math.round(c.duration / 60))} min`, steps: [`Save the call transcript as a note on the contact for ${c.other}`] };
 }
