@@ -728,7 +728,7 @@ function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div'
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
  var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
 function orgTree(c,dir,teams,note){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top);if(note)c.appendChild(el('div','sub2 oc-note',note));
- var br=el('div','oc-branch wide');
+ var br=el('div','oc-branch'+(teams.length>1?' wide':''));
  [['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].forEach(function(co){if((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))return;
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
