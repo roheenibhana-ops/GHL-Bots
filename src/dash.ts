@@ -346,6 +346,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
             const c = p === "/admin/dash/card-photos" ? await RC.pickJobPhotos(env, String(b.id ?? "")) : await RC.saveJobPhotos(env, String(b.id ?? ""), Array.isArray((b as { changes?: unknown }).changes) ? ((b as { changes: { id: string; chosen?: boolean; area?: string }[] }).changes).slice(0, 60) : []);
             return c ? json({ card: { ...c, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) } }) : json({ error: "Card not found" }, 404);
           }
+          if (p === "/admin/dash/card-share") {
+            const CQ = await import("./cardquote");
+            const r = await CQ.shareCard(env, String(b.id ?? ""), (b as { on?: boolean }).on === true);
+            return json({ ...r, link: r.shareId ? url.origin + "/c/" + r.shareId : null });
+          }
+          if (p === "/admin/dash/card-quote") {
+            const CQ = await import("./cardquote");
+            return json(await CQ.cardQuote(env, String(b.id ?? ""), (b as { create?: boolean }).create === true, url.origin));
+          }
           if (p === "/admin/dash/card-report") {
             const RC = await import("./reportcard");
             const { cardReportHtml } = await import("./cardreport");

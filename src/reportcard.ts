@@ -204,7 +204,7 @@ export async function saveCard(env: Env, id: string, card: unknown, status?: "dr
   const [cur] = await sb<ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!cur) return null;
   const c = card && typeof card === "object" ? cleanCard(card as Record<string, unknown>) : cur.card;
-  const [saved] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { card: c, flags: cardFlags(c, !!cur.front, !!cur.back), ...(status ? { status } : {}), updated_at: new Date().toISOString() }, "return=representation");
+  const [saved] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { card: c, flags: cardFlags(c, !!cur.front, !!cur.back), ...(status ? { status } : {}), ...(status === "draft" ? { shared: false } : {}), updated_at: new Date().toISOString() }, "return=representation");
   return saved ?? null;
 }
 

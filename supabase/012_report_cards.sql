@@ -19,3 +19,8 @@ grant all on public.report_cards to service_role;
 alter table public.report_cards add column if not exists quote_facts jsonb not null default '{}'::jsonb;
 -- Job photos chosen for the customer report: each labelled by part of the home and kind of shot.
 alter table public.report_cards add column if not exists job_photos jsonb not null default '[]'::jsonb;
+-- The customer link (only works once a person approves the report) and the Jobber draft quote made from the card.
+alter table public.report_cards add column if not exists share_id text;
+alter table public.report_cards add column if not exists shared boolean not null default false;
+alter table public.report_cards add column if not exists quote jsonb;
+create unique index if not exists report_cards_share on public.report_cards (share_id) where share_id is not null;

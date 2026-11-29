@@ -680,6 +680,14 @@ export default {
       if (!r || r.status === "draft") return new Response("This report is not available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       return new Response(reportHtml(r), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "content-security-policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'" } });
     }
+    // The customer's home checkup. Only works once a person has approved it; the address is random.
+    if (url.pathname.startsWith("/c/")) {
+      const sid = url.pathname.slice(3);
+      const rows = /^[a-z0-9]{12,40}$/.test(sid) ? await sb<import("./reportcard").ReportCard[]>(env, "GET", `report_cards?share_id=eq.${sid}&shared=eq.true&status=eq.checked&limit=1`).catch(() => []) : [];
+      if (!rows.length) return new Response("This checkup is not available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      const { cardReportHtml } = await import("./cardreport");
+      return new Response(cardReportHtml(rows[0]), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "content-security-policy": "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com" } });
+    }
     if (url.pathname === "/app") return new Response(APP_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
 
     // Create a pilot campaign: queues drafts for approval, sends nothing.
