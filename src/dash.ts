@@ -310,7 +310,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     // ---------- Photo reports, from CompanyCam ----------
-    if (p.startsWith("/admin/dash/cc-") || p.startsWith("/admin/dash/report")) {
+    if (p.startsWith("/admin/dash/cc-") || p.startsWith("/admin/dash/report") || p.startsWith("/admin/dash/card")) {
       const CC = await import("./companycam");
       const R = await import("./report");
       try {
