@@ -46,7 +46,7 @@ export const TASKS = {
   conversations: { label: "Sales conversations (Gus)", def: "sonnet", why: "Talks to customers. Worth the better model." },
   followups: { label: "Follow ups (Dash)", def: "sonnet", why: "Short texts to customers who went quiet." },
   writers: { label: "Marketing writers", def: "sonnet", why: "Social and Google posts for you to review." },
-  reports: { label: "Photo reports", def: "sonnet", why: "Looks at job photos and writes the report or lighting design." },
+  reports: { label: "Job reports", def: "sonnet", why: "Reads the crew's report cards, picks job photos and writes the lighting design." },
   reading: { label: "Library: reading in bulk", def: "haiku", why: "Sorts and summarises thousands of messages. The cheap model does this well." },
   playbook: { label: "Library: writing the playbooks", def: "sonnet", why: "Turns all the notes into one playbook. Runs rarely." },
   advice: { label: "Advice: Director, Mentor and the builder", def: "sonnet", why: "Weekly report, reviews, and changes you ask for in the studio." },

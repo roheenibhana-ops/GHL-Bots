@@ -10,6 +10,7 @@ export interface Section { key: string; title: string; what: string; cases: Case
 
 const c = (id: string, d: string, expect: string, v?: string, care?: boolean): Case => ({ id, do: d, expect, v, care });
 const D = "Nov 25";
+const N = "Nov 29";
 
 export const CHECKLIST: Section[] = [
   {
@@ -219,7 +220,36 @@ export const CHECKLIST: Section[] = [
     ],
   },
   {
-    key: "reports", title: "Photo reports",
+    key: "cards", title: "Report cards, checkup and quote",
+    what: "The crew photographs the paper Gutter Health Report Card, front then back, into CompanyCam. Scout reads it, Lens picks the job photos, Penny prices it from the price book and makes a draft quote in Jobber, and Doc turns it into the customer's home checkup. A person checks every step, and nothing is sent to the customer from here.",
+    cases: [
+      c("cards-1", "Open Job reports, Report cards, pick a job and press Read the report cards", "Every card in the newest 20 photos appears with its date, grades, ticks and the tech's handwriting.", N),
+      c("cards-2", "Compare each card with the paper", "Every grade, tick, number and note matches. Anything hard to read is flagged.", N, true),
+      c("cards-3", "Photograph one side twice", "It is treated as a retake, not a second card.", N),
+      c("cards-4", "Look at a card where a grade disagrees with the recommendation", "It is flagged in orange, for example Gutters graded A but guards recommended.", N),
+      c("cards-5", "Press Read the report cards again", "The same cards, no doubles. A card you marked checked is not overwritten."),
+      c("cards-6", "Press Pick photos from CompanyCam on a card", "The clearest photos of each problem are picked, with short plain captions.", N),
+      c("cards-7", "A job with photos of something the company does not fix (missing shingles)", "It shows in a red For the team box and is not put in the report.", N, true),
+      c("cards-8", "Tap a photo, and change a photo's part of the home", "It is added or taken out, and moves to the right part.", N),
+      c("cards-9", "Fill in stories, home and roof size in Price it", "The price updates from the price book, with minimums applied.", N),
+      c("cards-10", "Tick Maintenance plan and Complex access", "10% off maintenance only; 30% added once.", N),
+      c("cards-11", "A card with pressure washing or nest removal", "It is listed under Needs a manager, not priced.", N),
+      c("cards-12", "Press Preview what the customer sees", "The checkup with the logo, colours, plain words and photos, worst first.", N),
+      c("cards-13", "Read the checkup for prices, dashes and hyphens", "None.", N),
+      c("cards-14", "Try to approve the link before the card is checked", "It is refused."),
+      c("cards-15", "Approve the customer link and open it in a private window on a phone", "The checkup shows with no login.", N),
+      c("cards-16", "Change one letter of the link", "Not available.", N),
+      c("cards-17", "Turn the link off, or mark the card as needs checking, and open the link", "Not available."),
+      c("cards-18", "Press Check the draft quote", "It shows the customer, the property, each line and price, and anything blocking it. Nothing is made yet.", N),
+      c("cards-19", "Check a card whose customer is not in Jobber, or a name that only nearly matches", "It refuses and says why. It never creates a client.", N, true),
+      c("cards-20", "Press Make the draft quote in Jobber", "A DRAFT quote appears in Jobber with one optional line per part, problems marked recommended, and a team note with the flags and photos.", N),
+      c("cards-21", "Open the quote in Jobber", "It is still a draft. Nothing was sent to the customer.", N, true),
+      c("cards-22", "Read the quote message", "No dashes or hyphens, and the checkup link works.", N),
+      c("cards-23", "Press Make the draft quote again", "It is refused: one quote per card.", N),
+    ],
+  },
+  {
+    key: "reports", title: "Job reports from photos only",
     what: "Pick a job in CompanyCam and the photos to use. An agent looks at them and drafts a Gutter Health Report, or a lighting design preview with lights drawn along the roofline. You edit and approve it. Only then does the customer link work, and you can text it from the company's own number.",
     cases: [
       c("reports-1", "Search for a job by customer name", "The job appears with its photo count.", D),

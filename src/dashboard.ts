@@ -31,6 +31,7 @@ export const DASH_HTML = String.raw`<!doctype html>
 .rpneed,.rpmgr,.rpnote{margin-top:10px;border-radius:12px;padding:10px 14px}.rpneed{background:var(--blue2,#e8f0fe)}.rpmgr{background:var(--bad2,#fdecea)}.rpnote{background:var(--bg)}.rpneed ul,.rpmgr ul,.rpnote ul{margin:6px 0 0 18px;padding:0}
 @media(max-width:700px){.rpf{grid-template-columns:1fr 1fr}.rpl{flex-wrap:wrap}.rpl>.grow{flex:1 1 100%}.rpl>.sub{flex:1}}
 .rprice>.sub{white-space:normal}
+.csteps{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cst{font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--bg);color:var(--mute);border:1px solid var(--line)}.cst.done{background:var(--brand2);color:var(--brand);border-color:var(--brand2)}.cst.next{background:var(--blue2);color:var(--blue);border-color:var(--blue)}
 .rcard{border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px;background:var(--panel)}.rch{display:flex;gap:12px;align-items:flex-start}.rch .nm{font-weight:700;font-size:16px;white-space:normal}.rch .sub{white-space:normal}
 .rphs{display:flex;gap:10px;margin-top:12px}.rph{position:relative;display:block;width:92px;height:120px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}.rph img{width:100%;height:100%;object-fit:cover}.rph span{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px}
 .rsec{margin-top:14px}.rsec>b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin-bottom:8px}.rsec .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -141,7 +142,8 @@ a.nav{text-decoration:none}
 .oc-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;width:100%}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1100px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
-@media(max-width:600px){.oc-branch{grid-template-columns:1fr}.oc-branch:before{display:none}}
+.oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
+@media(max-width:600px){.oc-branch,.oc-branch.three{grid-template-columns:1fr}.oc-branch:before{display:none}}
 
 .mono{width:42px;height:42px;border-radius:12px;color:#fff;display:grid;place-items:center;font-weight:800;font-size:17px;flex:none;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.15)}
 .sst{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650;color:var(--mute);white-space:nowrap;margin-top:7px}
@@ -254,7 +256,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
 <div class="tabs" id="tabs"></div><div class="toast" id="toast"></div>
 <script>
 var ICON={flows:'<rect x="8" y="3" width="8" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="16" width="7" height="5" rx="1.5"/><path d="M12 8v4M6.5 16v-2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v2"/>',tests:'<path d="M9 4h6l1 2h3v14H5V6h3z"/><path d="M9 12l2 2 4-4"/><path d="M9 17h6"/>',reports:'<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',overview:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 8h6V4h-6z"/>',inbox:'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5a3 3 0 0 0 6 0h5"/>',approve:'<path d="M5 12l4 4 10-10"/>',results:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',roadmap:'<path d="M5 19c4-1 3-6 7-7s3-6 7-7"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>',director:'<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',agents:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.6 3 5"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',sim:'<path d="M4 5h16v11H9l-5 4z"/>'};
-var VIEWS=[['overview','Overview','Every day'],['inbox','Inbox','Every day'],['approve','Approvals','Every day'],['reports','Photo reports','Every day'],['results','Results','How it is going'],['director','Director','How it is going'],['agents','Agents','The team'],['flows','Flows','The team'],['sim','Practice chat','The team'],['roadmap','Roadmap','Plan and setup'],['tests','Test checklist','Plan and setup'],['settings','Settings','Plan and setup']];
+var VIEWS=[['overview','Overview','Every day'],['inbox','Inbox','Every day'],['approve','Approvals','Every day'],['reports','Job reports','Every day'],['results','Results','How it is going'],['director','Director','How it is going'],['agents','Agents','The team'],['flows','Flows','The team'],['sim','Practice chat','The team'],['roadmap','Roadmap','Plan and setup'],['tests','Test checklist','Plan and setup'],['settings','Settings','Plan and setup']];
 var ACC='all';try{ACC=localStorage.getItem('acc')||'all'}catch(e){}
 function accQ(){return ACC==='all'?'':'?account='+ACC}
 function seg(){var s=$('seg');s.textContent='';[['all','All'],['dunzo','Dunzo'],['lights','Lights']].forEach(function(x){var b=el('button',ACC===x[0]?'on':'',x[1]);b.onclick=function(){ACC=x[0];try{localStorage.setItem('acc',ACC)}catch(e){}seg();render()};s.appendChild(b)})}
@@ -351,9 +353,9 @@ function openConv(box){box.textContent='';box.appendChild(el('div','empty','Load
 var RKIND='cards',ROPEN=null;
 function vReports(p){
  if(ROPEN)return reportEditor(p,ROPEN);
- var top=el('div','card');p.appendChild(top);top.appendChild(el('h3',null,'Make a report from job photos'));
+ var top=el('div','card');p.appendChild(top);top.appendChild(el('h3',null,RKIND==='cards'?'Report cards from the field':RKIND==='lights'?'Lighting design preview':'Report from photos only'));
  top.appendChild(el('div','sub','Pick a job from CompanyCam and the photos to use. An agent looks at them and drafts the report. You read it, fix anything, and approve it before the customer can see it.'));
- var kinds=el('div','chips');kinds.style.marginTop='12px';[['cards','Report cards'],['gutter','Gutter Health Report'],['lights','Lighting design preview']].forEach(function(k){var c=el('button','chip'+(RKIND===k[0]?' on':''),k[1]);c.onclick=function(){RKIND=k[0];render()};kinds.appendChild(c)});top.appendChild(kinds);
+ var kinds=el('div','chips');kinds.style.marginTop='12px';[['cards','Report cards'],['lights','Lighting design preview'],['gutter','Report from photos only']].forEach(function(k){var c=el('button','chip'+(RKIND===k[0]?' on':''),k[1]);c.onclick=function(){RKIND=k[0];render()};kinds.appendChild(c)});top.appendChild(kinds);
  if(RKIND==='cards')top.querySelector('.sub').textContent='Pick a job from CompanyCam. An agent finds the photos of the paper report card, reads the handwriting and lays each card out here. Anything unclear is flagged for you to check.';
  var q=el('input');q.placeholder='Search jobs by name or address';q.style.cssText='width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font:inherit';top.appendChild(q);
  var res=el('div');top.appendChild(res);var tmr=null;
@@ -378,9 +380,13 @@ function vReports(p){
 var CAREAS=[['gutters','Gutters'],['downspouts','Downspouts'],['roofCleaning','Roof Cleaning'],['woodFascia','Wood Fascia'],['solarPanels','Solar Panels'],['pressureWashing','Pressure Washing']];
 var GWORD={A:'Great',B:'Good',C:'Okay',D:'Poor',F:'Fix now',NA:'Does not apply'};
 function cdate(d){if(!d)return 'No date';try{return new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'})}catch(e){return d}}
+function stepsEl(rc){var pr=rc.priced||{needs:[1]};var ph=(rc.job_photos||[]).some(function(x){return x.chosen});
+ var st=[['Read',true],['Checked',rc.status==='checked'],['Photos',ph],['Priced',!(pr.needs||[]).length],['Link approved',!!rc.shared],['Draft quote',!!rc.quote]];
+ var nx=st.findIndex(function(x){return !x[1]});var bar=el('div','csteps');st.forEach(function(x,i){bar.appendChild(el('span','cst'+(x[1]?' done':i===nx?' next':''),(x[1]?'\u2714 ':(i+1)+'. ')+x[0]))});return bar}
 function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
  var meta=[c.tech?'Tech '+c.tech:'',c.bucketsRemoved!=null?c.bucketsRemoved+' bucket'+(c.bucketsRemoved===1?'':'s')+' removed':'',c.nextVisit?'Next visit '+c.nextVisit:''].filter(Boolean).join(' \u00b7 ');
  var st=el('span','tag '+(rc.status==='checked'?'g':'o'),rc.status==='checked'?'Checked':'Needs checking');
+ w.appendChild(stepsEl(rc));
  w.appendChild(el('div','rch',null,[el('div','grow',null,[el('div','nm',cdate(c.date)+(withJob&&rc.project_name?' \u00b7 '+rc.project_name:'')),el('div','sub',meta||'')]),st]));
  var ph=el('div','rphs');[['Front',rc.front],['Back',rc.back]].forEach(function(x){if(!x[1])return;var a=el('a','rph');a.href=x[1].full;a.target='_blank';a.rel='noopener';var im=el('img');im.src=x[1].thumb;im.loading='lazy';a.appendChild(im);a.appendChild(el('span',null,x[0]));ph.appendChild(a)});w.appendChild(ph);
  if((c.servicedToday||[]).length){var dn=el('div','rsec');dn.appendChild(el('b',null,'Done on the day'));var ch=el('div','chips');c.servicedToday.forEach(function(x){ch.appendChild(el('span','tag',x))});if(c.other)ch.appendChild(el('span','tag','Other: '+c.other));dn.appendChild(ch);w.appendChild(dn)}
@@ -717,7 +723,7 @@ function onode(m,big){var st=m.state==='live'?'ok':m.state==='external'?'run':'p
  n.title=(m.state==='live'?'Live. ':m.state==='external'?'Handled by your own Claude setup. ':'Planned. ')+m.does;n.onclick=function(){studioKey=m.agent||('profile:'+m.name);studioMeta=m;render()};return n}
 function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div','oc-pill',title+' · '+list.length));var ul=el('div','oc-list');list.forEach(function(m){var it=el('div','oc-item');it.appendChild(onode(m));ul.appendChild(it)});col.appendChild(ul);return col}
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
- var br=el('div','oc-branch');br.appendChild(orgTeam('Sales',list.filter(function(m){return m.team==='Sales'})));br.appendChild(orgTeam('Marketing',list.filter(function(m){return m.team==='Marketing'})));col.appendChild(br);return col}
+ var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
 function orgChart(p,d){var c=el('div','card oc');
  var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top);
  var br=el('div','oc-branch wide');
@@ -737,7 +743,7 @@ function vAgents(p){
   var top=el('div','card top-card hov',null,[avatar(dir,64),el('div','nm',dir.name+', '+dir.role),el('span','tag g','Live'),el('div','sub',dir.does)]);top.querySelector('.sub:last-child').style.whiteSpace='normal';top.style.cursor='pointer';top.onclick=function(){studioKey=dir.agent;studioMeta=dir;render()};
   p.appendChild(top);p.appendChild(el('div','stem'));
   function unit(title,sub,list,dim){var c=el('div','card'+(dim?' dim':''),null,[el('h3',null,title),el('div','sub',sub)]);
-   ['Sales','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(!ms.length)return;c.appendChild(el('div','team',t));var g=el('div','mgrid');ms.forEach(function(m){g.appendChild(mateCard(m))});c.appendChild(g)});return c}
+   ['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(!ms.length)return;c.appendChild(el('div','team',t));var g=el('div','mgrid');ms.forEach(function(m){g.appendChild(mateCard(m))});c.appendChild(g)});return c}
   var units=el('div','units');
   units.appendChild(unit('Dunzo Gutters','Gutter and exterior cleaning, repairs and installs',d.mates.filter(function(m){return m.unit==='dunzo'}),ACC==='lights'));
   units.appendChild(unit('Santa\'s Lights','Christmas and permanent lighting',d.mates.filter(function(m){return m.unit==='lights'}),ACC==='dunzo'));
@@ -750,7 +756,7 @@ var SYSTEMS=[
  {name:'Quo',mono:'Q',color:'#6b46e5',role:'Calls, texts and voicemail',checks:['quo'],status:'planned',does:'The phone system. Once connected, the agents read it but never send or change anything in it: the Mentor studies real calls and texts to learn the house voice, and each agent sees recent phone calls with the customer it is talking to.',notes:'Connect it in Settings with a Quo API key. Still to come: a call or voicemail pausing the bot on that customer.'},
  {name:'Old GHL bots',mono:'6',color:'#e08a1d',role:'The six Agent Studio bots',checks:[],status:'running',does:'01 Take Off, 02 Pics Received and the others you built in GHL. They keep running for the rest of your pipeline, and every one of them has been told to ignore any contact tagged winter promo.',notes:'We turn them off one by one only when each replacement is proven. Nothing is switched off yet.'},
  {name:'Zapier',mono:'Z',color:'#ff4a00',role:'Jobber to GHL, Quo to GHL, scoreboard',checks:[],status:'running',does:'Moves information between Jobber, GHL, Quo and the scoreboard. It creates the opportunity in Quote Sent when a quote goes out, and handles the later stages.',notes:'Kept running on purpose. The full list of Zaps is shown below the systems. We are not replacing any Zap for now.'},
- {name:'CompanyCam',mono:'CC',color:'#0a66ff',role:'Crew job photos',checks:['companycam'],status:'planned',does:'Where the crew\'s job photos live. Once connected, an agent looks at the photos from a job and drafts a Gutter Health Report or a lighting design preview. A person reads and approves it before the customer ever sees it. Nothing is changed in CompanyCam.',notes:'Connect it in Settings with a CompanyCam access token. Then use Photo reports in the menu.'},
+ {name:'CompanyCam',mono:'CC',color:'#0a66ff',role:'Crew job photos and report cards',checks:['companycam'],status:'live',does:'Where the crew\'s job photos and the photographed report cards live. Scout reads the cards, Lens picks the photos, Penny prices them and Doc builds the customer checkup. A person checks every step before the customer sees anything. Nothing is changed in CompanyCam.',notes:'Connected in Settings with a CompanyCam access token. Use Job reports in the menu.'},
  {name:'Meta Ads',mono:'M',color:'#0866ff',role:'Ad spend per ad',checks:[],status:'planned',does:'Facebook and Instagram ad spend. The plan is to match spend to sold jobs so you know which ads make money.',notes:'Not connected yet. It feeds the ad reporter and the scoreboard.'},
  {name:'Supabase',mono:'S',color:'#2fa36b',role:'The memory',checks:['database'],does:'Conversations, messages, drafts, agent versions and settings all live here.',notes:'One project for this system. The scoreboard has its own.'},
  {name:'Claude',mono:'C',color:'#d97757',role:'The brain',checks:[],status:'running',does:'Writes every reply and every draft. Your monthly API credit pays for it.',notes:'Checked with real use, not a ping, so it costs nothing to look at.'}
