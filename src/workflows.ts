@@ -243,7 +243,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     end("Has the final say", "Every agent works for him, and every promise to a customer is his."),
   ],
   Iceman: [
-    start("Every morning, and whenever you open Job reports", "Planned. Not built yet."),
+    start("You open the Director page", "His report is built fresh each time from the real records. Reminding the team himself is planned.", ["You"]),
     s("Looks at every report card and where it is up to", "Read, checked, photos, priced, link approved, draft quote."),
     check("Is anything stuck?", [["A card is waiting to be checked", "Asks you to check it"], ["Sizes are missing for a price", "Asks the crew or the office for them"], ["A draft quote has not been sent", "Reminds the team in Jobber"]]),
     hand("Scout", "Sends new card photos to Scout to read"),
