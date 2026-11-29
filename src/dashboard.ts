@@ -188,6 +188,8 @@ a.nav{text-decoration:none}
 .oc-teams{grid-template-columns:1fr 1fr!important;max-width:900px;margin-left:auto;margin-right:auto}.oc-teams.one{grid-template-columns:1fr!important;max-width:460px}.oc-teams:before{display:block!important;left:25%;right:25%}.oc-teams.one:before{display:none!important}
 button.oc-pill{font:inherit;font-size:12px;font-weight:750}
 @media(max-width:600px){.oc-dirrow,.oc-cos,.oc-teams{grid-template-columns:1fr 1fr!important}.oc-teams{grid-template-columns:1fr!important}.oc-dirrow .onode.big{flex-direction:column;align-items:center;text-align:center}.oc-prof{margin:6px 0 0}}
+.oc3{display:flex;flex-direction:column;align-items:center}.oc3 .oc-company{padding:12px 28px}.oc3 .oc-company b{font-size:17px}.oc-vline{width:2px;height:24px;background:var(--line)}.oc3 .oc-split{width:100%;grid-template-columns:2fr 1fr!important;margin-top:24px}.oc3 .oc-split:before{left:33%;right:16.6%}.oc3 .oc-half>.oc-branch{margin-top:20px}.oc3 .oc-half>.oc-branch:not(.one){grid-template-columns:1fr 1fr}
+@media(max-width:900px){.oc3 .oc-split{grid-template-columns:1fr!important}.oc3 .oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:24px}}
 .oc-split{grid-template-columns:1.6fr 1fr!important;gap:28px;align-items:start}.oc-split:before{display:block!important;left:31%;right:25%}.oc-half>.oc-top{margin:0}.oc-branch.cos{grid-template-columns:1fr!important}.oc-branch.cos:before{display:none!important}.oc-branch.cos>.oc-col{margin-top:24px}.oc-split .oc-branch.three{grid-template-columns:1fr 1fr 1fr}
 @media(max-width:900px){.oc-split{grid-template-columns:1fr!important}.oc-split:before{display:none!important}.oc-split>.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:24px}}.oc-ceo{border-color:#1e3a5f}.oc-note{margin-top:6px;text-align:center}
 .oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
@@ -307,7 +309,8 @@ var ICON={flows:'<rect x="8" y="3" width="8" height="5" rx="1.5"/><rect x="3" y=
 var VIEWS=[['overview','Overview','Every day'],['inbox','Inbox','Every day'],['approve','Approvals','Every day'],['reports','Job reports','Every day'],['results','Results','How it is going'],['director','Director','How it is going'],['agents','Agents','The team'],['flows','Flows','The team'],['sim','Practice chat','The team'],['roadmap','Roadmap','Plan and setup'],['tests','Test checklist','Plan and setup'],['settings','Settings','Plan and setup']];
 var ACC='all';try{ACC=localStorage.getItem('acc')||'all'}catch(e){}
 function accQ(){return ACC==='all'?'':'?account='+ACC}
-function seg(){var s=$('seg');s.textContent='';[['all','All'],['dunzo','Dunzo'],['lights','Lights']].forEach(function(x){var b=el('button',ACC===x[0]?'on':'',x[1]);b.onclick=function(){ACC=x[0];try{localStorage.setItem('acc',ACC)}catch(e){}seg();render()};s.appendChild(b)})}
+function agCo(){return ACC==='lights'?'lights':'dunzo'}
+function seg(){var s=$('seg');s.textContent='';var ag=view==='agents';[['all','All'],['dunzo','Dunzo'],['lights','Lights']].forEach(function(x){if(ag&&x[0]==='all')return;var on=ag?agCo()===x[0]:ACC===x[0];var b=el('button',on?'on':'',x[1]);b.onclick=function(){ACC=x[0];try{localStorage.setItem('acc',ACC)}catch(e){}seg();render()};s.appendChild(b)})}
 var T=sessionStorage.getItem('t')||'',view='overview',S={},timer=null,openId=null,filter='all',pendingCount=0;
 function $(i){return document.getElementById(i)}
 function el(tag,cls,txt,kids){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;(kids||[]).forEach(function(k){if(k)e.appendChild(k)});return e}
@@ -321,7 +324,7 @@ function nav(){var n=$('nav'),tb=$('tabs');n.textContent='';tb.textContent='';va
  if(v[2]!==grp){if(grp==='How it is going'){var sl=el('a','nav');sl.id='sblink';sl.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';sl.target='_blank';sl.rel='noopener';sl.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';sl.appendChild(document.createTextNode('Scoreboard'));n.appendChild(sl)}grp=v[2];n.appendChild(el('div','navh',grp))}
  var b=el('button','nav'+(v[0]===view?' on':''),null,[svg(v[0]),el('span',null,v[1])]);b.title=v[1];if(v[0]==='inbox'&&pendingCount)b.appendChild(el('b',null,String(pendingCount)));b.onclick=function(){go(v[0])};n.appendChild(b);
  var t=el('button',v[0]===view?'on':'',null,[svg(v[0]),el('span',null,v[1]==='Approvals'?'Approve':v[1]==='Practice chat'?'Practice':v[1])]);t.onclick=function(){go(v[0])};tb.appendChild(t)})}
-function go(v){document.body.classList.toggle('mini',v==='agents');view=v;openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();$('title').textContent=(VIEWS.filter(function(x){return x[0]===v})[0]||[0,'']) [1];render()}
+function go(v){document.body.classList.toggle('mini',v==='agents');view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();$('title').textContent=(VIEWS.filter(function(x){return x[0]===v})[0]||[0,'']) [1];render()}
 function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true';
  var sending=s.SENDING_ENABLED==='true'&&Number(s.DAILY_CAP)>0;
  var txt,cls;if(pa){txt='Paused';cls='bd'}else if(s.BOT_MODE==='live'){txt=sending?'Live and sending':'Live';cls='ok'}else if(s.BOT_MODE==='test'){txt='Test mode';cls='wr'}else{txt='Bot is off';cls='bl'}
@@ -779,13 +782,18 @@ function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
  if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
-function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
- var ceo=d.mates.filter(function(m){return m.unit==='ceo'})[0];var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
- if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');c.appendChild(t)}
+function orgChart(p,d){var c=el('div','card oc oc3');ALLMATES=d.mates;var co=agCo();
+ function by(u){return d.mates.filter(function(m){return m.unit===u})}
+ var ceo=by('ceo')[0],mav=by('director')[0],ice=by('opsdirector')[0];var mine=by(co);
+ var info=co==='lights'?['Santa\'s Lights','Christmas and permanent lighting']:['Dunzo Gutters','Gutters and exterior care'];
+ c.appendChild(el('div','oc-co oc-company',null,[el('b',null,info[0]),el('div','sub2',info[1]+' \u00b7 switch company at the top')]));
+ c.appendChild(el('div','oc-vline'));
+ if(ceo){var t=onode(ceo,true);t.classList.add('oc-ceo');c.appendChild(t)}
  var split=el('div','oc-branch oc-split');
- [[dir,['Sales','Marketing'],'Getting customers to say yes'],[ops,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');orgTree(half,x[0],x[1],x[2]);split.appendChild(half)});
+ [[mav,['Sales','Marketing'],'Getting customers to say yes'],[ice,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');half.appendChild(onode(x[0],true));half.appendChild(el('div','sub2 oc-note',x[2]));
+  var br=el('div','oc-branch'+(x[1].length===1?' one':''));x[1].forEach(function(tn){var ms=mine.filter(function(m){return m.team===tn});if(ms.length)br.appendChild(orgTeam(tn,ms))});half.appendChild(br);split.appendChild(half)});
  c.appendChild(split);
- var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row2=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2);c.appendChild(sh);
+ var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row=el('div','oc-row');by('shared').forEach(function(m){row.appendChild(onode(m))});sh.appendChild(row);c.appendChild(sh);
  var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
  p.appendChild(c)}
 function vAgents(p){
