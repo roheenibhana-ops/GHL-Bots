@@ -389,7 +389,9 @@ function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
  if((rc.flags||[]).length){var fl=el('div','rflags');fl.appendChild(el('b',null,'Check these before it is used'));var ul=el('ul');rc.flags.forEach(function(f){ul.appendChild(el('li',null,f))});fl.appendChild(ul);w.appendChild(fl)}
  if(rc.priced)w.appendChild(priceEl(rc,function(nc){w.replaceWith(cardEl(nc,withJob))}));
  var bt=el('button','btn sm'+(rc.status==='checked'?'':' pri'),rc.status==='checked'?'Mark as needs checking':'Mark as checked');bt.onclick=function(){bt.disabled=true;api('/admin/dash/card-save',{id:rc.id,status:rc.status==='checked'?'draft':'checked'}).then(function(d){w.replaceWith(cardEl(d.card,withJob))}).catch(function(e){bt.disabled=false;toast(e.message)})};
- var ac=el('div','set',null,[el('div','grow'),bt]);w.appendChild(ac);return w}
+ var pv=el('button','btn sm','Preview what the customer sees');var fr=el('iframe','rprev');fr.setAttribute('sandbox','allow-popups');fr.style.cssText='display:none;width:100%;height:900px;border:1px solid var(--line);border-radius:16px;margin-top:12px;background:#fff';
+ pv.onclick=function(){if(fr.style.display==='block'){fr.style.display='none';pv.textContent='Preview what the customer sees';return}pv.disabled=true;api('/admin/dash/card-report',{id:rc.id}).then(function(d){fr.srcdoc=d.html;fr.style.display='block';pv.disabled=false;pv.textContent='Hide the preview';fr.scrollIntoView({behavior:'smooth'})}).catch(function(e){pv.disabled=false;toast(e.message)})};
+ var ac=el('div','set',null,[el('div','grow'),pv,document.createTextNode(' '),bt]);w.appendChild(ac);w.appendChild(fr);return w}
 function money(n){return '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:Number(n)%1?2:0,maximumFractionDigits:2})}
 function priceEl(rc,redraw){var f=rc.quote_facts||{},pr=rc.priced,box=el('div','rprice');box.appendChild(el('b','rpt','Price it'));
  box.appendChild(el('div','sub','From the Dunzo price book. Fill in what the card does not say and the price updates. Nothing goes to the customer from here.'));

@@ -340,6 +340,13 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
             const r = await RC.readCards(env, String(b.projectId ?? ""), Array.isArray(b.photoIds) ? b.photoIds.map(String).slice(0, 20) : undefined);
             return json({ ...r, cards: r.cards.map((c) => ({ ...c, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) })) });
           }
+          if (p === "/admin/dash/card-report") {
+            const RC = await import("./reportcard");
+            const { cardReportHtml } = await import("./cardreport");
+            const [rc] = await sb<import("./reportcard").ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(String(b.id ?? ""))}&limit=1`);
+            void RC;
+            return rc ? json({ html: cardReportHtml(rc) }) : json({ error: "Card not found" }, 404);
+          }
           if (p === "/admin/dash/card-price") {
             const RC = await import("./reportcard");
             const r = await RC.priceSaved(env, String(b.id ?? ""), ((b as { facts?: Record<string, unknown> }).facts ?? {}));
