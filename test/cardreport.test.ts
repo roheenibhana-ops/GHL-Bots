@@ -13,7 +13,8 @@ it("puts the worst first and words each suggestion plainly", () => {
   const html = cardReportHtml({ card, project_name: "Victoria Partridge", address: "2752 Argolis Way" });
   expect(html.indexOf("Your roof")).toBeLessThan(html.indexOf("Your solar panels"));
   expect(html).toContain("Hi Victoria");
-  expect(html).toContain("We found 3 things that need some help.");
+  expect(html).toContain("We found 2 things that need some help.");
+  expect(html).toContain("Upgrades we suggest");
 });
 
 it("never shows a dash or hyphen to the customer", () => {

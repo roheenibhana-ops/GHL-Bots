@@ -92,8 +92,9 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
   const c = rc.card;
   const first = clean((opts.firstName ?? (rc.project_name ?? "").split(/\s+/)[0] ?? "").trim()) || "there";
   const parts = cardParts(c);
-  const help = parts.filter((p) => (p.tone && p.tone.rank >= 2) || p.todo.length).sort((a, b) => (b.tone?.rank ?? 1.5) - (a.tone?.rank ?? 1.5));
-  const good = parts.filter((p) => !help.includes(p));
+  const help = parts.filter((p) => p.tone && p.tone.rank >= 2).sort((a, b) => (b.tone?.rank ?? 0) - (a.tone?.rank ?? 0));
+  const ups = parts.filter((p) => !help.includes(p) && p.todo.length);
+  const good = parts.filter((p) => !help.includes(p) && !ups.includes(p));
   const worst = help[0]?.tone;
   const phone = opts.phone ?? "916 571 6644";
   const tel = "+1" + phone.replace(/\D/g, "").slice(-10);
@@ -111,7 +112,7 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
       ${p.todo.length ? `<div class="todo"><b>What we suggest</b><ul>${p.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
     </section>`;
 
-  const headline = !help.length ? "Great news. Everything we checked is in good shape." : `We found ${plural(help.length, "thing", "things")} that ${help.length === 1 ? "needs" : "need"} some help.`;
+  const headline = !help.length ? (ups.length ? "Good news. Your home is in good shape." : "Great news. Everything we checked is in good shape.") : `We found ${plural(help.length, "thing", "things")} that ${help.length === 1 ? "needs" : "need"} some help.`;
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your home checkup from Dunzo Gutters</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -141,14 +142,15 @@ h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
 @media(max-width:520px){body{font-size:17px}.top h1{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><div class="wrap">
 <header class="top"><div class="brand">DUNZO GUTTERS</div><h1>Hi ${esc(first)}, here is your home checkup</h1><p>${esc(date(c.date))}${rc.address ? ` at ${esc(clean(rc.address))}` : ""}</p><div class="house">\u{1F3E1}</div></header>
-<div class="big"><div class="f">${worst ? worst.face : TONES.A.face}</div><div><h2>${esc(headline)}</h2><p>${help.length ? "Look for the colours below. Green is good. Yellow, orange and red need help." : "Thank you for looking after your home."}</p></div></div>
+<div class="big"><div class="f">${worst ? worst.face : TONES.A.face}</div><div><h2>${esc(headline)}</h2><p>${help.length ? "Look for the colours below. Green is good. Yellow, orange and red need help." : ups.length ? `We also have ${plural(ups.length, "upgrade", "upgrades")} that will keep it that way.` : "Thank you for looking after your home."}</p></div></div>
 <h2 class="sec">Your home's report card</h2>
 <div class="grid">${parts.map(tile).join("")}</div>
 <div class="key">${(["A", "B", "C", "D", "F"] as const).map((g) => `<span><i style="background:${TONES[g].color}"></i>${g} ${esc(TONES[g].word)}</span>`).join("")}</div>
 ${help.length ? `<h2 class="sec">What needs help</h2>${help.map(helpCard).join("")}` : ""}
+${ups.length ? `<h2 class="sec">Upgrades we suggest</h2>${ups.map((p, i) => helpCard(p, help.length + i)).join("")}` : ""}
 ${good.length ? `<h2 class="sec">What is in good shape</h2><div class="goods">${good.map((p) => `<div class="gd"><span class="ic">${p.icon}</span><b>${esc(p.name)}</b><span class="ok">${p.tone?.face ?? ""} ${esc(p.tone?.word ?? "")}</span></div>`).join("")}</div>` : ""}
 ${did.length || buckets ? `<h2 class="sec">What we did today</h2><div class="did">${did.length ? `<div class="chips">${did.map((d) => `<span class="chip">✔\u{FE0F} ${esc(d)}</span>`).join("")}</div>` : ""}${buckets ? `<div class="buckets">${"\u{1FAA3}".repeat(Math.min(buckets, 10))}<small>We pulled ${plural(buckets, "big bucket", "big buckets")} of gunk out of your gutters.</small></div>` : ""}</div>` : ""}
-<div class="next"><h2>What happens next</h2><p>${help.length ? "We will send you your options and prices. You pick what you want. Nothing happens until you say yes." : "Nothing to do right now."}</p>${c.nextVisit === "Spring" || c.nextVisit === "Fall" ? `<p>We suggest your next visit in the ${c.nextVisit.toLowerCase()}.</p>` : ""}
+<div class="next"><h2>What happens next</h2><p>${help.length || ups.length ? "We will send you your options and prices. You pick what you want. Nothing happens until you say yes." : "Nothing to do right now."}</p>${c.nextVisit === "Spring" || c.nextVisit === "Fall" ? `<p>We suggest your next visit in the ${c.nextVisit.toLowerCase()}.</p>` : ""}
 <a class="call" href="tel:${tel}">\u{1F4DE} Questions? Call or text ${esc(phone)}</a></div>
 <p class="foot">From the Dunzo Gutters team. Licensed and insured.</p>
 </div></body></html>`;
