@@ -552,6 +552,13 @@ export default {
       const { lookupCustomer } = await import("./lookup");
       try { return json(await lookupCustomer(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo", url.searchParams.get("q") ?? "")); } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Read only: one Dunzo quote as Jobber has it, to check a draft the app made.
+    if (url.pathname === "/admin/jobber/quote") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      try {
+        return json(await gql(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteNumber quoteStatus title message client { name } property { address { street1 } } amounts { subtotal total } lineItems(first: 30) { nodes { name description unitPrice totalPrice optional recommended } } notes(first: 5) { nodes { ... on QuoteNote { message pinned fileAttachments(first: 10) { nodes { fileName url } } } } } } }`, { id: url.searchParams.get("id") ?? "" }));
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/search-selftest") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
