@@ -143,7 +143,8 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
-.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:30px}.oc-dirrow{grid-template-columns:1fr 1fr!important;max-width:760px;margin-left:auto;margin-right:auto}.oc-dirrow:before{display:block!important;left:25%;right:25%}.oc-dirs{margin-top:30px}.oc-head{margin-bottom:-6px}.oc-ceo{border-color:#1e3a5f}.oc-note{margin-top:6px;text-align:center}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-split{grid-template-columns:1.6fr 1fr!important;gap:28px;align-items:start}.oc-split:before{display:block!important;left:31%;right:25%}.oc-half>.oc-top{margin:0}.oc-branch.cos{grid-template-columns:1fr!important}.oc-branch.cos:before{display:none!important}.oc-branch.cos>.oc-col{margin-top:24px}.oc-split .oc-branch.three{grid-template-columns:1fr 1fr 1fr}
+@media(max-width:900px){.oc-split{grid-template-columns:1fr!important}.oc-split:before{display:none!important}.oc-split>.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:24px}}.oc-ceo{border-color:#1e3a5f}.oc-note{margin-top:6px;text-align:center}
 .oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
 @media(max-width:600px){.oc-branch,.oc-branch.three{grid-template-columns:1fr}.oc-branch:before{display:none}}
 
@@ -728,7 +729,7 @@ function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div'
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
  var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
 function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top)}if(note)c.appendChild(el('div','sub2 oc-note',note));
- var br=el('div','oc-branch'+(teams.length>1?' wide':''));
+ var br=el('div','oc-branch cos');
  [['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].forEach(function(co){if((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))return;
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
@@ -736,11 +737,9 @@ function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList
 function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
  var ceo=d.mates.filter(function(m){return m.unit==='ceo'})[0];var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
  if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');c.appendChild(t)}
- var row=el('div','oc-branch oc-dirrow');[dir,ops].forEach(function(m){if(!m)return;var col=el('div','oc-col');var n=onode(m,true);col.appendChild(n);col.appendChild(el('div','sub2 oc-note',m.unit==='director'?'Getting customers to say yes':'Everything after the visit'));row.appendChild(col)});c.appendChild(row);
- var two=el('div','oc-dirs');
- var a=el('div','oc-half');a.appendChild(el('div','oc-pill oc-head','Maverick\'s team'));orgTree(a,null,['Sales','Marketing']);two.appendChild(a);
- if(ops){var b=el('div','oc-half');b.appendChild(el('div','oc-pill oc-head','Iceman\'s team'));orgTree(b,null,['Operations']);two.appendChild(b)}
- c.appendChild(two);
+ var split=el('div','oc-branch oc-split');
+ [[dir,['Sales','Marketing'],'Getting customers to say yes'],[ops,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');orgTree(half,x[0],x[1],x[2]);split.appendChild(half)});
+ c.appendChild(split);
  var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row2=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2);c.appendChild(sh);
  var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
  p.appendChild(c)}
