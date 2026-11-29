@@ -105,7 +105,7 @@ export const MATES = [
   { unit: "shared", emoji: "🎓", name: "Mentor", role: "Teaches every agent", state: "live", does: "Reads real conversations, compares what won with what lost, and suggests specific changes for you to approve in the studio. Has had a head start from your GHL history. Open Gus and choose the Mentor tab to use him." },
   { unit: "shared", emoji: "🐘", name: "Memo", role: "Customer memory", state: "live", does: "One record of every customer across both companies: history, notes, quotes, what they were offered. Never forgets." },
   { unit: "shared", emoji: "🛡️", name: "Sheriff", role: "Compliance", state: "live", does: "Opt outs, send hours, no double texting, quiet hours and alerts. Applies to everything every agent does, and nobody can talk it out of it." },
-  { unit: "shared", emoji: "📊", name: "Tally", role: "Reporting", state: "live", does: "The numbers on the Overview and Results pages." },
+  { unit: "shared", emoji: "📊", name: "Tally", role: "Reporting", state: "live", does: "The numbers on the Overview, and the directors' reports on the Director page." },
   { unit: "shared", emoji: "📚", name: "Sage", role: "Knowledge base", state: "live", does: "Everything from both websites that the agents are allowed to say, including approved prices and page links." },
 ];
 
@@ -693,6 +693,11 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
 
     if (p === "/admin/dash/roadmap") return json({ lanes: LANES, items: ROADMAP, tools: TOOLS });
 
+    if (p === "/admin/dash/sales-report") {
+      const { salesReport } = await import("./salesreport");
+      const { map } = await loadSettings(env);
+      return json(await salesReport(env, effectiveValues(env, map).BATCH_CAMPAIGN));
+    }
     if (p === "/admin/dash/ops-report") {
       const { opsReport } = await import("./opsreport");
       return json(await opsReport(env));
