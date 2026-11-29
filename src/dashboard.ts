@@ -143,7 +143,7 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
-.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc .oc2{padding:22px 18px}.oc2-hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}.oc2-hd .sub{white-space:normal}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc .oc2{padding:22px 18px}.oteam-panel{margin-top:18px;border:2px solid var(--cc);border-radius:22px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;position:relative}.oteam-panel::before{content:"";position:absolute;top:-20px;left:50%;height:18px;border-left:2px solid var(--cc)}.oteam-ttl{grid-column:1/-1;font-weight:800;color:var(--cc);text-align:center;font-size:15px}.od{white-space:nowrap}.oc2-hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}.oc2-hd .sub{white-space:normal}
 .otree{overflow-x:auto;padding:4px 0 8px}.otree ul{display:flex;justify-content:center;position:relative;margin:0;padding:26px 0 0}.otree>ul{padding-top:0}
 .otree li{list-style:none;position:relative;padding:26px 10px 0;display:flex;flex-direction:column;align-items:center;min-width:0}
 .otree li::before,.otree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:26px;border-top:2px solid var(--line)}
@@ -178,7 +178,7 @@ a.nav{text-decoration:none}
 .okey{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px;font-size:12.5px;color:var(--mute)}.okey span{display:inline-flex;align-items:center;gap:6px}.okey i{width:9px;height:9px;border-radius:50%;display:inline-block}
 @media(max-width:760px){.onode2.dir{min-width:0;flex-direction:column;text-align:center;padding:12px 10px}.onode2.dir .on-tx{text-align:center}.oco{min-width:0;flex-direction:column;text-align:center;padding:10px 8px}.oco-tx{align-items:center}
  .otree li{padding-left:4px;padding-right:4px}.oteam{min-width:0;padding:12px}.oteam-g{grid-template-columns:1fr}.ot-rl{max-width:220px}
- .oteam-panel{margin-top:14px;border:2px solid var(--cc);border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:10px}.oteam-ttl{font-weight:800;color:var(--cc);text-align:center}}
+ .oteam-panel{grid-template-columns:1fr;padding:12px}}
 .oc-help{text-align:center;margin-bottom:14px;white-space:normal}.oc-tap{cursor:pointer;transition:box-shadow .15s,transform .15s}.oc-tap:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.08)}.onode.on,.oc-co.on,.oc-pill.on{outline:3px solid var(--brand);outline-offset:2px}.oc-prof{margin-left:8px;align-self:center}
 .oc-dirrow{grid-template-columns:1fr 1fr!important;max-width:820px;margin-left:auto;margin-right:auto}.oc-dirrow:before{display:block!important;left:25%;right:25%}
 .oc-cos{grid-template-columns:1fr 1fr!important;max-width:820px;margin-left:auto;margin-right:auto}.oc-cos:before{display:block!important;left:25%;right:25%}.oc-cos.left:after{left:25%}.oc-cos.right:after{left:75%}
@@ -787,7 +787,7 @@ function orgChart(p,d){var c=el('div','card oc2');ALLMATES=d.mates;
  var COS=[{key:'dunzo',name:'Dunzo Gutters',color:'#1e3a5f',mark:'D'},{key:'lights',name:'Santa\'s Lights',color:'#c62828',mark:'SL'}].filter(function(co){return !((co.key==='dunzo'&&ACC==='lights')||(co.key==='lights'&&ACC==='dunzo'))});
  function teamOf(dx,co){return d.mates.filter(function(m){return m.unit===co&&dx.teams.indexOf(m.team)>=0})}
  function live(list){return list.filter(function(m){return m.state==='live'}).length}
- var NARROW=window.matchMedia&&window.matchMedia('(max-width:760px)').matches,PANEL=null;
+ var NARROW=true,PANEL=null;
  var hd=el('div','oc2-hd',null,[el('div',null,null,[el('h3',null,'Your team'),el('div','sub','Tap a director to open their team, then a company. Tap anyone to see what they do.')])]);c.appendChild(hd);
  var tree=el('div','otree');var ul0=el('ul');var li0=el('li');tree.appendChild(ul0);ul0.appendChild(li0);
  // Clark
