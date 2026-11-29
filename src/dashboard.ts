@@ -143,7 +143,13 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
-.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-split{grid-template-columns:1.6fr 1fr!important;gap:28px;align-items:start}.oc-split:before{display:block!important;left:31%;right:25%}.oc-half>.oc-top{margin:0}.oc-branch.cos{grid-template-columns:1fr!important}.oc-branch.cos:before{display:none!important}.oc-branch.cos>.oc-col{margin-top:24px}.oc-split .oc-branch.three{grid-template-columns:1fr 1fr 1fr}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-help{text-align:center;margin-bottom:14px;white-space:normal}.oc-tap{cursor:pointer;transition:box-shadow .15s,transform .15s}.oc-tap:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.08)}.onode.on,.oc-co.on,.oc-pill.on{outline:3px solid var(--brand);outline-offset:2px}.oc-prof{margin-left:8px;align-self:center}
+.oc-dirrow{grid-template-columns:1fr 1fr!important;max-width:820px;margin-left:auto;margin-right:auto}.oc-dirrow:before{display:block!important;left:25%;right:25%}
+.oc-cos{grid-template-columns:1fr 1fr!important;max-width:820px;margin-left:auto;margin-right:auto}.oc-cos:before{display:block!important;left:25%;right:25%}.oc-cos.left:after{left:25%}.oc-cos.right:after{left:75%}
+.oc-teams{grid-template-columns:1fr 1fr!important;max-width:900px;margin-left:auto;margin-right:auto}.oc-teams.one{grid-template-columns:1fr!important;max-width:460px}.oc-teams:before{display:block!important;left:25%;right:25%}.oc-teams.one:before{display:none!important}
+button.oc-pill{font:inherit;font-size:12px;font-weight:750}
+@media(max-width:600px){.oc-dirrow,.oc-cos,.oc-teams{grid-template-columns:1fr 1fr!important}.oc-teams{grid-template-columns:1fr!important}.oc-dirrow .onode.big{flex-direction:column;align-items:center;text-align:center}.oc-prof{margin:6px 0 0}}
+.oc-split{grid-template-columns:1.6fr 1fr!important;gap:28px;align-items:start}.oc-split:before{display:block!important;left:31%;right:25%}.oc-half>.oc-top{margin:0}.oc-branch.cos{grid-template-columns:1fr!important}.oc-branch.cos:before{display:none!important}.oc-branch.cos>.oc-col{margin-top:24px}.oc-split .oc-branch.three{grid-template-columns:1fr 1fr 1fr}
 @media(max-width:900px){.oc-split{grid-template-columns:1fr!important}.oc-split:before{display:none!important}.oc-split>.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:24px}}.oc-ceo{border-color:#1e3a5f}.oc-note{margin-top:6px;text-align:center}
 .oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
 @media(max-width:600px){.oc-branch,.oc-branch.three{grid-template-columns:1fr}.oc-branch:before{display:none}}
@@ -734,13 +740,29 @@ function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
  if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
+var OC_DIR=null,OC_CO=null,OC_SH=false;
 function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
- var ceo=d.mates.filter(function(m){return m.unit==='ceo'})[0];var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
- if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');c.appendChild(t)}
- var split=el('div','oc-branch oc-split');
- [[dir,['Sales','Marketing'],'Getting customers to say yes'],[ops,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');orgTree(half,x[0],x[1],x[2]);split.appendChild(half)});
- c.appendChild(split);
- var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row2=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2);c.appendChild(sh);
+ function by(u){return d.mates.filter(function(m){return m.unit===u})}
+ var ceo=by('ceo')[0],mav=by('director')[0],ice=by('opsdirector')[0];
+ var DIRS=[{key:'mav',m:mav,teams:['Sales','Marketing'],note:'Getting customers to say yes'},{key:'ice',m:ice,teams:['Operations'],note:'Everything after the visit'}].filter(function(x){return x.m});
+ var COS=[['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].filter(function(co){return !((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))});
+ function teamOf(dx,co){return d.mates.filter(function(m){return m.unit===co&&dx.teams.indexOf(m.team)>=0})}
+ c.appendChild(el('div','sub oc-help','Tap Maverick or Iceman to open their team, then tap a company. Tap anyone in a team to see what they do.'));
+ if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');t.onclick=null;t.style.cursor='default';c.appendChild(t)}
+ var row=el('div','oc-branch oc-dirrow');
+ DIRS.forEach(function(dx){var col=el('div','oc-col');var n=onode(dx.m,true);n.classList.add('oc-tap');if(OC_DIR===dx.key)n.classList.add('on');
+  var total=COS.reduce(function(a,co){return a+teamOf(dx,co[0]).length},0);
+  n.onclick=function(){OC_DIR=OC_DIR===dx.key?null:dx.key;OC_CO=null;render()};
+  var pf=el('button','btn sm oc-prof','Profile');pf.onclick=function(e){e.stopPropagation();studioKey=dx.m.agent||('profile:'+dx.m.name);studioMeta=dx.m;render()};n.appendChild(pf);
+  col.appendChild(n);col.appendChild(el('div','sub2 oc-note',dx.note+' \u00b7 leads '+total+(OC_DIR===dx.key?' \u25b2':' \u25bc')));row.appendChild(col)});
+ c.appendChild(row);
+ var open=DIRS.filter(function(dx){return dx.key===OC_DIR})[0];
+ if(open){var cr=el('div','oc-branch oc-cos'+(OC_DIR==='ice'?' right':' left'));
+  COS.forEach(function(co){var n=teamOf(open,co[0]).length;if(!n)return;var col=el('div','oc-col');var b=el('div','oc-co oc-tap'+(OC_CO===co[0]?' on':''),null,[el('b',null,co[1]),el('div','sub2',co[2]+' \u00b7 '+n+' '+(OC_CO===co[0]?'\u25b2':'\u25bc'))]);b.onclick=function(){OC_CO=OC_CO===co[0]?null:co[0];render()};col.appendChild(b);cr.appendChild(col)});
+  c.appendChild(cr);
+  if(OC_CO){var list=teamOf(open,OC_CO);var tb=el('div','oc-branch oc-teams'+(open.teams.length>1?'':' one'));open.teams.forEach(function(tn){var ms=list.filter(function(m){return m.team===tn});if(ms.length)tb.appendChild(orgTeam(tn,ms))});c.appendChild(tb)}}
+ var sh=el('div','oc-shared');var shared=by('shared');var sb=el('button','oc-pill oc-tap'+(OC_SH?' on':''),'Shared by both companies \u00b7 '+shared.length+(OC_SH?' \u25b2':' \u25bc'));sb.onclick=function(){OC_SH=!OC_SH;render()};sh.appendChild(sb);
+ if(OC_SH){var row2=el('div','oc-row');shared.forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2)}c.appendChild(sh);
  var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
  p.appendChild(c)}
 function vAgents(p){
