@@ -406,7 +406,7 @@ function photoEl(rc,redraw){var box=el('div','rprice'),ph=rc.job_photos||[];box.
   t.appendChild(el('div','jk',(x.chosen?'\u2714 In the report \u00b7 ':'')+(KINDW[x.kind]||x.kind)));
   var sel=el('select');[['none','Not a part of the home']].concat(CAREAS).forEach(function(a){var o=el('option',null,a[1]);o.value=a[0];if(a[0]===x.area)o.selected=true;sel.appendChild(o)});sel.onchange=function(){change(x,{area:sel.value})};t.appendChild(sel);
   if(x.caption)t.appendChild(el('div','jc',x.caption));if(x.notice)t.appendChild(el('div','jn','For the team: '+x.notice));grid.appendChild(t)});
- var nts=ph.filter(function(x){return x.notice});if(nts.length){var nb=el('div','rpmgr');nb.appendChild(el('b',null,'The photos show something else (not in the report)'));var ul=el('ul');nts.forEach(function(x){ul.appendChild(el('li',null,x.notice))});nb.appendChild(ul);box.insertBefore(nb,grid)}
+ var nts=ph.filter(function(x){return x.notice});if(nts.length){var nb=el('div','rpmgr');nb.appendChild(el('b',null,'The photos show something else (not in the report)'));var ul=el('ul');nts.forEach(function(x){ul.appendChild(el('li',null,x.notice))});nb.appendChild(ul);box.appendChild(nb)}
  box.appendChild(grid);return box}
 function money(n){return '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:Number(n)%1?2:0,maximumFractionDigits:2})}
 function priceEl(rc,redraw){var f=rc.quote_facts||{},pr=rc.priced,box=el('div','rprice');box.appendChild(el('b','rpt','Price it'));
