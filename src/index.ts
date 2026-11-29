@@ -615,6 +615,46 @@ export default {
       if (client) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: client.id, input: { tagsToAdd: tags } });
       return json({ found: true, name: sub.name, tags, jobberClient: client?.name ?? null, changed: true });
     }
+    // Jobber clients that carry one tag get another added. A page of 20 per call. dryRun only counts.
+    if (url.pathname === "/admin/jobber/tag-add" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; hasTag?: string; addTag?: string; cursor?: string; dryRun?: boolean };
+      const a: Account = b.account === "dunzo" ? "dunzo" : "lights";
+      if (!b.hasTag || !b.addTag) return json({ error: "hasTag and addTag are needed" }, 400);
+      try {
+        const d = await gql<{ clients: { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { id: string; name: string; tags: { nodes: { label: string }[] } }[] } }>(env, a, `query($t: [String!], $after: String) { clients(filter: { tags: $t }, first: 20, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { id name tags(first: 50) { nodes { label } } } } }`, { t: [b.hasTag], after: b.cursor ?? null });
+        const want = b.addTag.trim().toLowerCase();
+        const todo = d.clients.nodes.filter((c) => !c.tags.nodes.some((t) => t.label.trim().toLowerCase() === want));
+        let added = 0;
+        if (!b.dryRun) for (const c of todo) { const r = await gql<{ clientEdit: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: c.id, input: { tagsToAdd: [b.addTag] } }); if (!r.clientEdit.userErrors.length) added++; }
+        return json({ total: d.clients.totalCount, read: d.clients.nodes.length, missing: todo.length, added, next: d.clients.pageInfo.hasNextPage ? d.clients.pageInfo.endCursor : null, sampleTags: d.clients.nodes.slice(0, 2).map((c) => c.tags.nodes.map((t) => t.label)) });
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
+    // The same lead form tags for everyone who filled in the internal form before. 8 submissions per call.
+    if (url.pathname === "/admin/flows/form-tags-all" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; page?: number; dryRun?: boolean };
+      const a: Account = b.account === "dunzo" ? "dunzo" : "lights";
+      const { LEAD_FORMS, formTags } = await import("./flowlive");
+      const { ghlRaw } = await import("./ghl");
+      const f = LEAD_FORMS[a];
+      if (!f) return json({ error: "No lead form for that company" }, 400);
+      const creds = credsFor(env, a);
+      const d = await ghlRaw<{ submissions?: { contactId?: string; name?: string; others?: Record<string, unknown> }[]; meta?: { total?: number; nextPage?: number | null } }>(creds, "GET", `/forms/submissions?locationId=${creds.locationId}&formId=${f.formId}&limit=8&page=${Math.max(1, Number(b.page ?? 1))}`);
+      const out: { name: string; tags: string[]; jobber: string }[] = [];
+      for (const sub of d.submissions ?? []) {
+        const tags = sub.others ? formTags(sub.others, f) : [];
+        if (!tags.length || !sub.contactId) { out.push({ name: sub.name ?? "", tags, jobber: "nothing to add" }); continue; }
+        const phone = normalizePhone(String(sub.others?.phone ?? ""));
+        const hits = phone ? (await findClientsByPhones(env, a, [phone])).get(phone) ?? [] : [];
+        const mine = hits.filter((h) => h.phones.some((x) => normalizePhone(x.normalizedPhoneNumber || x.number) === phone));
+        if (b.dryRun) { out.push({ name: sub.name ?? "", tags, jobber: mine.length === 1 ? "would tag" : mine.length ? "more than one client, skipped" : "not in Jobber" }); continue; }
+        await addTags(creds, sub.contactId, tags).catch(() => undefined);
+        if (mine.length === 1) { await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: mine[0].id, input: { tagsToAdd: tags } }); out.push({ name: sub.name ?? "", tags, jobber: "tagged" }); }
+        else out.push({ name: sub.name ?? "", tags, jobber: mine.length ? "more than one client, skipped" : "not in Jobber" });
+      }
+      return json({ total: d.meta?.total ?? null, next: d.meta?.nextPage ?? null, out });
+    }
     // Runs the live flow queue once now, as the timer would.
     if (url.pathname === "/admin/flows/run" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
