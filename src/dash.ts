@@ -324,10 +324,20 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           return json({ photos: list.map((x) => ({ id: x.id, thumb: CC.photoUrl(x, "thumb"), sizes: (x.uris ?? []).map((u) => u.type), note: x.description?.plain_text_content ?? "", taken: x.captured_at ?? null })).filter((x) => x.thumb) });
         }
         if (p === "/admin/dash/reports") return json({ reports: await R.listReports(env) });
+        if (p === "/admin/dash/cards") { const RC = await import("./reportcard"); return json({ cards: await RC.listCards(env, url.searchParams.get("project") ?? undefined) }); }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }
         if (req.method === "POST") {
           const b = (await req.json()) as { kind?: string; projectId?: string; photoIds?: string[]; id?: string; body?: unknown; approve?: boolean; phone?: string };
+          if (p === "/admin/dash/cards-read") {
+            const RC = await import("./reportcard");
+            return json(await RC.readCards(env, String(b.projectId ?? ""), Array.isArray(b.photoIds) ? b.photoIds.map(String).slice(0, 20) : undefined));
+          }
+          if (p === "/admin/dash/card-save") {
+            const RC = await import("./reportcard");
+            const c = await RC.saveCard(env, String(b.id ?? ""), (b as { card?: unknown }).card, (b as { status?: string }).status === "checked" ? "checked" : (b as { status?: string }).status === "draft" ? "draft" : undefined);
+            return c ? json({ card: c }) : json({ error: "Card not found" }, 404);
+          }
           if (p === "/admin/dash/report-create") {
             const r = await R.createReport(env, { kind: b.kind === "lights" ? "lights" : "gutter", projectId: String(b.projectId ?? ""), photoIds: Array.isArray(b.photoIds) ? b.photoIds.map(String).slice(0, 20) : undefined });
             return json({ report: r, link: url.origin + "/r/" + r.id });
