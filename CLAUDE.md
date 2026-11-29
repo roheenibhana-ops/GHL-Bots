@@ -23,7 +23,7 @@ This copy runs two Sacramento companies with one owner: Dunzo Gutters and Santa'
 - Sending window is 8am to 8pm Pacific, seven days a week. Days off are in the `BLACKOUT_DATES` setting.
 - Always check Jobber right before a promo goes out: no promo to someone with an open quote, a cleaning quote, or a recent or unfinished job.
 - STOP is honoured first, in every mode, and carried across both companies.
-- The existing Zaps stay. The bot does not move pipeline stages (`PROMO_PIPELINE = "off"`).
+- The promo bot does not move pipeline stages (`PROMO_PIPELINE = "off"`). The live flows do, exactly as the Zaps they replace did (owner's decision, 2026-11-29, when Zapier ran out of tasks).
 
 # How it fits together
 
@@ -35,14 +35,14 @@ This copy runs two Sacramento companies with one owner: Dunzo Gutters and Santa'
 - `src/quo.ts`: read only client for Quo, the phone system. `src/voice.ts`: studies real calls and texts to learn the house voice, which the owner approves before agents use it.
 - `src/library.ts`: the library. Reads thousands of Quo texts and calls in batches, merges them into one playbook per company, and once the owner switches it on every agent learns from it (sales agents: voice and what customers ask; marketing writers: questions, customer wording and post ideas).
 - `src/companycam.ts`: read only client for CompanyCam job photos. `src/report.ts`: photo reports (Gutter Health Report, lighting design preview). An agent drafts from the photos, a person approves, and only then is the customer page at `/r/<id>` visible.
-- `src/flows.ts`: the app's own copy of every Zap, step by step, with a planner for each. `src/flowwatch.ts`: watch mode. A second cron looks at what just happened in Jobber, GoHighLevel and Quo and writes down what each flow would have done in `flow_runs`. Watch mode only ever reads.
+- `src/flows.ts`: the app's own copy of every Zap, step by step, with a planner for each. `src/flowwatch.ts`: a second cron looks at what just happened in Jobber, GoHighLevel and Quo and writes each event to `flow_runs` (watch mode only reads). `src/flowlive.ts`: does the job for flows that are switched live.
 - `src/chaser.ts`: Dash, the follow up writer. `src/coach.ts`: the Mentor. `src/director.ts`: the weekly report.
 - `src/deadline.ts`: the offer deadline. Each customer is held to the date printed in the text they received.
 - `src/plan.ts`: the day by day send plan shown on the Overview.
 - `src/settings.ts`: everything that can be changed from the dashboard. These override `wrangler.toml`.
 - `src/dash.ts`: the dashboard's data endpoints. `src/dashboard.ts`: the dashboard page itself.
 
-The existing Zaps are being retired one at a time. `docs/zap-map.md` has every Zap step by step. The rule: build the replacement, run it in watch only mode beside the Zap, compare, and only then does the owner switch that Zap off. Never change, pause or delete a live Zap.
+The Zaps have been replaced by live flows (`src/flowlive.ts`), switched on per flow from the Flows page (`FLOWS_LIVE` setting). The watcher queues each event as a pending run in `flow_runs`; the runner does it within the Cloudflare call limit and records what it did. No flow texts a customer. Notes are only added when the same note is not already there, so a Zap that is still on cannot double them. `docs/zap-map.md` has every Zap step by step. The owner switches the Zaps off in Zapier: never change, pause or delete a live Zap yourself. The GoHighLevel Agent Studio agents are still in watch mode only.
 
 The GoHighLevel Agent Studio agents are coming across too. `docs/ghl-agents/` holds all 13 as read from GoHighLevel (instructions, triggers, settings) and `SUMMARY.md` says what each does. These files, and `docs/zap-map.md`, are this client's own data: leave them out of the base and out of any other client's copy. Some of the exported instructions contain real customer names.
 
