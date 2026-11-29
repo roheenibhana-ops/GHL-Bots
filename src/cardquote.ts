@@ -72,8 +72,21 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const phone = normalizePhone(project.primary_contact?.phone_number ?? "");
   const fullName = project.primary_contact?.name ?? rc.project_name ?? "";
   let client: CardQuotePlan["client"] = null, matches: CardQuotePlan["matches"] = [];
-  if (!phone) problems.push("The CompanyCam job has no contact phone, so the Jobber client cannot be found safely.");
-  else {
+  const street = project.address?.street_address_1 ?? (rc.address ?? "").split(",")[0] ?? "";
+  if (!phone) {
+    // No phone on the job: search Jobber by name, and accept only one client whose name fits and who has a property at this street.
+    const name = (project.primary_contact?.name ?? rc.project_name ?? "").trim();
+    if (!name || !street) problems.push("The CompanyCam job has no contact phone, name or street, so the Jobber client cannot be found safely.");
+    else {
+      const d = await gql<{ clients: { nodes: { id: string; name: string; clientProperties: { nodes: { address: { street1: string } }[] } }[] } }>(env, "dunzo", `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name clientProperties(first: 25) { nodes { address { street1 } } } } } }`, { q: name });
+      const want = addressKey(street, "").split("|")[0];
+      const hits = d.clients.nodes.filter((c) => c.clientProperties.nodes.some((p) => addressKey(p.address.street1, "").split("|")[0] === want));
+      matches = d.clients.nodes.map((h) => ({ id: h.id, name: h.name }));
+      const pick = pickClient(hits, name.split(/\s+/)[0] ?? "", name);
+      if (pick.client) client = { id: pick.client.id, name: pick.client.name };
+      else problems.push(hits.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name} has a property at ${street}. Check the client in Jobber.`);
+    }
+  } else {
     const hits = (await findClientsByPhones(env, "dunzo", [phone])).get(phone) ?? [];
     matches = hits.map((h) => ({ id: h.id, name: h.name }));
     const pick = pickClient(hits, fullName.split(/\s+/)[0] ?? "", fullName);
@@ -85,7 +98,6 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   if (client) {
     const d = await gql<{ client: { clientProperties: { nodes: { id: string; address: { street1: string; postalCode: string } }[] } } }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 25) { nodes { id address { street1 postalCode } } } } }`, { id: client.id });
     const props = d.client.clientProperties.nodes;
-    const street = project.address?.street_address_1 ?? "";
     const zip = project.address?.postal_code ?? "";
     const want = addressKey(street, zip).split("|")[0];
     const hit = props.find((p) => addressKey(p.address.street1, p.address.postalCode).split("|")[0] === want && (!zip || p.address.postalCode.slice(0, 5) === zip.slice(0, 5))) ?? (props.length === 1 && !street ? props[0] : undefined);
