@@ -1,32 +1,44 @@
 import { expect, it } from "vitest";
-import { cardFlags, cleanCard, parseCards } from "../src/reportcard";
+import { cardFlags, cleanCard, joinSides, pairSides, parseSides } from "../src/reportcard";
 
-const raw = JSON.stringify({ cards: [
-  { front: 2, back: 1, date: "2026-11-25", tech: "Clark", servicedToday: ["Gutter cleaning", "Made up"], bucketsRemoved: "1", grades: { gutters: "A", downspouts: "A", roofCleaning: "F", woodFascia: "A", solarPanels: "C", pressureWashing: "N/A" }, nextVisit: null,
-    recommendations: [{ area: "Gutters", actions: ["Guards", "Bogus"], feet: 100, why: "Micro mesh guards. Lots of trees" }, { area: "Roof Cleaning", actions: ["Full roof"], why: "Moss everywhere" }, { area: "Nowhere", actions: ["Clean"] }],
-    photoOfBothSidesTaken: true, unclear: ["House box has a stray mark"] },
-  { front: 9, back: null, grades: {} },
+const raw = JSON.stringify({ sides: [
+  { photo: 1, side: "back", recommendations: [{ area: "Gutters", actions: ["Guards", "Bogus"], feet: 100, why: "Micro mesh guards. Lots of trees" }, { area: "Roof Cleaning", actions: ["Full roof"], why: "Moss everywhere" }, { area: "Nowhere", actions: ["Clean"] }], photoOfBothSidesTaken: true, unclear: ["House box has a stray mark"] },
+  { photo: 2, side: "front", date: "2026-11-25", tech: "Clark", servicedToday: ["Gutter cleaning", "Made up"], bucketsRemoved: "1", grades: { gutters: "A", downspouts: "A", roofCleaning: "F", woodFascia: "A", solarPanels: "C", pressureWashing: "N/A" }, nextVisit: null },
+  { photo: 9, side: "front" },
+  { photo: 3, side: "sideways" },
 ] });
 
-it("reads cards, keeping only real fields and photo numbers", () => {
-  const cards = parseCards("Here you go " + raw, 3);
-  expect(cards.length).toBe(1);
-  const c = cards[0].card;
-  expect(cards[0].front).toBe(2);
+it("reads each side, keeping only real photos and fields", () => {
+  const s = parseSides("Here you go " + raw, 3);
+  expect(s.map((x) => [x.photo, x.side])).toEqual([[1, "back"], [2, "front"]]);
+  const c = joinSides(s[1], s[0]);
   expect(c.servicedToday).toEqual(["Gutter cleaning"]);
   expect(c.bucketsRemoved).toBe(1);
   expect(c.grades.pressureWashing).toBe("NA");
   expect(c.recommendations).toEqual([{ area: "Gutters", actions: ["Guards"], feet: 100, count: null, why: "Micro mesh guards. Lots of trees" }, { area: "Roof Cleaning", actions: ["Full roof"], feet: null, count: null, why: "Moss everywhere" }]);
-  expect(parseCards("no json", 3)).toEqual([]);
+  expect(parseSides("no json", 3)).toEqual([]);
 });
 
-it("flags grades and recommendations that disagree, and gaps", () => {
-  const c = parseCards(raw, 3)[0].card;
+it("pairs each front with the back taken just after it, and spots a retake", () => {
+  // Times in seconds: front A at 0, back A at 5, retake of back A at 10; front B at 120, back B at 125; a lone back at 900.
+  const t: Record<number, number> = { 1: 0, 2: 5, 3: 10, 4: 120, 5: 125, 6: 900 };
+  const sides = [
+    { photo: 5, side: "back" as const, data: {} }, { photo: 1, side: "front" as const, data: {} }, { photo: 3, side: "back" as const, data: {} },
+    { photo: 4, side: "front" as const, data: {} }, { photo: 2, side: "back" as const, data: {} }, { photo: 6, side: "back" as const, data: {} },
+  ];
+  const p = pairSides(sides, (n) => t[n] * 1000);
+  expect(p.map((x) => [x.front?.photo ?? null, x.back?.photo ?? null, x.retakes])).toEqual([[1, 2, 1], [4, 5, 0], [null, 6, 0]]);
+});
+
+it("flags grades and recommendations that disagree, and gaps, without repeats", () => {
+  const s = parseSides(raw, 3);
+  const c = joinSides(s[1], s[0]);
   const f = cardFlags(c, true, true);
   expect(f).toContain("Gutters graded A but guards recommended.");
   expect(f).toContain("Solar Panels graded C but nothing recommended for it.");
   expect(f).toContain("No next visit ticked.");
   expect(f).toContain("House box has a stray mark");
   expect(f.some((x) => x.startsWith("Roof Cleaning"))).toBe(false);
+  expect(cardFlags({ ...c, unclear: ["Solar Panels graded C but nothing recommended on the back"] }, true, true).filter((x) => x.startsWith("Solar")).length).toBe(1);
   expect(cardFlags(cleanCard({}), false, true)[0]).toMatch(/No photo of the front/);
 });

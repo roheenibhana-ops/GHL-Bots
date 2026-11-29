@@ -87,17 +87,53 @@ export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): str
   if (hasFront && !c.nextVisit) out.push("No next visit ticked.");
   if (c.nextVisit === "Both" || c.nextVisit === "unclear") out.push("Next visit is unclear.");
   if (hasBack && c.photoOfBothSidesTaken === false) out.push("Photo of both sides taken is not ticked.");
-  return [...out, ...c.unclear];
+  const seen = new Set(out.map((x) => x.toLowerCase().slice(0, 30)));
+  return [...out, ...c.unclear.filter((u) => !seen.has(u.toLowerCase().slice(0, 30)))];
 }
 
-/** Reads the agent's answer: cards with the photo numbers they came from. Pure. */
-export function parseCards(raw: string, photoCount: number): { front: number | null; back: number | null; card: CardData }[] {
+/** One photographed side of a card, as the agent read it. */
+export interface Side { photo: number; side: "front" | "back"; data: Record<string, unknown> }
+
+/** Reads the agent's answer: each photo that is a report card, and which side it shows. Pure. */
+export function parseSides(raw: string, photoCount: number): Side[] {
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) return [];
-  let d: { cards?: Record<string, unknown>[] };
+  let d: { sides?: Record<string, unknown>[] };
   try { d = JSON.parse(m[0]); } catch { return []; }
-  const pick = (n: unknown) => (typeof n === "number" && n >= 1 && n <= photoCount ? n : null);
-  return (d.cards ?? []).map((c) => ({ front: pick(c.front), back: pick(c.back), card: cleanCard(c) })).filter((c) => c.front || c.back);
+  const seen = new Set<number>();
+  return (d.sides ?? []).filter((x) => typeof x.photo === "number" && x.photo >= 1 && x.photo <= photoCount && (x.side === "front" || x.side === "back") && !seen.has(x.photo as number) && seen.add(x.photo as number)).map((x) => ({ photo: x.photo as number, side: x.side as "front" | "back", data: x }));
+}
+
+/**
+ * Puts the sides of each card together by when they were taken: the crew photographs the front and then the back
+ * within a minute or two. A second photo of the same side moments later is treated as a retake. Pure.
+ */
+export function pairSides(sides: Side[], takenAt: (photo: number) => number, windowMs = 180_000): { front: Side | null; back: Side | null; retakes: number }[] {
+  const t = (s: Side) => takenAt(s.photo);
+  const fronts = sides.filter((s) => s.side === "front").sort((a, b) => t(a) - t(b));
+  const backs = sides.filter((s) => s.side === "back").sort((a, b) => t(a) - t(b));
+  const used = new Set<number>();
+  const out: { front: Side | null; back: Side | null; retakes: number }[] = [];
+  for (const f of fronts) {
+    // The nearest unused back taken within the window, preferring one taken after the front.
+    const near = backs.filter((b) => !used.has(b.photo) && Math.abs(t(b) - t(f)) <= windowMs).sort((a, b) => (t(a) >= t(f) ? 0 : 1) - (t(b) >= t(f) ? 0 : 1) || Math.abs(t(a) - t(f)) - Math.abs(t(b) - t(f)));
+    const back = near[0] ?? null;
+    let retakes = 0;
+    if (back) {
+      used.add(back.photo);
+      // Another back taken moments after this one, and closer to this front than to any other, is a retake.
+      for (const b of backs) if (!used.has(b.photo) && Math.abs(t(b) - t(back)) <= 60_000 && !fronts.some((g) => g !== f && Math.abs(t(b) - t(g)) < Math.abs(t(b) - t(f)))) { used.add(b.photo); retakes++; }
+    }
+    out.push({ front: f, back, retakes });
+  }
+  for (const b of backs) if (!used.has(b.photo)) out.push({ front: null, back: b, retakes: 0 });
+  return out;
+}
+
+/** One card from its two sides. Pure. */
+export function joinSides(front: Side | null, back: Side | null): CardData {
+  const f = front?.data ?? {}, b = back?.data ?? {};
+  return cleanCard({ ...f, recommendations: b.recommendations, photoOfBothSidesTaken: b.photoOfBothSidesTaken, unclear: [...(Array.isArray(f.unclear) ? f.unclear : []), ...(Array.isArray(b.unclear) ? b.unclear : [])] });
 }
 
 function system(): string {
@@ -110,14 +146,16 @@ function system(): string {
     "HOW TO READ:",
     "- The photos may be sideways or upside down. Read them in whatever direction the text runs.",
     "- Many photos in the project are job site photos (roofs, gutters, houses). Ignore any photo that is not this form.",
-    "- Each card is usually photographed front then back within a few seconds. Pair a front with the back that belongs to it. If one side was photographed twice, use the clearer one. A card can have only a front or only a back.",
+    "- Read each photo on its own and say whether it shows the front or the back of a card. Do not try to match fronts to backs: the app does that from the time each photo was taken.",
     "- A box counts as ticked only if it has a clear mark in it. A circled grade counts only if one letter in that row is clearly circled; if none is, use null.",
     "- Copy handwriting exactly as written, fixing only obvious spelling. If a number in the WHY line is how many (filters, panels, downspouts), also put it in count. Put the Feet number in feet.",
     "- Never guess. If something is hard to read or ambiguous, still give your best reading and add a short plain note to unclear saying what to check, like 'Feet could be 306 or 300'.",
     "- Dates are written month day year. Give them as YYYY-MM-DD. A two digit year like 26 means 2026.",
     "",
-    'OUTPUT: one JSON object and nothing else: {"cards":[{"front": <photo number or null>, "back": <photo number or null>, "date": "YYYY-MM-DD or null", "tech": "name or null", "servicedToday": ["exact Serviced Today labels that are ticked"], "other": "text after Other or null", "bucketsRemoved": number or null, "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F|NA or null"`).join(", ") + '}, "nextVisit": "Spring|Fall|Both|null", "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "unclear": ["short notes"]}]}',
-    "Only list an area in recommendations if something is ticked or written for it. If there are no report cards in the photos, answer {\"cards\":[]}.",
+    'OUTPUT: one JSON object and nothing else: {"sides":[ one entry per photo that shows a report card ]}.',
+    'A front: {"photo": <number>, "side": "front", "date": "YYYY-MM-DD or null", "tech": "name or null", "servicedToday": ["exact Serviced Today labels that are ticked"], "other": "text after Other or null", "bucketsRemoved": number or null, "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F|NA or null"`).join(", ") + '}, "nextVisit": "Spring|Fall|Both|null", "unclear": ["short notes"]}',
+    'A back: {"photo": <number>, "side": "back", "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "unclear": ["short notes"]}',
+    "Only list an area in recommendations if something is ticked or written for it. In unclear, only note things that are hard to read: do not point out grades that disagree with recommendations, or blank lines, because the app checks those itself. If no photo is a report card, answer {\"sides\":[]}.",
   ].join("\n");
 }
 
@@ -136,13 +174,21 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
   };
   const agent = { name: "report", system: system(), maxTokens: 6000, model: env.BOT_MODEL };
   const raw = await runAgent(env, agent, [{ role: "user", content: look(true) }]).catch(() => runAgent(env, agent, [{ role: "user", content: look(false) }]));
-  const found = parseCards(raw, photos.length);
-  const ph = (n: number | null): CardPhoto | null => (n ? { id: photos[n - 1].id, thumb: photos[n - 1].thumb, full: photos[n - 1].full } : null);
+  const sides = parseSides(raw, photos.length);
+  const taken = (n: number) => Date.parse(chosen.find((p) => p.id === photos[n - 1].id)?.captured_at ?? "") || 0;
+  const ph = (s: Side | null): CardPhoto | null => (s ? { id: photos[s.photo - 1].id, thumb: photos[s.photo - 1].thumb, full: photos[s.photo - 1].full } : null);
   const now = new Date().toISOString();
-  const rows = found.map((f) => {
-    const front = ph(f.front), back = ph(f.back);
-    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front, back, card: f.card, flags: cardFlags(f.card, !!front, !!back), status: "draft", updated_at: now };
+  const rows = pairSides(sides, taken).map((pr) => {
+    const card = joinSides(pr.front, pr.back);
+    const front = ph(pr.front), back = ph(pr.back);
+    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front, back, card, flags: cardFlags(card, !!front, !!back), status: "draft", updated_at: now };
   });
+  // Cards from an earlier reading that paired these photos differently are replaced, unless a person checked them.
+  const ids = new Set(rows.map((r) => r.id));
+  const usedPhotos = new Set(rows.flatMap((r) => [r.front?.id, r.back?.id]).filter(Boolean));
+  const old = await sb<{ id: string; status: string; front: CardPhoto | null; back: CardPhoto | null }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,front,back`);
+  const stale = old.filter((o) => o.status !== "checked" && !ids.has(o.id) && (usedPhotos.has(o.front?.id) || usedPhotos.has(o.back?.id))).map((o) => o.id);
+  if (stale.length) await sb(env, "DELETE", `report_cards?id=in.(${stale.map(encodeURIComponent).join(",")})`, undefined, "return=minimal");
   // Reading the same photos again replaces the draft, but never a card a person already checked.
   const done = rows.length ? new Set((await sb<{ id: string }[]>(env, "GET", `report_cards?id=in.(${rows.map((r) => encodeURIComponent(r.id)).join(",")})&status=eq.checked&select=id`)).map((r) => r.id)) : new Set<string>();
   const fresh = rows.filter((r) => !done.has(r.id));
