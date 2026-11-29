@@ -20,4 +20,5 @@ it("reads the lead source and service from the internal lead form", () => {
   expect(formTags({ S: "Yard Sign", V: ["Residential Christmas Lighting", "Permanent Lighting"] }, f)).toEqual(["yard sign", "residential christmas lights", "permanent lighting"]);
   expect(formTags({ S: "None", V: "Permanent Lighting" }, f)).toEqual(["permanent lighting"]);
   expect(formTags({}, f)).toEqual([]);
+  expect(formTags({ S: "Yard Sign", B: "Austen Moore" }, { ...f, by: "B" })).toEqual(["yard sign", "captured by austen moore"]);
 });

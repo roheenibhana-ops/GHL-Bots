@@ -125,18 +125,22 @@ async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<stri
 
 // ---------- The internal lead form ----------
 /** The form the team fills in for a lead, per company: where the lead source and the service are on it. */
-export const LEAD_FORMS: Partial<Record<Account, { formId: string; source: string; service: string }>> = {
-  lights: { formId: "SXu7NucKGYnDgmqgs3qj", source: "Pimxf50Ncdtwi3ZjG6l9", service: "9gMTJUqevVVNBxlfaE2x" },
+export const LEAD_FORMS: Partial<Record<Account, { formId: string; source: string; service: string; by?: string }>> = {
+  lights: { formId: "SXu7NucKGYnDgmqgs3qj", source: "Pimxf50Ncdtwi3ZjG6l9", service: "9gMTJUqevVVNBxlfaE2x", by: "6uQlYH7BQueTMUkonfpD" },
 };
 const SERVICE_TAG: Record<string, string> = { "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
 
 /** Tags from one form submission: the lead source ("yard sign") and each service ("permanent lighting"). Pure. */
-export function formTags(others: Record<string, unknown>, f: { source: string; service: string }): string[] {
+/** Who captured the lead goes to Jobber only: see jobberOnly. */
+export const jobberOnly = (t: string) => t.startsWith("captured by ");
+export function formTags(others: Record<string, unknown>, f: { source: string; service: string; by?: string }): string[] {
   const out: string[] = [];
   const src = String(others[f.source] ?? "").trim().toLowerCase();
   if (src && src !== "none" && src !== "other") out.push(src);
   const sv = others[f.service];
   for (const x of Array.isArray(sv) ? sv : sv ? [sv] : []) { const k = String(x).trim().toLowerCase(); if (k) out.push(SERVICE_TAG[k] ?? k); }
+  const by = f.by ? String(others[f.by] ?? "").trim().toLowerCase() : "";
+  if (by && by !== "none") out.push("captured by " + by);
   return [...new Set(out)];
 }
 
@@ -275,7 +279,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (!clientId) clientId = await jobberCreateClient(env, a, p);
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);
-      if (fromForm.length) await addTags(c, o.contactId, fromForm).catch(() => undefined);
+      if (fromForm.some((t) => !jobberOnly(t))) await addTags(c, o.contactId, fromForm.filter((t) => !jobberOnly(t))).catch(() => undefined);
       const tags = [...new Set([...(ct.tags ?? o.tags ?? []), ...fromForm].map((t) => t.trim()).filter(Boolean))].slice(0, 30);
       if (tags.length) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { tagsToAdd: tags } });
       const ids2 = await customFieldIds(c);
