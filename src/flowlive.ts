@@ -146,7 +146,7 @@ async function classify(env: Env, text: string): Promise<"positive" | "negative"
 }
 
 // ---------- One run ----------
-type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; stage?: string | null; steps?: string[]; at?: string } };
+type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; catchUp?: boolean; stage?: string | null; steps?: string[]; at?: string } };
 
 /** Does one queued run. Returns a short plain note of what was done. Throws on failure; "SKIP:" errors are not retried. */
 export async function runOne(env: Env, r: Run): Promise<string> {
@@ -160,6 +160,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
   switch (r.flow) {
     case "contact_update": {
       const id = await upsertContact(c, person, { source: "Jobber" });
+      if (r.plan.catchUp) return "Catch up: brought the contact up to date";
       await addTags(c, id, ["contact details updated"]);
       return "Updated the contact and tagged contact details updated";
     }
@@ -219,7 +220,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
       if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)";
       const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
-      await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
+      // A catch up run saves the note but leaves the tag off: a days late tag could set off a GoHighLevel automation.
+      if (!r.plan.catchUp) await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
       const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
       return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}`;
     }

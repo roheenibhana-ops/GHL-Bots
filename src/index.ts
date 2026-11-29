@@ -570,6 +570,14 @@ export default {
       try { for (let i = 0; i < 70; i++) { await sb(env, "GET", "settings?select=key&limit=1"); n++; } return json({ ok: true, calls: n, plan: "paid (more than 50 calls a run)" }); }
       catch (e) { return json({ ok: false, calls: n, plan: n < 55 ? "free (50 calls a run)" : "unknown", error: (e as Error).message.slice(0, 160) }); }
     }
+    // Catch up: queue what happened since a date. One page per call. Never queues a stage move.
+    if (url.pathname === "/admin/flows/catch-up" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { source?: string; since?: string; cursor?: string };
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(b.since ?? "")) return json({ error: "since must be an ISO time" }, 400);
+      const { catchUp } = await import("./flowwatch");
+      try { return json(await catchUp(env, String(b.source ?? ""), b.since!, b.cursor || undefined)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     // Runs the live flow queue once now, as the timer would.
     if (url.pathname === "/admin/flows/run" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

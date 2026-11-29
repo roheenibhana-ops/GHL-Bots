@@ -168,3 +168,72 @@ export async function flowsOverview(env: Env) {
 }
 
 export const flowRuns = (env: Env, flow: string, account: string) => sb<{ id: number; subject: string; summary: string; plan: { steps: string[]; stage?: string | null; at?: string }; verdict: string | null; verdict_note: string | null; mode: string; created_at: string }[]>(env, "GET", `flow_runs?flow=eq.${encodeURIComponent(flow)}&account=eq.${encodeURIComponent(account)}&select=id,subject,summary,plan->steps,plan->stage,plan->at,verdict,verdict_note,mode,created_at&order=created_at.desc&limit=40`).then((rows) => rows.map((r) => { const x = r as unknown as { steps: string[]; stage?: string | null; at?: string }; return { ...r, plan: { steps: x.steps ?? [], stage: x.stage, at: x.at } }; }));
+
+/** Queues events for the runner, without touching any that were already done, skipped, failed or are waiting. */
+async function queuePlans(env: Env, plans: Plan[]): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < plans.length; i += 40) {
+    const chunk = plans.slice(i, i + 40);
+    const have = await sb<{ key: string; mode: string }[]>(env, "GET", `flow_runs?key=in.(${chunk.map((p) => `"${p.key.replace(/"/g, "")}"`).map(encodeURIComponent).join(",")})&select=key,mode`);
+    const keep = new Set(have.filter((h) => h.mode !== "watch").map((h) => h.key));
+    const rows = chunk.filter((p) => !keep.has(p.key)).map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: p.stage ?? null, at: p.at, data: p.data ?? null, catchUp: true }, mode: "pending" }));
+    if (rows.length) await sb(env, "POST", "flow_runs?on_conflict=key", rows, "resolution=merge-duplicates,return=minimal");
+    n += rows.length;
+  }
+  return n;
+}
+
+/**
+ * Catch up: queues what happened since a date while nothing was live. One page per call, with a cursor to carry on.
+ * Covers Quo texts and calls, Jobber client changes (and their CompanyCam projects), and new leads for Jobber.
+ * It never queues a stage move: the team has already put leads where they belong.
+ */
+export async function catchUp(env: Env, source: string, since: string, cursor?: string): Promise<{ queued: number; read: number; next: string | null }> {
+  const plans: Plan[] = [];
+  let next: string | null = null, read = 0;
+  if (source === "quo-texts") {
+    const { quoChunk } = await import("./quo");
+    const r = await quoChunk<QuoMessage>(env, "/messages", { "createdAt[gt]": since }, cursor, 2);
+    read = r.items.length; next = r.next;
+    for (const m of r.items) {
+      const a = QUO_LINE[m.phoneNumberId ?? ""];
+      if (!a || !m.text?.trim()) continue;
+      if (m.direction === "outgoing" && m.status && m.status !== "delivered" && m.status !== "sent") continue;
+      plans.push(planQuoMessage(a, { id: m.id, direction: m.direction, text: m.text, other: m.direction === "outgoing" ? m.to?.[0] ?? "" : m.from, createdAt: m.createdAt }));
+    }
+  } else if (source === "quo-calls") {
+    const { quoChunk } = await import("./quo");
+    const r = await quoChunk<QuoCall & { phoneNumberId?: string | null }>(env, "/calls", { "createdAt[gte]": since }, cursor, 2);
+    read = r.items.length; next = r.next;
+    for (const c of r.items) {
+      const a = QUO_LINE[c.phoneNumberId ?? ""];
+      if (!a || c.duration < 20 || ["missed", "no-answer", "abandoned", "busy", "failed", "canceled"].includes(c.status)) continue;
+      plans.push(planQuoCall(a, { id: c.id, other: c.participants?.map((p) => p.phoneNumber).find((n) => n) ?? "", duration: c.duration, createdAt: c.createdAt }));
+    }
+  } else if (source === "jobber-dunzo" || source === "jobber-lights") {
+    const a: Account = source === "jobber-dunzo" ? "dunzo" : "lights";
+    const d = await gql<{ clients: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: (JC & { createdAt: string; updatedAt: string })[] } }>(env, a, `query($r: Iso8601DateTimeRangeInput!, $after: String) { clients(filter: { updatedAt: $r }, first: 40, after: $after) { pageInfo { hasNextPage endCursor } nodes { ${C} createdAt updatedAt billingAddress { street1 city province postalCode } } } }`, { r: { after: since }, after: cursor ?? null });
+    read = d.clients.nodes.length; next = d.clients.pageInfo.hasNextPage ? d.clients.pageInfo.endCursor : null;
+    // One contact update per client, whenever they were created; new clients also get their CompanyCam project.
+    for (const c of d.clients.nodes) {
+      const p = person(c, c.billingAddress);
+      const ev = { id: c.id, createdAt: c.createdAt, updatedAt: c.updatedAt, person: p } satisfies JClientEvent;
+      plans.push(...planClient(a, { ...ev, createdAt: "0" }, since).map((x) => ({ ...x, key: `contact_update:${a}:${c.id}:catchup` })));
+      if (c.createdAt > since) plans.push(...planClient(a, ev, since).filter((x) => x.flow === "cc_project"));
+    }
+  } else if (source === "leads-dunzo" || source === "leads-lights") {
+    const a: Account = source === "leads-dunzo" ? "dunzo" : "lights";
+    const creds = credsFor(env, a);
+    const stageId = await newLeadStage(env, a);
+    if (stageId) {
+      const d = await ghlRaw<{ opportunities?: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; createdAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=100`);
+      read = (d.opportunities ?? []).length;
+      for (const o of d.opportunities ?? []) {
+        const at = o.lastStageChangeAt ?? o.createdAt ?? o.updatedAt ?? "";
+        if (at <= since) continue;
+        plans.push({ ...planNewLead(a, { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: at, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }), key: `new_lead:${a}:${o.id}:catchup` });
+      }
+    }
+  } else throw new Error("Unknown source");
+  return { queued: await queuePlans(env, plans), read, next };
+}
