@@ -313,3 +313,21 @@ export async function runFlowQueue(env: Env, budget = Number((env as unknown as 
   const left = (await sb<{ id: number }[]>(env, "GET", "flow_runs?mode=eq.pending&select=id&limit=500")).length;
   return { done, failed, skipped, left };
 }
+
+/** Queues one event and does it straight away, for things that cannot wait for the next look (a brand new lead). */
+export async function runNow(env: Env, row: { flow: string; account: Account; key: string; subject: string; summary: string; data: Record<string, unknown> }): Promise<string> {
+  if (!liveSet(env).has(row.flow)) return "That flow is not live";
+  const saved = await sb<Run[]>(env, "POST", "flow_runs?on_conflict=key", { flow: row.flow, account: row.account, key: row.key, subject: row.subject.slice(0, 120), summary: row.summary.slice(0, 200), plan: { steps: ["Sent by GoHighLevel the moment it happened"], at: new Date().toISOString(), data: row.data }, mode: "running" }, "resolution=ignore-duplicates,return=representation");
+  if (!saved.length) return "Already handled";
+  const r = saved[0];
+  try {
+    const note = await runOne(env, r);
+    await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "done", verdict: "done", verdict_note: note.slice(0, 300) }, "return=minimal");
+    return note;
+  } catch (e) {
+    const msg = (e as Error).message;
+    // Anything that goes wrong goes back in the queue, so the next look tries again.
+    await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, msg.startsWith("SKIP:") ? { mode: "skipped", verdict: "skipped", verdict_note: msg.slice(5).trim().slice(0, 300) } : { mode: "pending", plan: { ...r.plan, attempts: 1 }, verdict_note: ("Will try again: " + msg).slice(0, 300) }, "return=minimal");
+    return msg;
+  }
+}

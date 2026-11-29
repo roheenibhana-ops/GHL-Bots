@@ -167,6 +167,20 @@ export default {
     }
 
     // GHL inbound-message webhook. Opt-outs are handled first, always.
+    // GoHighLevel tells the app the moment a lead lands in New Lead, so Jobber has the client within seconds.
+    if (url.pathname === "/webhooks/new-lead" && req.method === "POST") {
+      if (url.searchParams.get("secret") !== env.WEBHOOK_SECRET) return json({ error: "unauthorized" }, 401);
+      const p = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      const loc = String((p.location as { id?: string } | undefined)?.id ?? p.locationId ?? p.location_id ?? "");
+      const contactId = String(p.contact_id ?? p.contactId ?? p.id ?? "");
+      const account: Account | null = loc === env.GHL_LOCATION_DUNZO ? "dunzo" : loc === env.GHL_LOCATION_LIGHTS ? "lights" : url.searchParams.get("account") === "dunzo" ? "dunzo" : url.searchParams.get("account") === "lights" ? "lights" : null;
+      if (!account || !/^[A-Za-z0-9]{10,40}$/.test(contactId)) return json({ ok: true, ignored: "no company or contact id in the request" });
+      const { runNow } = await import("./flowlive");
+      const name = String(p.full_name ?? [p.first_name, p.last_name].filter(Boolean).join(" ") ?? "") || "New lead";
+      // One per contact per hour, so a workflow that fires twice does nothing the second time.
+      ctx.waitUntil(runNow(env, { flow: "new_lead", account, key: `new_lead:${account}:hook:${contactId}:${new Date().toISOString().slice(0, 13)}`, subject: name, summary: "New lead, sent by GoHighLevel", data: { contactId, person: { name }, tags: [] } }).catch(() => undefined));
+      return json({ ok: true });
+    }
     if (url.pathname === "/webhooks/ghl" && req.method === "POST") {
       if (url.searchParams.get("secret") !== env.WEBHOOK_SECRET) return json({ error: "unauthorized" }, 401);
       const p = (await req.json()) as { contactId?: string; locationId?: string; body?: string; direction?: string; type?: string };
