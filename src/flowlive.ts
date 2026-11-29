@@ -282,7 +282,9 @@ export async function runOne(env: Env, r: Run): Promise<string> {
 
 /** Works through the queue of pending live runs, oldest first, until the call budget for this run is used. */
 export async function runFlowQueue(env: Env, budget = Number((env as unknown as Record<string, string | undefined>).FLOWS_BUDGET ?? 30)): Promise<{ done: number; failed: number; skipped: number; left: number }> {
-  const rows = await sb<Run[]>(env, "GET", "flow_runs?mode=eq.pending&select=id,flow,account,subject,plan&order=created_at.asc&limit=40");
+  const rows = await sb<Run[]>(env, "GET", "flow_runs?mode=eq.pending&select=id,flow,account,subject,plan&order=plan->catchUp.asc.nullsfirst,created_at.asc&limit=40");
+  // What is happening now goes first, new leads ahead of everything; the catch up backlog fills whatever room is left.
+  rows.sort((x, y) => Number(!!x.plan.catchUp) - Number(!!y.plan.catchUp) || Number(y.flow === "new_lead") - Number(x.flow === "new_lead"));
   let used = 1, done = 0, failed = 0, skipped = 0;
   const live = liveSet(env);
   for (const r of rows) {
