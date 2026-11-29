@@ -236,6 +236,13 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     check("Is it a fit?", [["No", "Politely declined or passed to the team"]]),
     end("Books a call or a site visit with the team"),
   ],
+  Iceman: [
+    start("Every morning, and whenever you open Job reports", "Planned. Not built yet."),
+    s("Looks at every report card and where it is up to", "Read, checked, photos, priced, link approved, draft quote."),
+    check("Is anything stuck?", [["A card is waiting to be checked", "Asks you to check it"], ["Sizes are missing for a price", "Asks the crew or the office for them"], ["A draft quote has not been sent", "Reminds the team in Jobber"]]),
+    hand("Scout", "Sends new card photos to Scout to read"),
+    end("A short operations summary for you", "What moved, what is stuck and what needs a person, beside Maverick's weekly report.", ["You"]),
+  ],
   Scout: [
     start("The crew photographs the report card", "Front then back, into the job in CompanyCam.", ["CompanyCam"]),
     s("You press Read the report cards on the job", "In Job reports. Nothing runs on its own yet.", ["You"]),

@@ -143,6 +143,7 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:30px}.oc-note{margin-top:6px;text-align:center}
 .oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
 @media(max-width:600px){.oc-branch,.oc-branch.three{grid-template-columns:1fr}.oc-branch:before{display:none}}
 
@@ -631,7 +632,7 @@ var P={
  mountain:function(){return '<path d="M38 34 L50 14 L62 34 Z" fill="#7a8aa0"/><path d="M45 23 L50 14 L55 23 Z" fill="#fff"/>'}
 };
 var SPEC={
- Maverick:{skin:SK.white,back:['feathers'],front:['brow','beak:#f5a623','shades'],noMouth:true},
+ Maverick:{skin:SK.white,back:['feathers'],front:['brow','beak:#f5a623','shades'],noMouth:true},Iceman:{skin:SK.ice,front:['brow','shades','headset']},Scout:{skin:SK.tan,front:['glasses:#394150','paper']},Lens:{skin:SK.deep,front:['beret:#e0392f','camera']},Penny:{skin:SK.fair,front:['glasses:#7b5cff','chart']},Doc:{skin:SK.fair,front:['headband:#2f9e6b','heart']},Twinkle:{skin:SK.fair,front:['star','sparkle']},
  Gus:{skin:SK.fair,front:['cap:#e0392f']},
  Flash:{skin:SK.tan,front:['headband:#7b5cff','camera']},
  Relay:{skin:SK.deep,front:['headset']},
@@ -726,12 +727,18 @@ function onode(m,big){var st=m.state==='live'?'ok':m.state==='external'?'run':'p
 function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div','oc-pill',title+' · '+list.length));var ul=el('div','oc-list');list.forEach(function(m){var it=el('div','oc-item');it.appendChild(onode(m));ul.appendChild(it)});col.appendChild(ul);return col}
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
  var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
-function orgChart(p,d){var c=el('div','card oc');
- var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top);
+function orgTree(c,dir,teams,note){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top);if(note)c.appendChild(el('div','sub2 oc-note',note));
  var br=el('div','oc-branch wide');
- if(ACC!=='lights')br.appendChild(orgCompany('Dunzo Gutters','Gutters and exterior care',d.mates.filter(function(m){return m.unit==='dunzo'})));
- if(ACC!=='dunzo')br.appendChild(orgCompany('Santa\'s Lights','Christmas and permanent lighting',d.mates.filter(function(m){return m.unit==='lights'})));
- if(br.children.length===1)br.classList.add('one');c.appendChild(br);
+ [['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].forEach(function(co){if((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))return;
+  var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
+  var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
+ if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
+function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
+ var two=el('div','oc-dirs');
+ var a=el('div','oc-half');orgTree(a,d.mates.filter(function(m){return m.unit==='director'})[0],['Sales','Marketing'],'Getting customers to say yes');two.appendChild(a);
+ var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
+ if(ops){var b=el('div','oc-half');orgTree(b,ops,['Operations'],'Everything after the visit');two.appendChild(b)}
+ c.appendChild(two);
  var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row.appendChild(onode(m))});sh.appendChild(row);c.appendChild(sh);
  var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
  p.appendChild(c)}
@@ -743,7 +750,7 @@ function vAgents(p){
   if(AVIEW==='org'){orgChart(p,d);var sb0=el('div','card');sb0.style.marginTop='16px';p.appendChild(sb0);vSystems(sb0,null);api('/admin/dash/systems').then(function(r){sb0.textContent='';vSystems(sb0,r.checks)}).catch(function(){});return}
   var dir=d.mates.filter(function(m){return m.unit==='director'})[0];
   var top=el('div','card top-card hov',null,[avatar(dir,64),el('div','nm',dir.name+', '+dir.role),el('span','tag g','Live'),el('div','sub',dir.does)]);top.querySelector('.sub:last-child').style.whiteSpace='normal';top.style.cursor='pointer';top.onclick=function(){studioKey=dir.agent;studioMeta=dir;render()};
-  p.appendChild(top);p.appendChild(el('div','stem'));
+  p.appendChild(top);var od=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];if(od){var ot=el('div','card top-card hov',null,[avatar(od,64),el('div','nm',od.name+', '+od.role),el('span','tag o','Soon'),el('div','sub',od.does)]);ot.querySelector('.sub:last-child').style.whiteSpace='normal';ot.style.cursor='pointer';ot.style.marginTop='12px';ot.onclick=function(){studioKey='profile:'+od.name;studioMeta=od;render()};p.appendChild(ot)}p.appendChild(el('div','stem'));
   function unit(title,sub,list,dim){var c=el('div','card'+(dim?' dim':''),null,[el('h3',null,title),el('div','sub',sub)]);
    ['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(!ms.length)return;c.appendChild(el('div','team',t));var g=el('div','mgrid');ms.forEach(function(m){g.appendChild(mateCard(m))});c.appendChild(g)});return c}
   var units=el('div','units');
