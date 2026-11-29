@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { COST, liveSet } from "../src/flowlive";
+import { COST, formTags, liveSet } from "../src/flowlive";
 import { LIVE_FLOWS, planQuote } from "../src/flows";
 
 it("only Zap flows can go live, and every one has a cost", () => {
@@ -13,4 +13,11 @@ it("a plan carries the event, so the live flow can act on it later", () => {
   const p = planQuote("dunzo", { id: "q1", quoteNumber: "1080", quoteStatus: "awaiting_response", sentAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z", items: [], person: { name: "Pat Lee", phone: "+19165550100" } }, "2026-11-29T00:00:00Z");
   const sent = p.find((x) => x.flow === "quote_sent");
   expect((sent?.data as { quoteNumber: string }).quoteNumber).toBe("1080");
+});
+
+it("reads the lead source and service from the internal lead form", () => {
+  const f = { source: "S", service: "V" };
+  expect(formTags({ S: "Yard Sign", V: ["Residential Christmas Lighting", "Permanent Lighting"] }, f)).toEqual(["yard sign", "residential christmas lights", "permanent lighting"]);
+  expect(formTags({ S: "None", V: "Permanent Lighting" }, f)).toEqual(["permanent lighting"]);
+  expect(formTags({}, f)).toEqual([]);
 });

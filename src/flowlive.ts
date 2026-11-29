@@ -20,7 +20,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 9, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 11, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -121,6 +121,32 @@ async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<stri
   const d = await gql<{ clientCreate: { client: { id: string } | null; userErrors: { message: string }[] } }>(env, a, `mutation($input: ClientCreateInput!) { clientCreate(input: $input) { client { id } userErrors { message } } }`, { input });
   if (!d.clientCreate.client) throw new Error("Jobber did not create the client: " + d.clientCreate.userErrors.map((e) => e.message).join("; "));
   return d.clientCreate.client.id;
+}
+
+// ---------- The internal lead form ----------
+/** The form the team fills in for a lead, per company: where the lead source and the service are on it. */
+export const LEAD_FORMS: Partial<Record<Account, { formId: string; source: string; service: string }>> = {
+  lights: { formId: "SXu7NucKGYnDgmqgs3qj", source: "Pimxf50Ncdtwi3ZjG6l9", service: "9gMTJUqevVVNBxlfaE2x" },
+};
+const SERVICE_TAG: Record<string, string> = { "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
+
+/** Tags from one form submission: the lead source ("yard sign") and each service ("permanent lighting"). Pure. */
+export function formTags(others: Record<string, unknown>, f: { source: string; service: string }): string[] {
+  const out: string[] = [];
+  const src = String(others[f.source] ?? "").trim().toLowerCase();
+  if (src && src !== "none" && src !== "other") out.push(src);
+  const sv = others[f.service];
+  for (const x of Array.isArray(sv) ? sv : sv ? [sv] : []) { const k = String(x).trim().toLowerCase(); if (k) out.push(SERVICE_TAG[k] ?? k); }
+  return [...new Set(out)];
+}
+
+/** The lead source and service tags from the contact's newest internal form, or none. */
+export async function leadFormTags(c: GhlCreds, a: Account, contactId: string, find: string | undefined): Promise<string[]> {
+  const f = LEAD_FORMS[a];
+  if (!f || !find) return [];
+  const d = await ghlRaw<{ submissions?: { contactId?: string; createdAt?: string; others?: Record<string, unknown> }[] }>(c, "GET", `/forms/submissions?locationId=${c.locationId}&formId=${f.formId}&limit=10&q=${encodeURIComponent(find)}`).catch(() => ({ submissions: [] }));
+  const mine = (d.submissions ?? []).filter((x) => x.contactId === contactId).sort((x, y) => String(y.createdAt ?? "").localeCompare(String(x.createdAt ?? "")))[0];
+  return mine?.others ? formTags(mine.others, f) : [];
 }
 
 // ---------- CompanyCam and the scoreboard ----------
@@ -247,7 +273,10 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       let clientId = await jobberFindClient(env, a, p);
       const made = !clientId;
       if (!clientId) clientId = await jobberCreateClient(env, a, p);
-      const tags = (ct.tags ?? o.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 30);
+      // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
+      const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);
+      if (fromForm.length) await addTags(c, o.contactId, fromForm).catch(() => undefined);
+      const tags = [...new Set([...(ct.tags ?? o.tags ?? []), ...fromForm].map((t) => t.trim()).filter(Boolean))].slice(0, 30);
       if (tags.length) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { tagsToAdd: tags } });
       const ids2 = await customFieldIds(c);
       const want = ids2[a === "dunzo" ? "quote_request_summary" : "latest_quote_summary"];
@@ -258,7 +287,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === summary)) noted = "request summary already noted";
         else { await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message: summary } }); noted = "request summary noted"; }
       }
-      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added, ${noted}`;
+      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}`;
     }
     case "cc_project": {
       const e = d as unknown as JClientEvent;

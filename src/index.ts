@@ -592,6 +592,29 @@ export default {
       const { catchUp } = await import("./flowwatch");
       try { return json(await catchUp(env, String(b.source ?? ""), b.since!, b.cursor || undefined)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    // Adds the lead source and service tags from the internal lead form to people who came in before the flow did it.
+    // One person per call, found by email or phone. Tags only: the Jobber client and the GoHighLevel contact.
+    if (url.pathname === "/admin/flows/form-tags" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; find?: string; dryRun?: boolean };
+      const a: Account = b.account === "dunzo" ? "dunzo" : "lights";
+      const { LEAD_FORMS, formTags } = await import("./flowlive");
+      const { ghlRaw } = await import("./ghl");
+      const f = LEAD_FORMS[a];
+      if (!f || !b.find) return json({ error: "No lead form for that company, or nothing to find" }, 400);
+      const creds = credsFor(env, a);
+      const d = await ghlRaw<{ submissions?: { contactId?: string; name?: string; email?: string; createdAt?: string; others?: Record<string, unknown> }[] }>(creds, "GET", `/forms/submissions?locationId=${creds.locationId}&formId=${f.formId}&limit=5&q=${encodeURIComponent(b.find)}`);
+      const sub = (d.submissions ?? []).sort((x, y) => String(y.createdAt ?? "").localeCompare(String(x.createdAt ?? "")))[0];
+      if (!sub?.others || !sub.contactId) return json({ found: false });
+      const tags = formTags(sub.others, f);
+      const phone = normalizePhone(String(sub.others.phone ?? ""));
+      const hits = phone ? (await findClientsByPhones(env, a, [phone])).get(phone) ?? [] : [];
+      const client = hits.length === 1 ? hits[0] : null;
+      if (b.dryRun || !tags.length) return json({ found: true, name: sub.name, tags, jobberClient: client?.name ?? null, changed: false });
+      await addTags(creds, sub.contactId, tags);
+      if (client) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: client.id, input: { tagsToAdd: tags } });
+      return json({ found: true, name: sub.name, tags, jobberClient: client?.name ?? null, changed: true });
+    }
     // Runs the live flow queue once now, as the timer would.
     if (url.pathname === "/admin/flows/run" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
