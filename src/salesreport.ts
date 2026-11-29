@@ -2,6 +2,7 @@ import { sb, sbAll } from "./db";
 import { promoSources } from "./dash";
 import { quoteStatuses } from "./stats";
 import { DASH_CAMPAIGN } from "./chaser";
+import { brakeSince } from "./batch";
 import type { BotFacts } from "./bot";
 import type { Env } from "./types";
 
@@ -17,7 +18,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 export async function salesReport(env: Env, campaign: string, now = Date.now()) {
   const enc = encodeURIComponent(campaign);
   const week = new Date(now - 7 * 86_400_000).toISOString();
-  const three = new Date(now - 3 * 86_400_000).toISOString();
+  const three = brakeSince(new Date(now), env.BRAKE_FROM);
   const [promo, inbound, convs, optouts, followups] = await Promise.all([
     sbAll<Msg>(env, `messages?campaign=eq.${enc}&direction=eq.outbound&select=contact_id,status,account,segment,sent_at&order=id.asc`),
     sbAll<{ contact_id: string; created_at: string }>(env, `messages?direction=eq.inbound&campaign=eq.bot&select=contact_id,created_at&order=id.asc`),

@@ -47,6 +47,16 @@ export function capForDate(base: number, special: string | undefined, today: str
   return base;
 }
 
+/**
+ * Where the opt out brake starts counting: the last 3 days, or from BRAKE_FROM if that is later.
+ * BRAKE_FROM is set when the list is cleaned up, so texts to old leads that were since removed are not held against the new list. Pure.
+ */
+export function brakeSince(now: Date, from: string | undefined): string {
+  const three = now.getTime() - 3 * 86_400_000;
+  const f = from ? Date.parse(from) : NaN;
+  return new Date(Number.isFinite(f) && f > three && f <= now.getTime() ? f : three).toISOString();
+}
+
 /** The opt out brake: too many STOPs among recent promo texts. Pure. */
 export function brakeTripped(sent: number, stops: number, limit = 0.04, minSent = 25): boolean {
   return sent >= minSent && stops / sent > limit;
@@ -74,7 +84,7 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
   if (isBlackout(env.BLACKOUT_DATES, today)) return { skipped: `no sending today (${today} is a day off)` };
   // Opt out brake: carriers and GoHighLevel suspend numbers whose opt out rate runs high (a healthy rate is under 2%).
   // If more than 4% of the last 3 days' promo texts ended in STOP, sending switches itself off and the team is told.
-  const recent = await sb<{ contact_id: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(campaign)}&status=eq.sent&sent_at=gte.${new Date(now.getTime() - 3 * 86_400_000).toISOString()}&select=contact_id&limit=1000`);
+  const recent = await sb<{ contact_id: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(campaign)}&status=eq.sent&sent_at=gte.${brakeSince(now, env.BRAKE_FROM)}&select=contact_id&limit=1000`);
   if (recent.length) {
     const ids = [...new Set(recent.map((r) => r.contact_id))];
     const stops = (await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.slice(0, 300).map(encodeURIComponent).join(",")})&select=contact_id`)).length;

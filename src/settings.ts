@@ -78,6 +78,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   set("DASH_PROMO_FOLLOWUPS", map.DASH_PROMO_FOLLOWUPS);
   if (map.DASH_AUTO_FROM !== undefined) o.DASH_AUTO_FROM = map.DASH_AUTO_FROM;
   if (map.BLACKOUT_DATES !== undefined) o.BLACKOUT_DATES = map.BLACKOUT_DATES;
+  if (map.BRAKE_FROM !== undefined) o.BRAKE_FROM = map.BRAKE_FROM;
   set("PROMO_OWNER_ID", map.PROMO_OWNER_ID);
   if (map.WINDOW_START !== undefined && map.WINDOW_START !== "") { o.QUIET_END_HOUR = map.WINDOW_START; o.BOT_START_HOUR = map.WINDOW_START; }
   if (map.WINDOW_END !== undefined && map.WINDOW_END !== "") { o.QUIET_START_HOUR = map.WINDOW_END; o.BOT_END_HOUR = map.WINDOW_END; }

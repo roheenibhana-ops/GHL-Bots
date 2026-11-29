@@ -41,6 +41,8 @@ export interface Env {
   DAILY_CAP_DATES?: string;
   /** Promo sending switches itself off when more than this share of recent texts end in STOP (default 0.04). */
   OPTOUT_BRAKE?: string;
+  /** The opt out brake only counts promo texts sent at or after this time (ISO), when later than 3 days ago. */
+  BRAKE_FROM?: string;
   /** Dash, the follow up agent: off | approve (drafts wait for you) | auto. */
   DASH_MODE?: string;
   DASH_PROMO_DAYS?: string;

@@ -53,3 +53,12 @@ it("switches sending off when too many people say STOP", () => {
   expect(brakeTripped(60, 2)).toBe(false);
   expect(brakeTripped(10, 3)).toBe(false); // too few sent to judge
 });
+
+import { brakeSince } from "../src/batch";
+it("the opt out brake counts from the list clean up when that is later than 3 days ago", () => {
+  const now = new Date("2026-11-30T16:00:00Z");
+  expect(brakeSince(now, undefined)).toBe("2026-11-27T16:00:00.000Z");
+  expect(brakeSince(now, "2026-11-29T09:00:00Z")).toBe("2026-11-29T09:00:00.000Z");
+  expect(brakeSince(now, "2026-11-20T09:00:00Z")).toBe("2026-11-27T16:00:00.000Z");
+  expect(brakeSince(now, "2026-12-05T09:00:00Z")).toBe("2026-11-27T16:00:00.000Z");
+});
