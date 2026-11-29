@@ -236,6 +236,12 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     check("Is it a fit?", [["No", "Politely declined or passed to the team"]]),
     end("Books a call or a site visit with the team"),
   ],
+  Clark: [
+    start("Owns both companies", "The one real person on this chart.", ["You"]),
+    s("Sets the direction with Maverick and Iceman", "Sales and marketing on one side, everything after the visit on the other."),
+    check("Does it spend money or reach many people?", [["Yes", "It waits for his approval"]]),
+    end("Has the final say", "Every agent works for him, and every promise to a customer is his."),
+  ],
   Iceman: [
     start("Every morning, and whenever you open Job reports", "Planned. Not built yet."),
     s("Looks at every report card and where it is up to", "Read, checked, photos, priced, link approved, draft quote."),

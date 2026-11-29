@@ -143,7 +143,7 @@ a.nav{text-decoration:none}
 .oc-key{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1700px){.oc-branch.wide{grid-template-columns:1fr}.oc-branch.wide:before{display:none}.oc-branch.wide>.oc-col{margin-top:24px}}
 .otag{white-space:nowrap}
-.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:30px}.oc-note{margin-top:6px;text-align:center}
+.oc-dirs{display:flex;flex-direction:column;gap:34px}.oc-half{display:flex;flex-direction:column;align-items:center}.oc-half+.oc-half{border-top:2px dashed var(--line);padding-top:30px}.oc-dirrow{grid-template-columns:1fr 1fr!important;max-width:760px;margin-left:auto;margin-right:auto}.oc-dirrow:before{display:block!important;left:25%;right:25%}.oc-dirs{margin-top:30px}.oc-head{margin-bottom:-6px}.oc-ceo{border-color:#1e3a5f}.oc-note{margin-top:6px;text-align:center}
 .oc-branch.three{grid-template-columns:1fr 1fr 1fr}.oc-branch.three:before{left:16.6%;right:16.6%}
 @media(max-width:600px){.oc-branch,.oc-branch.three{grid-template-columns:1fr}.oc-branch:before{display:none}}
 
@@ -697,7 +697,7 @@ function avatarSVG(name){var S=SPEC[name];if(!S)return null;var h=hue(name),id=n
  return s+'</svg>'}
 
 function hue(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return h}
-function avatar(m,size){var a=el('div','avl');var sv=avatarSVG(m.name);
+function avatar(m,size){var a=el('div','avl');if(m.photo){var im=el('img');im.src=m.photo;im.alt=m.name;im.style.cssText='width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';a.appendChild(im);a.style.background='none';a.style.boxShadow='none';if(size){a.style.width=size+'px';a.style.height=size+'px'}return a}var sv=avatarSVG(m.name);
  if(sv){a.innerHTML=sv;a.style.background='none';a.style.boxShadow='none'}else{a.textContent=m.emoji||'?';var h=hue(m.name);a.style.background='linear-gradient(135deg,hsl('+h+' 85% 88%),hsl('+((h+40)%360)+' 80% 80%))'}
  if(size){a.style.width=size+'px';a.style.height=size+'px';a.style.fontSize=Math.round(size*.52)+'px'}return a}
 var FLOWS={};
@@ -727,19 +727,21 @@ function onode(m,big){var st=m.state==='live'?'ok':m.state==='external'?'run':'p
 function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div','oc-pill',title+' · '+list.length));var ul=el('div','oc-list');list.forEach(function(m){var it=el('div','oc-item');it.appendChild(onode(m));ul.appendChild(it)});col.appendChild(ul);return col}
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
  var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
-function orgTree(c,dir,teams,note){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top);if(note)c.appendChild(el('div','sub2 oc-note',note));
+function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top)}if(note)c.appendChild(el('div','sub2 oc-note',note));
  var br=el('div','oc-branch'+(teams.length>1?' wide':''));
  [['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].forEach(function(co){if((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))return;
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
  if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
 function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
+ var ceo=d.mates.filter(function(m){return m.unit==='ceo'})[0];var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
+ if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');c.appendChild(t)}
+ var row=el('div','oc-branch oc-dirrow');[dir,ops].forEach(function(m){if(!m)return;var col=el('div','oc-col');var n=onode(m,true);col.appendChild(n);col.appendChild(el('div','sub2 oc-note',m.unit==='director'?'Getting customers to say yes':'Everything after the visit'));row.appendChild(col)});c.appendChild(row);
  var two=el('div','oc-dirs');
- var a=el('div','oc-half');orgTree(a,d.mates.filter(function(m){return m.unit==='director'})[0],['Sales','Marketing'],'Getting customers to say yes');two.appendChild(a);
- var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
- if(ops){var b=el('div','oc-half');orgTree(b,ops,['Operations'],'Everything after the visit');two.appendChild(b)}
+ var a=el('div','oc-half');a.appendChild(el('div','oc-pill oc-head','Maverick\'s team'));orgTree(a,null,['Sales','Marketing']);two.appendChild(a);
+ if(ops){var b=el('div','oc-half');b.appendChild(el('div','oc-pill oc-head','Iceman\'s team'));orgTree(b,null,['Operations']);two.appendChild(b)}
  c.appendChild(two);
- var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row.appendChild(onode(m))});sh.appendChild(row);c.appendChild(sh);
+ var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row2=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2);c.appendChild(sh);
  var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
  p.appendChild(c)}
 function vAgents(p){
@@ -748,6 +750,7 @@ function vAgents(p){
   p.appendChild(el('div','sub','Meet the team. Click anyone to see what they do, and to open their studio.'));
   var vw=el('div','chips');vw.style.marginTop='10px';[['org','Org chart'],['cards','Cards']].forEach(function(x){var c=el('button','chip'+(AVIEW===x[0]?' on':''),x[1]);c.onclick=function(){AVIEW=x[0];try{localStorage.setItem('aview',AVIEW)}catch(e){}render()};vw.appendChild(c)});p.appendChild(vw);
   if(AVIEW==='org'){orgChart(p,d);var sb0=el('div','card');sb0.style.marginTop='16px';p.appendChild(sb0);vSystems(sb0,null);api('/admin/dash/systems').then(function(r){sb0.textContent='';vSystems(sb0,r.checks)}).catch(function(){});return}
+  var ceo0=d.mates.filter(function(m){return m.unit==='ceo'})[0];if(ceo0){var ct=el('div','card top-card',null,[avatar(ceo0,64),el('div','nm',ceo0.name+', '+ceo0.role),el('span','tag b','Owner'),el('div','sub',ceo0.does)]);ct.querySelector('.sub:last-child').style.whiteSpace='normal';ct.style.marginBottom='12px';p.appendChild(ct)}
   var dir=d.mates.filter(function(m){return m.unit==='director'})[0];
   var top=el('div','card top-card hov',null,[avatar(dir,64),el('div','nm',dir.name+', '+dir.role),el('span','tag g','Live'),el('div','sub',dir.does)]);top.querySelector('.sub:last-child').style.whiteSpace='normal';top.style.cursor='pointer';top.onclick=function(){studioKey=dir.agent;studioMeta=dir;render()};
   p.appendChild(top);var od=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];if(od){var ot=el('div','card top-card hov',null,[avatar(od,64),el('div','nm',od.name+', '+od.role),el('span','tag o','Soon'),el('div','sub',od.does)]);ot.querySelector('.sub:last-child').style.whiteSpace='normal';ot.style.cursor='pointer';ot.style.marginTop='12px';ot.onclick=function(){studioKey='profile:'+od.name;studioMeta=od;render()};p.appendChild(ot)}p.appendChild(el('div','stem'));

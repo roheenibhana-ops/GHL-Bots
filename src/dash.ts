@@ -1,3 +1,4 @@
+import { CLARK_PHOTO } from "./brand";
 import { lastDeadline } from "./deadline";
 import { pacificMsSinceMidnight } from "./batch";
 import { directorReport } from "./director";
@@ -64,6 +65,7 @@ export function buildInbox(convs: Conv[], msgs: Msg[]): InboxRow[] {
 }
 
 export const MATES = [
+  { unit: "ceo", emoji: "👤", name: "Clark", role: "Owner and CEO", state: "human", label: "Owner", tone: "b", photo: CLARK_PHOTO, does: "Owns Dunzo Gutters and Santa's Lights. Sets the direction, approves anything that spends money or goes out to many people, and has the final say. The only person on this chart: everyone else is an AI agent working for him." },
   { unit: "director", agent: "maverick", emoji: "🦅", name: "Maverick", role: "Sales and Marketing Director", state: "live", does: "Heads the whole marketing and sales department across both companies. Reads the week's numbers, tells Clark what is working and what is not, and sets the plan: which campaigns to run, when to cross sell, what each writer should focus on. Anything that spends money or goes out to many people waits for your approval." },
   { unit: "opsdirector", emoji: "🧊", name: "Iceman", role: "Operations Director", state: "planned", does: "Heads operations across both companies: everything that happens after the visit. Watches every report card move from read to checked, photos, priced, checkup approved and draft quote, and tells you what is stuck and why: cards waiting to be checked, sizes missing for a price, links not approved, drafts not sent from Jobber. Gives a short weekly operations summary beside Maverick's. He leads Scout, Lens, Penny and Doc at Dunzo, and Twinkle, Prancer and Blitzen at Santa's Lights." },
   { unit: "dunzo", team: "Sales", agent: "gus", emoji: "🧢", name: "Gus", role: "Promo Closer", state: "live", does: "Texts the winter cleaning offer, answers questions, works objections, gets the address and email, creates the Jobber quote and sends the link. Funny, quick and honest." },
