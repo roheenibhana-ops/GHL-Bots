@@ -1,4 +1,5 @@
 import type { CardData, JobPhoto, ReportCard } from "./reportcard";
+import { DUNZO_LOGO } from "./brand";
 
 /**
  * The customer's version of a report card: a home checkup so simple a child could read it.
@@ -123,9 +124,9 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Nunito,system-ui,sans-serif;background:#f4f7fb;color:#0f172a;font-size:18px;line-height:1.5}
 .wrap{max-width:720px;margin:0 auto;padding:20px 16px 48px}
-.top{background:#1e3a5f;color:#fff;border-radius:24px;padding:24px 22px;position:relative;overflow:hidden}
-.top .brand{font-weight:900;letter-spacing:.08em;font-size:14px;opacity:.85}.top h1{font-size:30px;line-height:1.15;margin:10px 0 6px;font-weight:900}.top p{margin:0;opacity:.9}
-.top .house{position:absolute;right:-6px;bottom:-14px;font-size:96px;opacity:.18}
+.top{background:#fff;color:#1e3a5f;border-radius:24px;padding:22px;position:relative;overflow:hidden;border:3px solid #e2e8f0}.top .logo{display:block;width:210px;max-width:70%;height:auto;margin-bottom:6px}
+.top h1{font-size:30px;line-height:1.15;margin:10px 0 6px;font-weight:900}.top p{margin:0;color:#475569}
+.top .house{position:absolute;right:-6px;bottom:-14px;font-size:96px;opacity:.12}
 .big{margin-top:18px;border-radius:24px;padding:20px 22px;background:${worst ? worst.soft : TONES.A.soft};border:3px solid ${worst ? worst.color : TONES.A.color};display:flex;gap:16px;align-items:center}
 .big .f{font-size:56px;line-height:1}.big h2{margin:0;font-size:24px;font-weight:900;line-height:1.2}.big p{margin:4px 0 0}
 h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
@@ -150,7 +151,7 @@ h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
 .foot{text-align:center;color:#64748b;font-size:14px;margin-top:22px}
 @media(max-width:520px){body{font-size:17px}.top h1{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><div class="wrap">
-<header class="top"><div class="brand">DUNZO GUTTERS</div><h1>Hi ${esc(first)}, here is your home checkup</h1><p>${esc(date(c.date))}${rc.address ? ` at ${esc(clean(rc.address))}` : ""}</p><div class="house">\u{1F3E1}</div></header>
+<header class="top"><img class="logo" src="${DUNZO_LOGO}" alt="Dunzo Gutters"><h1>Hi ${esc(first)}, here is your home checkup</h1><p>${esc(date(c.date))}${rc.address ? ` at ${esc(clean(rc.address))}` : ""}</p><div class="house">\u{1F3E1}</div></header>
 <div class="big"><div class="f">${worst ? worst.face : TONES.A.face}</div><div><h2>${esc(headline)}</h2><p>${help.length ? "Look for the colours below. Green is good. Yellow, orange and red need help." : ups.length ? `We also have ${plural(ups.length, "upgrade", "upgrades")} that will keep it that way.` : "Thank you for looking after your home."}</p></div></div>
 <h2 class="sec">Your home's report card</h2>
 <div class="grid">${parts.map(tile).join("")}</div>
