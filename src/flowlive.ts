@@ -128,7 +128,7 @@ async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<stri
 export const LEAD_FORMS: Partial<Record<Account, { formId: string; source: string; service: string; by?: string }>> = {
   lights: { formId: "SXu7NucKGYnDgmqgs3qj", source: "Pimxf50Ncdtwi3ZjG6l9", service: "9gMTJUqevVVNBxlfaE2x", by: "6uQlYH7BQueTMUkonfpD" },
 };
-const SERVICE_TAG: Record<string, string> = { "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
+const SERVICE_TAG: Record<string, string> = { "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent smart lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
 
 /** Tags from one form submission: the lead source ("yard sign") and each service ("permanent lighting"). Pure. */
 /** Who captured the lead goes to Jobber only: see jobberOnly. */
