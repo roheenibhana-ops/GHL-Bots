@@ -51,6 +51,9 @@ import { brakeTripped } from "../src/batch";
 it("switches sending off when too many people say STOP", () => {
   expect(brakeTripped(57, 11)).toBe(true);
   expect(brakeTripped(60, 2)).toBe(false);
+  expect(brakeTripped(45, 2)).toBe(false); // one unlucky day is not a pattern
+  expect(brakeTripped(100, 4)).toBe(false);
+  expect(brakeTripped(100, 5)).toBe(true);
   expect(brakeTripped(10, 3)).toBe(false); // too few sent to judge
 });
 
