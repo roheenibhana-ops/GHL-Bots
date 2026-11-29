@@ -20,7 +20,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 3, quo_in: 5, quo_transcript: 4, contact_update: 3, job_completed: 3, quote_sent: 8, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 9, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 9, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -78,6 +78,20 @@ export async function setOppStage(c: GhlCreds, contactId: string, pipelineId: st
   }
   await createOpportunity(c, { pipelineId, stageId, contactId, name: name || "Lead" });
   return "opened a new lead";
+}
+
+/**
+ * Adds a note unless the contact already has one saying the same thing (probe is the text to look for).
+ * This keeps the app and a Zap that is still running from both writing the same note.
+ */
+export async function noteOnce(c: GhlCreds, contactId: string, body: string, probe: string): Promise<boolean> {
+  const want = probe.replace(/\s+/g, " ").trim().slice(0, 80).toLowerCase();
+  if (want.length >= 6) {
+    const d = await ghlRaw<{ notes?: { body?: string }[] }>(c, "GET", `/contacts/${contactId}/notes`).catch(() => ({ notes: [] }));
+    if ((d.notes ?? []).some((n) => (n.body ?? "").replace(/\s+/g, " ").toLowerCase().includes(want))) return false;
+  }
+  await addNote(c, contactId, body);
+  return true;
 }
 
 // ---------- Jobber ----------
@@ -160,8 +174,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       await addTags(c, id, ["quote sent"]);
       const moved = await setOppStage(c, id, ids.pipeline, ids.quoteSent, contactName);
       const items = (q.items ?? []);
-      await addNote(c, id, `Quote Number${q.quoteNumber} | Item: ${items.map((i) => i.name).join(",")} | Description: ${items.map((i) => (i.description ?? "").replace(/\s+/g, " ").slice(0, 300)).join(",")} | Price: ${items.map((i) => i.totalPrice ?? "").join(",")}`);
-      return `Tagged quote sent, lead ${moved} (Quote Sent), quote noted`;
+      const noted = await noteOnce(c, id, `Quote Number${q.quoteNumber} | Item: ${items.map((i) => i.name).join(",")} | Description: ${items.map((i) => (i.description ?? "").replace(/\s+/g, " ").slice(0, 300)).join(",")} | Price: ${items.map((i) => i.totalPrice ?? "").join(",")}`, `Quote Number${q.quoteNumber} |`);
+      return `Tagged quote sent, lead ${moved} (Quote Sent), ${noted ? "quote noted" : "quote note was already there"}`;
     }
     case "quote_approved": {
       const q = d as unknown as JQuote;
@@ -197,8 +211,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     case "quo_out": {
       const m = d as { text?: string; other?: string };
       const id = await upsertContact(c, { name: "", phone: m.other }, { source: "Quo Call" });
-      await addNote(c, id, `Text sent from Quo: ${(m.text ?? "").slice(0, 3000)}`);
-      return "Saved the team's text as a note";
+      const noted = await noteOnce(c, id, `Text sent from Quo: ${(m.text ?? "").slice(0, 3000)}`, m.text ?? "");
+      return noted ? "Saved the team's text as a note" : "That text was already saved as a note";
     }
     case "quo_in": {
       const m = d as { text?: string; other?: string; media?: string[] };
@@ -206,8 +220,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)";
       const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
       await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
-      await addNote(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`);
-      return `Read it as ${label}: tagged and saved as a note`;
+      const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
+      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}`;
     }
     case "quo_transcript": {
       const call = d as { id?: string; other?: string; duration?: number };
@@ -219,8 +233,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       }
       const id = await upsertContact(c, { name: "", phone: call.other }, {});
       const lines = t.dialogue.map((x) => `${x.identifier === call.other ? "Customer" : "Team"}: ${x.content}`).join("\n");
-      await addNote(c, id, `Call transcript (${Math.max(1, Math.round((call.duration ?? t.duration ?? 0) / 60))} min)\n${lines}`.slice(0, 20000));
-      return "Saved the call transcript as a note";
+      const noted = await noteOnce(c, id, `Call transcript (${Math.max(1, Math.round((call.duration ?? t.duration ?? 0) / 60))} min)\n${lines}`.slice(0, 20000), t.dialogue.map((x) => x.content).sort((x, y) => y.length - x.length)[0] ?? "");
+      return noted ? "Saved the call transcript as a note" : "That call transcript was already saved";
     }
     case "new_lead": {
       const o = d as { contactId?: string; person?: Person; tags?: string[] };
