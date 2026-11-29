@@ -552,6 +552,17 @@ export default {
       const { lookupCustomer } = await import("./lookup");
       try { return json(await lookupCustomer(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo", url.searchParams.get("q") ?? "")); } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Changes the customer message on a Dunzo quote, only while it is still a draft.
+    if (url.pathname === "/admin/jobber/quote-message" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { id?: string; message?: string };
+      try {
+        const q = await gql<{ quote: { quoteStatus: string } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteStatus } }`, { id: b.id ?? "" });
+        if (q.quote?.quoteStatus !== "draft") return json({ error: "Only a draft quote can be changed here" }, 400);
+        const r = await gql<{ quoteEdit: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($id: EncodedId!, $a: QuoteEditAttributes!) { quoteEdit(quoteId: $id, attributes: $a) { userErrors { message } } }`, { id: b.id, a: { message: String(b.message ?? "").slice(0, 2000) } });
+        return json({ ok: !r.quoteEdit.userErrors.length, errors: r.quoteEdit.userErrors });
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     // Read only: one Dunzo quote as Jobber has it, to check a draft the app made.
     if (url.pathname === "/admin/jobber/quote") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

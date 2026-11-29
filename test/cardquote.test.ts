@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quoteLines, spreadExtras } from "../src/cardquote";
+import { quoteLines, quoteMessage, spreadExtras } from "../src/cardquote";
 import { priceCard } from "../src/pricebook";
 import { cleanCard } from "../src/reportcard";
 
@@ -23,4 +23,10 @@ it("builds complex access and travel into the line prices, to the cent", () => {
   const lines = spreadExtras(quoteLines(priced, card.grades), priced);
   expect(Math.round(lines.reduce((t, l) => t + l.unitPrice, 0) * 100) / 100).toBe(priced.total);
   expect(priced.total).toBe(2980 * 1.3 + 200);
+});
+
+it("keeps the link exactly as it is in the quote message", () => {
+  const m = quoteMessage("November 25", "https://ghl-bots.example-site.dev/c/abc");
+  expect(m).toContain("https://ghl-bots.example-site.dev/c/abc");
+  expect(m.replace(/https:\S+/, "")).not.toMatch(/[\u2012-\u2015]|\w-\w/);
 });

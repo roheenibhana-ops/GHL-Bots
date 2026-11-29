@@ -20,6 +20,11 @@ const GROUP_AREA: Record<string, string> = { "Gutter cleaning": "gutters", "Gutt
 /** Customer facing text in Jobber: no dashes or hyphens. */
 const clean = (s: string) => s.replace(/\s*[‒-―]\s*/g, ", ").replace(/(\w)-(\w)/g, "$1 $2");
 
+/** The customer message on the quote. Text has no dashes or hyphens; the link is left exactly as it is. Pure. */
+export function quoteMessage(when: string, link: string | null): string {
+  return clean(`Here are your options from the home checkup on ${when}. Tick the ones you want and approve the quote. Nothing is booked until you say yes.`) + (link ? ` See your full checkup with photos: ${link}` : "");
+}
+
 /** The Jobber line items for a priced card. Each group becomes one optional line with the minimum folded in. Pure. */
 export function quoteLines(priced: PricedCard, grades: Record<string, string | null | undefined>): QuoteLineIn[] {
   return priced.groups.filter((g) => g.subtotal > 0 && g.group !== "Access" && g.group !== "Travel").map((g) => {
@@ -117,7 +122,8 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
 
   const link = rc.shared && rc.share_id ? `${origin}/c/${rc.share_id}` : null;
   const when = rc.card.date ? new Date(rc.card.date + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }) : "your visit";
-  const message = clean(`Here are your options from the home checkup on ${when}. Tick the ones you want and approve the quote. Nothing is booked until you say yes.${link ? ` See your full checkup with photos: ${link}` : ""}`);
+  // The link is added after the clean up: web addresses keep their hyphens.
+  const message = quoteMessage(when, link);
   const team = [
     `Made by the app from the report card dated ${rc.card.date ?? "unknown"} (CompanyCam job ${rc.project_id}). Draft only, not sent.`,
     priced.management.length ? "Not in this quote, needs a manager: " + priced.management.join(" ") : "",
