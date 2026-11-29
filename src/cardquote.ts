@@ -78,13 +78,20 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     const name = (project.primary_contact?.name ?? rc.project_name ?? "").trim();
     if (!name || !street) problems.push("The CompanyCam job has no contact phone, name or street, so the Jobber client cannot be found safely.");
     else {
-      const d = await gql<{ clients: { nodes: { id: string; name: string; clientProperties: { nodes: { address: { street1: string } }[] } }[] } }>(env, "dunzo", `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name clientProperties(first: 25) { nodes { address { street1 } } } } } }`, { q: name });
+      type C = { id: string; name: string; clientProperties: { nodes: { address: { street1: string } }[] } };
+      const q = `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name clientProperties(first: 25) { nodes { address { street1 } } } } } }`;
+      const last = name.split(/\s+/).slice(-1)[0] ?? "";
+      const found = new Map<string, C>();
+      for (const term of [...new Set([name, last].filter((t) => t.length >= 3))]) for (const c of (await gql<{ clients: { nodes: C[] } }>(env, "dunzo", q, { q: term })).clients.nodes) found.set(c.id, c);
       const want = addressKey(street, "").split("|")[0];
-      const hits = d.clients.nodes.filter((c) => c.clientProperties.nodes.some((p) => addressKey(p.address.street1, "").split("|")[0] === want));
-      matches = d.clients.nodes.map((h) => ({ id: h.id, name: h.name }));
-      const pick = pickClient(hits, name.split(/\s+/)[0] ?? "", name);
-      if (pick.client) client = { id: pick.client.id, name: pick.client.name };
-      else problems.push(hits.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name} has a property at ${street}. Check the client in Jobber.`);
+      const atStreet = [...found.values()].filter((c) => c.clientProperties.nodes.some((p) => addressKey(p.address.street1, "").split("|")[0] === want));
+      matches = atStreet.map((h) => ({ id: h.id, name: h.name }));
+      const pick = pickClient(atStreet, name.split(/\s+/)[0] ?? "", name);
+      // A household: exactly one client at this street with the same surname (a partner or family member on the account).
+      const family = atStreet.filter((c) => last.length >= 3 && c.name.toLowerCase().split(/\s+/).includes(last.toLowerCase()));
+      const chosen = pick.client ?? (!pick.ambiguous && family.length === 1 ? family[0] : null);
+      if (chosen) client = { id: chosen.id, name: pick.client ? chosen.name : `${chosen.name} (same surname and street as ${name})` };
+      else problems.push(atStreet.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name}, or with that surname, has a property at ${street}. Check the client in Jobber.`);
     }
   } else {
     const hits = (await findClientsByPhones(env, "dunzo", [phone])).get(phone) ?? [];
