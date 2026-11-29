@@ -146,7 +146,7 @@ async function classify(env: Env, text: string): Promise<"positive" | "negative"
 }
 
 // ---------- One run ----------
-type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; catchUp?: boolean; stage?: string | null; steps?: string[]; at?: string } };
+type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; catchUp?: boolean; notBefore?: number; stage?: string | null; steps?: string[]; at?: string } };
 
 /** Does one queued run. Returns a short plain note of what was done. Throws on failure; "SKIP:" errors are not retried. */
 export async function runOne(env: Env, r: Run): Promise<string> {
@@ -230,7 +230,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const { quoTranscript } = await import("./quo");
       const t = (await quoTranscript(env, String(call.id ?? "")))[0];
       if (!t || !t.dialogue?.length) {
-        if (Date.now() - Date.parse(r.plan.at ?? "") < 3 * 3600_000) throw new Error("No transcript yet, will try again");
+        if (Date.now() - Date.parse(r.plan.at ?? "") < 3 * 3600_000) throw new Error("WAIT: Quo has not finished the transcript yet");
         throw new Error("SKIP: Quo has no transcript for this call");
       }
       const id = await upsertContact(c, { name: "", phone: call.other }, {});
@@ -282,10 +282,11 @@ export async function runOne(env: Env, r: Run): Promise<string> {
 
 /** Works through the queue of pending live runs, oldest first, until the call budget for this run is used. */
 export async function runFlowQueue(env: Env, budget = Number((env as unknown as Record<string, string | undefined>).FLOWS_BUDGET ?? 30)): Promise<{ done: number; failed: number; skipped: number; left: number }> {
-  const rows = await sb<Run[]>(env, "GET", "flow_runs?mode=eq.pending&select=id,flow,account,subject,plan&order=created_at.asc&limit=25");
+  const rows = await sb<Run[]>(env, "GET", "flow_runs?mode=eq.pending&select=id,flow,account,subject,plan&order=created_at.asc&limit=40");
   let used = 1, done = 0, failed = 0, skipped = 0;
   const live = liveSet(env);
   for (const r of rows) {
+    if ((r.plan.notBefore ?? 0) > Date.now()) continue; // waiting on something, like a transcript
     const cost = COST[r.flow] ?? 6;
     if (used + cost > budget) break;
     used += cost + 1;
@@ -301,7 +302,8 @@ export async function runFlowQueue(env: Env, budget = Number((env as unknown as 
     } catch (e) {
       const msg = (e as Error).message;
       const attempts = (r.plan.attempts ?? 0) + 1;
-      if (msg.startsWith("SKIP:")) { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "skipped", verdict: "skipped", verdict_note: msg.slice(5).trim().slice(0, 300) }, "return=minimal"); skipped++; }
+      if (msg.startsWith("WAIT:")) await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "pending", plan: { ...r.plan, notBefore: Date.now() + 10 * 60_000 }, verdict_note: msg.slice(5).trim() }, "return=minimal");
+      else if (msg.startsWith("SKIP:")) { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "skipped", verdict: "skipped", verdict_note: msg.slice(5).trim().slice(0, 300) }, "return=minimal"); skipped++; }
       else if (attempts < 3) await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "pending", plan: { ...r.plan, attempts }, verdict_note: ("Will try again: " + msg).slice(0, 300) }, "return=minimal");
       else { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { mode: "failed", verdict: "failed", verdict_note: msg.slice(0, 300) }, "return=minimal"); failed++; }
     }

@@ -796,7 +796,7 @@ export default {
   async scheduled(event: ScheduledEvent, rawEnv: Env): Promise<void> {
     const env = await applySettings(rawEnv);
     // The flow watcher has its own run. It only reads, and writes down what each flow would have done.
-    if (event.cron === "5-59/10 * * * *") {
+    if (event.cron === "1-59/2 * * * *") {
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);
