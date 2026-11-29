@@ -89,7 +89,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
       const pick = pickClient(atStreet, name.split(/\s+/)[0] ?? "", name);
       // A household: exactly one client at this street with the same surname (a partner or family member on the account).
       const family = atStreet.filter((c) => last.length >= 3 && c.name.toLowerCase().split(/\s+/).includes(last.toLowerCase()));
-      const chosen = pick.client ?? (!pick.ambiguous && family.length === 1 ? family[0] : null);
+      const chosen = pick.client ?? (atStreet.length === 1 && family.length === 1 ? family[0] : null);
       if (chosen) client = { id: chosen.id, name: pick.client ? chosen.name : `${chosen.name} (same surname and street as ${name})` };
       else problems.push(atStreet.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name}, or with that surname, has a property at ${street}. Check the client in Jobber.`);
     }
