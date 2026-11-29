@@ -51,13 +51,15 @@ it("labels job photos and picks the clearest shots of each problem, plus before 
     { photo: 3, area: "gutters", kind: "before", quality: 3, caption: "Leaves fill the gutter" },
     { photo: 4, area: "gutters", kind: "after", quality: 2, caption: "Clean gutter - all clear" },
     { photo: 5, area: "ladder", kind: "other", quality: 3, caption: "A ladder" },
+    { photo: 6, area: "roofCleaning", kind: "problem", quality: 3, caption: "Shingles missing", notice: "Missing roof shingles" },
     { photo: 9, area: "gutters", kind: "problem", quality: 3, caption: "" },
-  ] }), 5);
-  expect(tags.length).toBe(5);
+  ] }), 6);
+  expect(tags.length).toBe(6);
+  expect(tags[5].notice).toBe("Missing roof shingles");
   expect(tags[3].caption).toBe("Clean gutter, all clear");
   expect(tags[4].area).toBe("none");
   const card = cleanCard({ grades: { roofCleaning: "D", gutters: "A" }, recommendations: [{ area: "Roof Cleaning", actions: ["Full roof"] }] });
-  const photos = tags.map((t) => ({ id: String(t.photo), thumb: "", full: "", takenAt: null, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption }));
+  const photos = tags.map((t) => ({ id: String(t.photo), thumb: "", full: "", takenAt: null, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption, notice: t.notice }));
   const chosen = choosePhotos(card, photos).filter((p) => p.chosen).map((p) => p.id);
   expect(chosen).toEqual(["1", "3", "4"]);
 });

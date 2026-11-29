@@ -229,10 +229,10 @@ export async function priceSaved(env: Env, id: string, facts: Record<string, unk
 }
 
 /** A job photo labelled for the customer report. */
-export interface JobPhoto { id: string; thumb: string; full: string; area: AreaKey | "none"; kind: "problem" | "before" | "after" | "work" | "other"; quality: number; caption: string; takenAt: string | null; chosen: boolean }
+export interface JobPhoto { id: string; thumb: string; full: string; area: AreaKey | "none"; kind: "problem" | "before" | "after" | "work" | "other"; quality: number; caption: string; takenAt: string | null; chosen: boolean; notice?: string | null }
 
 /** Reads the agent's photo labels. Pure. */
-export function parseTags(raw: string, photoCount: number): { photo: number; area: AreaKey | "none"; kind: JobPhoto["kind"]; quality: number; caption: string }[] {
+export function parseTags(raw: string, photoCount: number): { photo: number; area: AreaKey | "none"; kind: JobPhoto["kind"]; quality: number; caption: string; notice: string | null }[] {
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) return [];
   let d: { photos?: Record<string, unknown>[] };
@@ -245,6 +245,7 @@ export function parseTags(raw: string, photoCount: number): { photo: number; are
     kind: (kinds.includes(String(x.kind)) ? x.kind : "other") as JobPhoto["kind"],
     quality: Math.min(3, Math.max(1, Math.round(Number(x.quality) || 1))),
     caption: tidyCaption(String(x.caption ?? "")),
+    notice: typeof x.notice === "string" && x.notice.trim() ? x.notice.trim().slice(0, 160) : null,
   }));
 }
 
@@ -265,7 +266,7 @@ export function choosePhotos(card: CardData, photos: Omit<JobPhoto, "chosen">[])
   }
   const rank = (p: Omit<JobPhoto, "chosen">) => ({ problem: 3, before: 2, work: 1, after: 0, other: -1 })[p.kind] * 10 + p.quality;
   const chosen = new Set<string>();
-  for (const k of want) photos.filter((p) => p.area === k && p.kind !== "after" && p.kind !== "other" && p.quality >= 2).sort((a, b) => rank(b) - rank(a)).slice(0, 3).forEach((p) => chosen.add(p.id));
+  for (const k of want) photos.filter((p) => p.area === k && p.kind !== "after" && p.kind !== "other" && p.quality >= 2 && !p.notice).sort((a, b) => rank(b) - rank(a)).slice(0, 3).forEach((p) => chosen.add(p.id));
   for (const a of AREAS) {
     const before = photos.filter((p) => p.area === a.key && p.kind === "before").sort((x, y) => y.quality - x.quality)[0];
     const after = photos.filter((p) => p.area === a.key && p.kind === "after").sort((x, y) => y.quality - x.quality)[0];
@@ -278,10 +279,11 @@ function tagSystem(): string {
   return [
     "You sort job photos from a gutter company's visit to a home, so the best ones can go in a report for the homeowner.",
     "For each photo say which part of the home it mainly shows: " + AREAS.map((a) => `${a.key} (${a.name})`).join(", ") + ", or none (the ladder, tools, a paper form, a person, anything else).",
-    "Say what kind of shot it is: problem (shows something wrong: moss, debris, a clog, damage, dirt, a nest), before (the part before work started), after (the part clean or finished), work (work in progress or newly fitted parts), other.",
+    "Say what kind of shot it is: problem (shows something wrong that a gutter, roof cleaning, solar cleaning or pressure washing company fixes: moss, debris, leaves, a clog, dirt, stains, a nest, a damaged gutter, downspout or wood trim), before (the part before work started), after (the part clean or finished), work (work in progress or newly fitted parts), other.",
+    "If a photo shows something the team should know about that this company does not fix (missing or broken roof shingles, a roof leak, rot in the house, electrical, pests, a safety hazard), say so in notice, in a few plain words. These photos are kept out of the customer report until a person decides. Otherwise notice is null.",
     "Rate how clear and useful it is for a homeowner: 3 clear and obvious, 2 fine, 1 blurry, dark, too close or confusing.",
     "Write a caption a 9 year old understands, under 12 words, describing only what is visible (for example what the moss or debris looks like and where). No dashes or hyphens. Never guess at things you cannot see.",
-    'OUTPUT: one JSON object and nothing else: {"photos":[{"photo": <number>, "area": "key or none", "kind": "problem|before|after|work|other", "quality": 1|2|3, "caption": "..."}]}. One entry for every photo.',
+    'OUTPUT: one JSON object and nothing else: {"photos":[{"photo": <number>, "area": "key or none", "kind": "problem|before|after|work|other", "quality": 1|2|3, "caption": "...", "notice": "... or null"}]}. One entry for every photo.',
   ].join("\n");
 }
 
@@ -309,7 +311,7 @@ export async function pickJobPhotos(env: Env, id: string): Promise<ReportCard | 
   const agent = { name: "report", system: tagSystem(), maxTokens: 4000, model: env.BOT_MODEL };
   const raw = await runAgent(env, agent, [{ role: "user", content: look(false) }]).catch(() => runAgent(env, agent, [{ role: "user", content: look(true) }]));
   const tags = parseTags(raw, pool.length);
-  const labelled = tags.map((t) => ({ id: pool[t.photo - 1].id, thumb: pool[t.photo - 1].thumb, full: pool[t.photo - 1].full, takenAt: pool[t.photo - 1].takenAt, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption }));
+  const labelled = tags.map((t) => ({ id: pool[t.photo - 1].id, thumb: pool[t.photo - 1].thumb, full: pool[t.photo - 1].full, takenAt: pool[t.photo - 1].takenAt, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption, notice: t.notice }));
   const job_photos = choosePhotos(rc.card, labelled);
   const [saved] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { job_photos, updated_at: new Date().toISOString() }, "return=representation");
   return saved ?? null;
