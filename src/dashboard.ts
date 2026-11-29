@@ -779,51 +779,15 @@ function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList
   var list=ALLMATES.filter(function(m){return m.unit===co[0]});var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,co[1]),el('div','sub2',co[2])]));
   var b2=el('div','oc-branch'+(teams.length>2?' three':teams.length===1?' one':''));teams.forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)b2.appendChild(orgTeam(t,ms))});col.appendChild(b2);br.appendChild(col)});
  if(br.children.length===1)br.classList.add('one');c.appendChild(br)}
-var OC_DIR=null,OC_CO=null,OC_SH=false;
-function ocOpen(m){studioKey=m.agent||('profile:'+m.name);studioMeta=m;render()}
-function ocDot(m){var st=m.state==='human'?'human':m.label&&!m.tone?'off':m.tone==='g'?'live':m.tone==='o'?'planned':m.tone==='b'?'external':m.state;var w=m.label||{live:'Live',external:'Your Claude',planned:'Soon'}[st]||'';return el('span','od od-'+st,w)}
-function ocTile(m){var t=el('button','otile');t.type='button';t.appendChild(avatar(m,40));t.appendChild(el('div','ot-tx',null,[el('div','ot-nm',m.name),el('div','ot-rl',m.role),ocDot(m)]));t.title=m.does;t.onclick=function(){ocOpen(m)};return t}
-function orgChart(p,d){var host=el('div');p.appendChild(host);ALLMATES=d.mates;function draw(){host.textContent='';var c=el('div','card oc2');
- function by(u){return d.mates.filter(function(m){return m.unit===u})}
- var ceo=by('ceo')[0];
- var DIRS=[{key:'mav',m:by('director')[0],teams:['Sales','Marketing'],tag:'Sales and marketing'},{key:'ice',m:by('opsdirector')[0],teams:['Operations'],tag:'Operations'}].filter(function(x){return x.m});
- var COS=[{key:'dunzo',name:'Dunzo Gutters',color:'#1e3a5f',mark:'D'},{key:'lights',name:'Santa\'s Lights',color:'#c62828',mark:'SL'}].filter(function(co){return !((co.key==='dunzo'&&ACC==='lights')||(co.key==='lights'&&ACC==='dunzo'))});
- function teamOf(dx,co){return d.mates.filter(function(m){return m.unit===co&&dx.teams.indexOf(m.team)>=0})}
- function live(list){return list.filter(function(m){return m.state==='live'}).length}
- var NARROW=true,PANEL=null;
- var hd=el('div','oc2-hd',null,[el('div',null,null,[el('h3',null,'Your team'),el('div','sub','Tap a director to open their team, then a company. Tap anyone to see what they do.')])]);c.appendChild(hd);
- var tree=el('div','otree');var ul0=el('ul');var li0=el('li');tree.appendChild(ul0);ul0.appendChild(li0);
- // Clark
- var cn=el('div','onode2 ceo');cn.appendChild(avatar(ceo,64));cn.appendChild(el('div','on-tx',null,[el('div','on-nm',ceo.name),el('div','on-rl',ceo.role),ocDot(ceo)]));li0.appendChild(cn);
- var ul1=el('ul');li0.appendChild(ul1);
- DIRS.forEach(function(dx){var li=el('li'+'');var isOpen=OC_DIR===dx.key;if(isOpen)li.className='open';
-  var all=[];COS.forEach(function(co){all=all.concat(teamOf(dx,co.key))});
-  var n=el('div','onode2 dir'+(isOpen?' on':''));n.appendChild(avatar(dx.m,56));
-  var tx=el('div','on-tx',null,[el('div','on-nm',dx.m.name),el('div','on-rl',dx.m.role),ocDot(dx.m)]);n.appendChild(tx);
-  var info=el('button','on-info','i');info.type='button';info.title='What '+dx.m.name+' does';info.onclick=function(e){e.stopPropagation();ocOpen(dx.m)};n.appendChild(info);
-  var tg=el('button','on-toggle'+(isOpen?' on':''),(isOpen?'Hide team':'Show team')+' \u00b7 '+all.length);tg.type='button';
-  var flip=function(){OC_DIR=isOpen?null:dx.key;OC_CO=isOpen?null:(COS.length===1?COS[0].key:null);draw()};tg.onclick=function(e){e.stopPropagation();flip()};n.onclick=flip;
-  var wrap=el('div','on-wrap',null,[n,tg]);li.appendChild(wrap);
-  if(isOpen){var ul2=el('ul');li.appendChild(ul2);
-   COS.forEach(function(co){var list=teamOf(dx,co.key);if(!list.length)return;var cli=el('li');var cOpen=OC_CO===co.key;if(cOpen)cli.className='open';
-    var cb=el('button','oco'+(cOpen?' on':''));cb.type='button';cb.style.setProperty('--cc',co.color);
-    cb.appendChild(el('span','oco-mk',co.mark));cb.appendChild(el('span','oco-tx',null,[el('b',null,co.name),el('small',null,list.length+' on the team \u00b7 '+live(list)+' live')]));cb.appendChild(el('span','oco-ch',cOpen?'\u25b4':'\u25be'));
-    cb.onclick=function(){OC_CO=cOpen?null:co.key;draw()};cli.appendChild(cb);
-    if(cOpen){var boxes=[];
-     dx.teams.forEach(function(tn){var ms=list.filter(function(m){return m.team===tn});if(!ms.length)return;var box=el('div','oteam');
-      box.appendChild(el('div','oteam-hd',null,[el('b',null,tn),el('span',null,ms.length+(ms.length===1?' agent':' agents')+' \u00b7 '+live(ms)+' live')]));
-      var g=el('div','oteam-g');ms.forEach(function(m){g.appendChild(ocTile(m))});box.appendChild(g);boxes.push(box)});
-     if(NARROW){var pnl=el('div','oteam-panel');pnl.style.setProperty('--cc',co.color);pnl.appendChild(el('div','oteam-ttl',co.name+' \u00b7 '+dx.m.name+'\u2019s team'));var pg=el('div','oteam-row'+(boxes.length===1?' one':''));boxes.forEach(function(b){pg.appendChild(b)});pnl.appendChild(pg);PANEL=pnl}
-     else{var ul3=el('ul','teams');cli.appendChild(ul3);boxes.forEach(function(b){var tli=el('li');tli.appendChild(b);ul3.appendChild(tli)})}}
-    ul2.appendChild(cli)})}
-  ul1.appendChild(li)});
- c.appendChild(tree);if(PANEL)c.appendChild(PANEL);
- var shared=by('shared');var sh=el('div','oshared');var sb=el('button','oshared-hd'+(OC_SH?' on':''));sb.type='button';
- sb.appendChild(el('b',null,'Shared by both companies'));sb.appendChild(el('span',null,shared.length+' agents \u00b7 '+live(shared)+' live  '+(OC_SH?'\u25b4':'\u25be')));sb.onclick=function(){OC_SH=!OC_SH;draw()};sh.appendChild(sb);
- if(OC_SH){var g2=el('div','oteam-g wide');shared.forEach(function(m){g2.appendChild(ocTile(m))});sh.appendChild(g2)}c.appendChild(sh);
- var key=el('div','okey');[['live','Live, working today'],['external','Your Claude, handled by your own Claude setup'],['planned','Soon, planned not built yet']].forEach(function(k){key.appendChild(el('span',null,null,[el('i','od-'+k[0]),document.createTextNode(k[1])]))});c.appendChild(key);
- host.appendChild(c)}
- draw()}
+function orgChart(p,d){var c=el('div','card oc');ALLMATES=d.mates;
+ var ceo=d.mates.filter(function(m){return m.unit==='ceo'})[0];var dir=d.mates.filter(function(m){return m.unit==='director'})[0];var ops=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];
+ if(ceo){var t=onode(ceo,true);t.classList.add('oc-top','oc-ceo');c.appendChild(t)}
+ var split=el('div','oc-branch oc-split');
+ [[dir,['Sales','Marketing'],'Getting customers to say yes'],[ops,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');orgTree(half,x[0],x[1],x[2]);split.appendChild(half)});
+ c.appendChild(split);
+ var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row2=el('div','oc-row');d.mates.filter(function(m){return m.unit==='shared'}).forEach(function(m){row2.appendChild(onode(m))});sh.appendChild(row2);c.appendChild(sh);
+ var key=el('div','oc-key');[['g','Live','working today'],['b','Your Claude','handled by your own Claude setup'],['o','Soon','planned, not built yet']].forEach(function(k){key.appendChild(el('span','sst',null,[el('span','tag otag '+k[0],k[1]),document.createTextNode(k[2])]))});c.appendChild(key);
+ p.appendChild(c)}
 function vAgents(p){
  if(studioKey){return vStudio(p)}
  api('/admin/dash/agents').then(function(d){ALLMATES=d.mates;FLOWS=d.flows||{};
