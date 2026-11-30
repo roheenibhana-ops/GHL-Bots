@@ -764,7 +764,7 @@ export default {
     // Schema discovery: ?account=dunzo&mutations=quote  or  ?account=dunzo&type=QuoteCreateAttributes
     // Removes one spam contact: archives its Jobber client when that client has no quotes or jobs, then deletes the GoHighLevel contact.
     // dryRun (the default) only reports what it would do.
-    if (url.pathname === "/admin/spam/remove" && req.method === "POST") {
+    if (url.pathname === "/admin/flows/spam-remove" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { account?: string; contactId?: string; apply?: boolean };
       const a: Account = b.account === "dunzo" ? "dunzo" : "lights";
