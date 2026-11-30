@@ -321,7 +321,12 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       else if (p.street) {
         // A client that is already in Jobber with no property gets this address as its property.
         const has = await gql<{ client: { clientProperties: { nodes: { id: string }[] } } | null }>(env, a, `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 1) { nodes { id } } } }`, { id: clientId }).catch(() => null);
-        if (has?.client && !has.client.clientProperties.nodes.length) await gql(env, a, `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId, input: { properties: [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }] } }).catch(() => undefined);
+        if (!has?.client) fromChat += ", but Jobber would not show the client's properties";
+        else if (has.client.clientProperties.nodes.length) fromChat += ", Jobber already has a property so it was left alone";
+        else {
+          const r = await gql<{ propertyCreate: { properties: { id: string }[]; userErrors: { message: string }[] } }>(env, a, `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId, input: { properties: [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }] } }).catch((e) => ({ propertyCreate: { properties: [], userErrors: [{ message: (e as Error).message }] } }));
+          fromChat += r.propertyCreate.properties.length ? ", added to Jobber as the property" : `, but Jobber refused the property: ${r.propertyCreate.userErrors.map((e) => e.message).join("; ").slice(0, 120)}`;
+        }
       }
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);

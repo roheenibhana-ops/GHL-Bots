@@ -762,6 +762,19 @@ export default {
     }
 
     // Schema discovery: ?account=dunzo&mutations=quote  or  ?account=dunzo&type=QuoteCreateAttributes
+    // Read only: a client's properties and billing address as Jobber holds them, found by phone.
+    if (url.pathname === "/admin/jobber/client-look") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const account = jobberAccount();
+      const phone = normalizePhone(url.searchParams.get("phone") ?? "");
+      if (!account || !phone) return json({ error: "add ?account= and ?phone=" }, 400);
+      try {
+        const hits = (await findClientsByPhones(env, account, [phone])).get(phone) ?? [];
+        const out = [];
+        for (const h of hits.slice(0, 3)) out.push(await gql(env, account, `query($id: EncodedId!) { client(id: $id) { id name billingAddress { street1 city province postalCode } clientProperties(first: 5) { nodes { id address { street1 street2 city province postalCode country } } } } }`, { id: h.id }));
+        return json({ hits: hits.length, clients: out });
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
