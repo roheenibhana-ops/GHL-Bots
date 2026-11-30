@@ -8,7 +8,9 @@ import { stageIds } from "./flowwatch";
 import { addNote, addTags, credsFor, getContact, ghlRaw, listOpportunities, moveOpportunity, opportunityStageId, sendSms, type GhlContactFull } from "./ghl";
 import { gql } from "./jobber";
 import { photoThanks } from "./photo";
+import { livePlaybook } from "./library";
 import { HOUSE_VOICE } from "./playbook";
+import { voiceBlock } from "./voice";
 import { OUR_NOTE_PREFIX, ghlNotes } from "./profile";
 import { inSendWindow, isSmsDnd, normalizePhone } from "./safety";
 import type { Account, Env, GhlCreds } from "./types";
@@ -94,9 +96,11 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
   const system = [
     `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
     HOUSE_VOICE,
+    // What the library has learned from the company's own calls and texts, once the owner has switched it on.
+    voiceBlock((await livePlaybook(env, a).catch(() => null))?.voice ?? (a === "dunzo" ? env.VOICE_PROFILE : undefined)),
     "FIXED RULES: one text, one or two short sentences, under 240 characters. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. No links. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
-  ].join("\n");
+  ].filter(Boolean).join("\n");
   const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) return null;
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
