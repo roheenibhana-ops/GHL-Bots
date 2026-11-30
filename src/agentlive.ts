@@ -8,7 +8,8 @@ import { stageIds } from "./flowwatch";
 import { addNote, addTags, credsFor, getContact, ghlRaw, listOpportunities, moveOpportunity, opportunityStageId, sendSms, type GhlContactFull } from "./ghl";
 import { gql } from "./jobber";
 import { photoThanks } from "./photo";
-import { livePlaybook } from "./library";
+import { BUSINESS_KNOWLEDGE } from "./knowledge";
+import { livePlaybook, salesInsights } from "./library";
 import { HOUSE_VOICE } from "./playbook";
 import { voiceBlock } from "./voice";
 import { OUR_NOTE_PREFIX, ghlNotes } from "./profile";
@@ -93,11 +94,14 @@ async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, 
 
 /** One short text written fresh, as the team. Null when the writer chose to send nothing, or broke a rule. */
 async function writeText(env: Env, a: Account, situation: string, history: string[]): Promise<string | null> {
+  const pb = await livePlaybook(env, a).catch(() => null);
   const system = [
     `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
     HOUSE_VOICE,
     // What the library has learned from the company's own calls and texts, once the owner has switched it on.
-    voiceBlock((await livePlaybook(env, a).catch(() => null))?.voice ?? (a === "dunzo" ? env.VOICE_PROFILE : undefined)),
+    voiceBlock(pb?.voice ?? (a === "dunzo" ? env.VOICE_PROFILE : undefined)),
+    salesInsights(pb),
+    "WHAT THE BUSINESS DOES (from both companies' websites). Background so you understand what they are asking about. The fixed rules below still decide what you may say:\n" + BUSINESS_KNOWLEDGE,
     "FIXED RULES: one text, one or two short sentences, under 240 characters. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. No links. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
   ].filter(Boolean).join("\n");
