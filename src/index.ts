@@ -762,6 +762,36 @@ export default {
     }
 
     // Schema discovery: ?account=dunzo&mutations=quote  or  ?account=dunzo&type=QuoteCreateAttributes
+    // Removes one spam contact: archives its Jobber client when that client has no quotes or jobs, then deletes the GoHighLevel contact.
+    // dryRun (the default) only reports what it would do.
+    if (url.pathname === "/admin/spam/remove" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; contactId?: string; apply?: boolean };
+      const a: Account = b.account === "dunzo" ? "dunzo" : "lights";
+      if (!b.contactId || !/^[A-Za-z0-9]{10,40}$/.test(b.contactId)) return json({ error: "contactId needed" }, 400);
+      try {
+        const { ghlRaw } = await import("./ghl");
+        const creds = credsFor(env, a);
+        const ct = (await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string } }>(creds, "GET", `/contacts/${b.contactId}`)).contact ?? {};
+        const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ").trim();
+        const phone = normalizePhone(ct.phone ?? ""), email = (ct.email ?? "").trim().toLowerCase();
+        type JC = { id: string; name: string; phones: { number: string }[]; emails: { address: string }[]; quotes: { totalCount: number }; jobs: { totalCount: number } };
+        const term = phone ? phone.slice(-10) : email || name;
+        const found = term ? (await gql<{ clients: { nodes: JC[] } }>(env, a, `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name phones { number } emails { address } quotes { totalCount } jobs { totalCount } } } }`, { q: term })).clients.nodes : [];
+        // Only the same person: same phone, or same email, or (when the contact has neither) the same name on a client that has neither.
+        const same = found.filter((j) => (phone && j.phones.some((x) => normalizePhone(x.number) === phone)) || (email && j.emails.some((x) => x.address.trim().toLowerCase() === email)) || (!phone && !email && name && j.name.trim().toLowerCase() === name.toLowerCase() && !j.phones.length && !j.emails.length));
+        const jobber: string[] = [];
+        for (const j of same) {
+          if (j.quotes.totalCount || j.jobs.totalCount) { jobber.push(`${j.name}: kept, has ${j.quotes.totalCount} quotes and ${j.jobs.totalCount} jobs`); continue; }
+          if (b.apply) { const r = await gql<{ clientArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { clientArchive(clientId: $id) { userErrors { message } } }`, { id: j.id }); jobber.push(`${j.name}: ${r.clientArchive.userErrors.length ? "not archived: " + r.clientArchive.userErrors.map((e) => e.message).join("; ") : "archived"}`); }
+          else jobber.push(`${j.name}: would archive`);
+        }
+        const keep = same.some((j) => j.quotes.totalCount || j.jobs.totalCount);
+        let ghl = keep ? "kept: their Jobber client has quotes or jobs" : "would delete";
+        if (b.apply && !keep) ghl = await ghlRaw(creds, "DELETE", `/contacts/${b.contactId}`).then(() => "deleted", (e) => "failed: " + (e as Error).message.slice(0, 100));
+        return json({ name, jobber, ghl });
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     // Read only: what the website chat spam check would say about one contact.
     if (url.pathname === "/admin/flows/spam-look") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
