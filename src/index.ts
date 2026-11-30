@@ -878,10 +878,12 @@ export default {
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);
       // Live flows act on what was just seen. Comparing with the Zaps is only worth the calls while nothing is live.
-      if (liveSet(env).size) await runFlowQueue(env).catch(() => undefined);
+      const { AGENT_KEYS, agentMode } = await import("./agentlive");
+      if (liveSet(env).size || AGENT_KEYS.some((k) => agentMode(env, k) !== "off")) await runFlowQueue(env).catch(() => undefined);
       else await checkFlows(env).catch(() => undefined);
       return;
     }
+    if (event.cron === "5,15,25,35,45,55 * * * *") { await (await import("./agentlive")).agentCron(env).catch(() => undefined); return; }
     await sendQueuedReplies(env).catch(() => undefined); // bot replies held overnight
     await syncApprovals(env).catch(() => undefined);
     await (await import("./stages")).sendThanks(env).catch(() => undefined);

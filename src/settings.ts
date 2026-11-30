@@ -80,6 +80,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.BLACKOUT_DATES !== undefined) o.BLACKOUT_DATES = map.BLACKOUT_DATES;
   if (map.BRAKE_FROM !== undefined) o.BRAKE_FROM = map.BRAKE_FROM;
   if (map.FLOWS_LIVE !== undefined) o.FLOWS_LIVE = map.FLOWS_LIVE;
+  if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   if (map.FLOWS_BUDGET !== undefined && map.FLOWS_BUDGET !== "") o.FLOWS_BUDGET = map.FLOWS_BUDGET;
   set("PROMO_OWNER_ID", map.PROMO_OWNER_ID);
   if (map.WINDOW_START !== undefined && map.WINDOW_START !== "") { o.QUIET_END_HOUR = map.WINDOW_START; o.BOT_START_HOUR = map.WINDOW_START; }

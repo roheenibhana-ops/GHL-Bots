@@ -1,0 +1,497 @@
+import { runAgent } from "./agents";
+import { plainPunctuation, replyProblems } from "./bot";
+import { alertTeam } from "./convo";
+import { sb } from "./db";
+import { upsertContact } from "./flowlive";
+import { AGENT_TEXT, STAGES, STAGE_IDS, type JQuote, type Person } from "./flows";
+import { stageIds } from "./flowwatch";
+import { addNote, addTags, credsFor, getContact, ghlRaw, listOpportunities, moveOpportunity, opportunityStageId, sendSms, type GhlContactFull } from "./ghl";
+import { gql } from "./jobber";
+import { photoThanks } from "./photo";
+import { HOUSE_VOICE } from "./playbook";
+import { OUR_NOTE_PREFIX, ghlNotes } from "./profile";
+import { inSendWindow, isSmsDnd, normalizePhone } from "./safety";
+import type { Account, Env, GhlCreds } from "./types";
+
+/**
+ * The GoHighLevel Agent Studio agents, done by the app (see docs/ghl-agents/SUMMARY.md for what each one did there).
+ * Each agent has its own switch (AGENTS_MODE): off, approve (every text waits on Approvals) or auto (texts send by themselves).
+ * Every text goes through the same checks twice, when it is written and again right before it is sent: opted out, do not
+ * disturb, sending hours, a promo customer (Gus has those), and whether anyone has already said the same thing.
+ * That last check is what stops the app and a GoHighLevel agent that is still switched on from both texting someone.
+ */
+export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash"];
+/** The two that only write a report. They never text anyone, so they are simply on or off. */
+export const REPORT_AGENTS = ["ag_audit", "ag_rehash"];
+export type AgentMode = "off" | "approve" | "auto";
+export const AGENT_CAMPAIGN = "agent";
+
+/** AGENTS_MODE is a list like "ag_approved:approve,ag_photos:auto". Anything not listed is off. Pure. */
+export function agentModes(v: string | undefined): Record<string, AgentMode> {
+  const out: Record<string, AgentMode> = {};
+  for (const part of (v ?? "").split(",")) {
+    const [k, m] = part.split(":").map((x) => x.trim());
+    if (AGENT_KEYS.includes(k) && (m === "approve" || m === "auto")) out[k] = m;
+  }
+  return out;
+}
+export const agentMode = (env: Env, key: string): AgentMode => agentModes((env as unknown as Record<string, string | undefined>).AGENTS_MODE)[key] ?? "off";
+
+const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
+const FACTS: Record<Account, string> = {
+  dunzo: "FACTS YOU MAY USE, and no others: quotes and inspections are free, the price is firm before any work begins, the team is licensed and insured, and the work has a 30 day guarantee.",
+  lights: "State no facts about price, timing, availability or guarantees. If they need one, say the team will come back to them.",
+};
+const DAY = 86_400_000, HOUR = 3_600_000;
+const enc = encodeURIComponent;
+const lc = (t?: string[]) => (t ?? []).map((x) => x.toLowerCase().trim());
+const NEVER = ["bot-opted-out", "bot-paused", "bot-needs-human"];
+const skip = (why: string) => new Error("SKIP: " + why);
+const wait = (why: string) => new Error("WAIT: " + why);
+const pacific = (d = new Date()) => ({ date: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d), hour: Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "America/Los_Angeles" }).format(d)) % 24 });
+const inWindow = (env: Env) => inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR));
+const isPromo = (env: Env, tags: string[]) => tags.includes("winter promo") || (!!env.BOT_TAG && tags.includes(env.BOT_TAG.toLowerCase().trim()));
+const fullName = (ct: GhlContactFull) => [ct.firstName, ct.lastName].filter(Boolean).join(" ") || "A customer";
+
+// ---------- Reading the conversation ----------
+type TMsg = { direction?: string; body?: string; dateAdded?: string; attachments?: unknown[] };
+/** The contact's GoHighLevel conversation, oldest first: every text, email and call, from anyone. */
+async function thread(c: GhlCreds, contactId: string): Promise<TMsg[]> {
+  const s = await ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${contactId}&limit=1`);
+  const id = s.conversations?.[0]?.id;
+  if (!id) return [];
+  const d = await ghlRaw<{ messages?: { messages?: TMsg[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
+  return (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" || m.direction === "outbound").sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
+}
+const at = (m: TMsg) => Date.parse(m.dateAdded ?? "") || 0;
+const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-10).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
+const ABOUT_PHOTOS = /photo|picture|\bpics?\b/i;
+
+/** Why this person must not be texted, or null when it is fine. */
+async function unsafe(env: Env, ct: GhlContactFull): Promise<string | null> {
+  if (!normalizePhone(ct.phone)) return "they have no mobile number";
+  if (isSmsDnd(ct)) return "they are on do not disturb";
+  if (NEVER.some((t) => lc(ct.tags).includes(t))) return "they are marked do not text";
+  const out = await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${enc(ct.id)}&select=contact_id&limit=1`);
+  return out.length ? "they opted out" : null;
+}
+
+/** Has one of our own agent texts of this kind been written for them lately (waiting, or sent)? */
+async function had(env: Env, contactId: string, kind: string, days: number): Promise<boolean> {
+  const rows = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.${enc(kind)}*&status=in.(pending_approval,approved,sending,sent)&created_at=gte.${new Date(Date.now() - days * DAY).toISOString()}&select=id&limit=1`);
+  return rows.length > 0;
+}
+
+/** Puts a text in the queue: waiting on Approvals, or approved to send, by the agent's switch. */
+async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false): Promise<string> {
+  const approve = force || mode !== "auto";
+  await sb(env, "POST", "messages", { account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, "return=minimal");
+  return approve ? "it is waiting on Approvals" : "it sends in the next few minutes";
+}
+
+/** One short text written fresh, as the team. Null when the writer chose to send nothing, or broke a rule. */
+async function writeText(env: Env, a: Account, situation: string, history: string[]): Promise<string | null> {
+  const system = [
+    `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
+    HOUSE_VOICE,
+    "FIXED RULES: one text, one or two short sentences, under 240 characters. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. No links. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
+    FACTS[a],
+  ].join("\n");
+  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
+  if (/^\W*skip\W*$/i.test(raw)) return null;
+  const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
+  return replyProblems(text).length || text.length > 320 || !text ? null : text;
+}
+
+// ---------- Photos ----------
+/** Is the address somewhere the team works? Rules only, no guessing: a clear miss goes to a person to confirm. Pure. */
+export function addressCheck(ct: { address1?: string; state?: string; postalCode?: string }): "ok" | "missing" | "outside" {
+  const state = (ct.state ?? "").trim().toLowerCase();
+  if (state && state !== "ca" && state !== "california") return "outside";
+  const zip = (ct.postalCode ?? "").trim();
+  if (/^\d{5}/.test(zip)) return /^(942|956|957|958|959)/.test(zip) ? "ok" : "outside";
+  return (ct.address1 ?? "").trim() ? "ok" : "missing";
+}
+
+/** Days after the first photo request on which a reminder is due: next morning, daily for 2 days, every second day for the rest of week 1, twice in week 2, once in week 3. Then it stops. */
+export const REMINDER_DAYS = [1, 2, 4, 6, 9, 12, 17];
+/** Is reminder number `done + 1` due, `days` calendar days after the first request? Pure. */
+export function reminderDue(done: number, days: number): "due" | "wait" | "finished" {
+  if (done >= REMINDER_DAYS.length) return "finished";
+  return days >= REMINDER_DAYS[done] ? "due" : "wait";
+}
+
+export function photoRequestText(a: Account, first: string | undefined, askAddress: boolean): string {
+  const base = AGENT_TEXT[a].photoRequest + (a === "dunzo" ? " Photos of each side of the house help, plus close ups of any problem areas." : "");
+  const hi = first?.trim() ? `Hi ${first.trim()}, t${base.slice(1)}` : base;
+  return `${hi}${askAddress ? " Could you also send the full address of the property?" : ""} The ${NAME[a]} team`;
+}
+
+const PHOTO_LINK = /share\.quo|quo share|https?:\/\/\S+\.(jpe?g|png|heic|webp|gif)\b/i;
+/** Have they already sent photos? Looks at the notes (Quo share links, picture links) and at pictures texted in. */
+async function photoEvidence(c: GhlCreds, contactId: string): Promise<{ found: boolean; bySms: boolean; th: TMsg[] }> {
+  const th = await thread(c, contactId);
+  const bySms = th.some((m) => m.direction === "inbound" && (m.attachments ?? []).length > 0);
+  if (bySms) return { found: true, bySms, th };
+  const notes = await ghlNotes(c, contactId);
+  const found = notes.some((n) => PHOTO_LINK.test(n.body) && !n.body.startsWith(OUR_NOTE_PREFIX) && !/^text sent from quo/i.test(n.body.trim()));
+  return { found, bySms: false, th };
+}
+
+/** Photos are in: move the lead to Photos Received, check the move happened, tag it, and thank them once if they texted the photos in. */
+async function markPhotos(env: Env, a: Account, c: GhlCreds, ct: GhlContactFull, oppId: string, thanks: AgentMode | null): Promise<string> {
+  const to = (await stageIds(env, a))["photos received"];
+  if (!to) throw new Error("This pipeline has no Photos Received stage");
+  await moveOpportunity(c, oppId, to);
+  if ((await opportunityStageId(c, oppId)) !== to) {
+    await alertTeam(env, `Photos are in from ${fullName(ct)} but the move to Photos Received could not be confirmed. Please check.`);
+    throw new Error("The move to Photos Received could not be confirmed");
+  }
+  await addTags(c, ct.id, ["photos received"]);
+  let said = "no thank you needed";
+  if (thanks && !(await unsafe(env, ct)) && !(await had(env, ct.id, "photos:thanks", 30))) said = "thank you written, " + (await queue(env, a, ct, "photos:thanks", photoThanks(a, ct.firstName), thanks));
+  await addNote(c, ct.id, `${OUR_NOTE_PREFIX}Photos received. Moved to Photos Received.`).catch(() => undefined);
+  return `Photos found: moved to Photos Received and tagged photos received, ${said}`;
+}
+
+/** The lead's open opportunity in the company's main pipeline, with whether it is still in New Lead. */
+async function leadOpp(env: Env, a: Account, c: GhlCreds, contactId: string, oppId?: string) {
+  const opps = await listOpportunities(c, contactId);
+  const opp = opps.find((x) => x.id === oppId) ?? opps.find((x) => x.pipelineId === STAGES[a].pipeline && x.status === "open");
+  const newLead = (await stageIds(env, a))["new lead"];
+  return { opp, inNewLead: !!opp && opp.pipelineStageId === newLead };
+}
+
+/** A photo texted to the Quo number: find the lead and mark the photos in. The team answers on Quo, so no thank you is sent. */
+export async function photosFromQuo(env: Env, a: Account, phone: string | undefined): Promise<string> {
+  if (agentMode(env, "ag_photos") === "off" || !normalizePhone(phone ?? "")) return "";
+  const c = credsFor(env, a);
+  const d = await ghlRaw<{ contact?: { id: string } }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${enc(normalizePhone(phone ?? "") as string)}`).catch(() => null);
+  if (!d?.contact?.id) return "";
+  const ct = await getContact(c, d.contact.id);
+  if (isPromo(env, lc(ct.tags))) return "";
+  const { opp, inNewLead } = await leadOpp(env, a, c, ct.id);
+  if (!opp || !inNewLead) return "";
+  return markPhotos(env, a, c, ct, opp.id, null);
+}
+
+// ---------- One event from the flow queue ----------
+type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; catchUp?: boolean; at?: string } };
+
+/** Does one queued agent event. Returns a short plain note of what was done. "SKIP:" and "WAIT:" errors mean what they do in the flows. */
+export async function runAgentFlow(env: Env, r: Run): Promise<string> {
+  const a = r.account, c = credsFor(env, a), mode = agentMode(env, r.flow);
+  if (mode === "off") throw skip("this agent is switched off");
+  if (r.plan.catchUp) throw skip("old event: no text is sent late");
+  const d = (r.plan.data ?? {}) as Record<string, unknown>;
+  const person = (d.person ?? {}) as Person;
+
+  if (r.flow === "ag_approved") {
+    if (Date.now() - Date.parse(r.plan.at ?? "") > 36 * HOUR) throw skip("the quote was approved more than a day ago");
+    if (!inWindow(env)) throw wait("outside 8am to 8pm, it goes in the morning");
+    const ct = await getContact(c, await upsertContact(c, person, {}).catch(() => { throw skip("no phone or email to find them by"); }));
+    if (isPromo(env, lc(ct.tags))) throw skip("promo customer: Gus thanks them");
+    const why = await unsafe(env, ct);
+    if (why) throw skip(why);
+    if (await had(env, ct.id, "approved", 30)) throw skip("already thanked");
+    const promoThanks = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(ct.id)}&campaign=eq.thanks&select=id&limit=1`);
+    if (promoThanks.length) throw skip("already thanked by the promo");
+    const th = await thread(c, ct.id);
+    if (th.some((m) => m.direction === "outbound" && /approving your/i.test(m.body ?? "") && Date.now() - at(m) < 7 * DAY)) throw skip("a thank you has already gone out, from GoHighLevel or the team");
+    const body = AGENT_TEXT[a].approved(ct.firstName?.trim() ?? "") + (a === "dunzo" ? " The Dunzo Gutters team" : "");
+    return "Thank you written, " + (await queue(env, a, ct, "approved", body, mode));
+  }
+
+  if (r.flow === "ag_followup") {
+    const q = d as unknown as JQuote;
+    const sent = Date.parse(q.sentAt ?? r.plan.at ?? "");
+    if (Date.now() - sent < 10 * 60_000) throw wait("10 minutes after the quote goes out");
+    if (Date.now() - sent > 24 * HOUR) throw skip("the quote went out more than a day ago");
+    if (!inWindow(env)) throw wait("outside 8am to 8pm");
+    const ct = await getContact(c, await upsertContact(c, person, {}).catch(() => { throw skip("no phone or email to find them by"); }));
+    if (isPromo(env, lc(ct.tags))) throw skip("promo customer: Gus and Dash follow these up");
+    const why = await unsafe(env, ct);
+    if (why) throw skip(why);
+    if (await had(env, ct.id, "followup", 7)) throw skip("already checked in with them this week");
+    const phone = normalizePhone(ct.phone) as string;
+    const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(sent).toISOString()}&select=id&limit=1`);
+    if (quo.length) throw skip("the team is already texting them from Quo");
+    const th = await thread(c, ct.id);
+    if (th.some((m) => at(m) > sent)) throw skip("someone has already been in touch since the quote went out");
+    const items = (q.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
+    const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote a few minutes ago${items ? " for: " + items : ""}. Check in once to make sure the quote came through, and make it easy to ask a question. Do not mention the price.`, lines(th));
+    if (!text) throw skip("the writer chose to send nothing");
+    return "Quote check written, " + (await queue(env, a, ct, "followup:confirm", text, mode));
+  }
+
+  if (r.flow === "ag_photos") {
+    const o = d as { id?: string; contactId?: string };
+    if (!o.contactId) throw skip("no contact on the lead");
+    const ct = await getContact(c, o.contactId);
+    const tags = lc(ct.tags);
+    if (isPromo(env, tags)) throw skip("promo customer: Gus has them");
+    if (tags.some((t) => t.replace(/-/g, " ") === "ai visualizer")) throw skip("they used the AI visualizer, so no photos are needed");
+    const { opp, inNewLead } = await leadOpp(env, a, c, ct.id, o.id);
+    if (!opp) throw skip("no open lead found");
+    if (!inNewLead) throw skip("the lead has already moved on from New Lead");
+    if (tags.includes("photos received")) return markPhotos(env, a, c, ct, opp.id, null);
+    const ev = await photoEvidence(c, ct.id);
+    if (ev.found) return markPhotos(env, a, c, ct, opp.id, ev.bySms ? mode : null);
+    const why = await unsafe(env, ct);
+    if (why) throw skip(why);
+    if (ev.th.some((m) => m.direction === "outbound" && ABOUT_PHOTOS.test(m.body ?? "") && Date.now() - at(m) < 20 * HOUR)) throw skip("they were asked for photos in the last 20 hours, by GoHighLevel or the team");
+    if (await had(env, ct.id, "photos", 21)) throw skip("already asked for photos");
+    const where = addressCheck(ct);
+    if (where === "outside") return "Address looks outside the area (" + [ct.city, ct.state, ct.postalCode].filter(Boolean).join(" ") + "). The polite no is written and " + (await queue(env, a, ct, "photos:ghost", AGENT_TEXT[a].outOfArea, mode, true)) + ". Nothing is tagged or moved unless you approve it.";
+    if (!inWindow(env)) throw wait("outside 8am to 8pm");
+    return "Photo request written, " + (await queue(env, a, ct, "photos:request", photoRequestText(a, ct.firstName, where === "missing"), mode));
+  }
+  throw skip("this agent has no live version yet");
+}
+
+// ---------- Sending what has been approved ----------
+type Out = { id: string; account: Account; contact_id: string; body: string; segment: string | null; created_at: string };
+
+/** Sends approved agent texts, a few a run, checking each one again first. */
+export async function sendAgentTexts(env: Env, max = 3): Promise<{ sent: number; skipped: number }> {
+  const res = { sent: 0, skipped: 0 };
+  if (!inWindow(env)) return res;
+  const rows = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved&order=created_at.asc&limit=${max}&select=id,account,contact_id,body,segment,created_at`);
+  for (const m of rows) {
+    const claimed = await sb<{ id: string }[]>(env, "PATCH", `messages?id=eq.${m.id}&status=eq.approved`, { status: "sending" }, "return=representation");
+    if (!claimed.length) continue;
+    const seg = m.segment ?? "";
+    try {
+      const c = credsFor(env, m.account);
+      const ct = await getContact(c, m.contact_id);
+      const th = await thread(c, m.contact_id);
+      const made = Date.parse(m.created_at);
+      const recentOut = (re: RegExp | null, ms: number) => th.some((x) => x.direction === "outbound" && Date.now() - at(x) < ms && (!re || re.test(x.body ?? "")));
+      let stop = (await unsafe(env, ct)) ?? (isPromo(env, lc(ct.tags)) ? "promo customer" : null);
+      if (!stop && Date.now() - made > 48 * HOUR) stop = "written more than two days ago";
+      if (!stop && seg !== "photos:thanks" && seg !== "followup:answer" && th.some((x) => x.direction === "inbound" && at(x) > made)) stop = "they replied after it was written";
+      if (!stop && seg === "approved" && recentOut(/approving your/i, 7 * DAY)) stop = "a thank you already went out";
+      if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
+      if (!stop && seg === "photos:thanks" && recentOut(/photo|picture|pics/i, 20 * HOUR) && th.some((x) => x.direction === "outbound" && /thank/i.test(x.body ?? "") && Date.now() - at(x) < 20 * HOUR)) stop = "they were already thanked";
+      if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 20 * HOUR)) stop = "someone texted them in the last 20 hours";
+      if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); res.skipped++; continue; }
+      await sendSms(c, m.contact_id, m.body);
+      await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString() }, "return=minimal");
+      res.sent++;
+      // The polite no was approved by a person: now mark the lead the way the GoHighLevel agent did.
+      if (seg === "photos:ghost") {
+        await addTags(c, m.contact_id, ["ghost"]).catch(() => undefined);
+        const opp = (await listOpportunities(c, m.contact_id)).find((x) => x.pipelineId === STAGES[m.account].pipeline && x.status === "open");
+        if (opp) await moveOpportunity(c, opp.id, STAGE_IDS[m.account].lost).catch(() => undefined);
+        await addNote(c, m.contact_id, `${OUR_NOTE_PREFIX}Address is outside the area. Told them, tagged ghost and moved to Lost.`).catch(() => undefined);
+      }
+    } catch { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "failed" }, "return=minimal"); }
+  }
+  return res;
+}
+
+// ---------- What the agents remember between runs ----------
+interface State { checked: Record<string, string>; stopped: Record<string, boolean>; rehash: Record<string, { month: string; done: string[]; finished?: boolean }> }
+async function getState(env: Env): Promise<{ id: number | null; s: State }> {
+  const rows = await sb<{ id: number; body: Partial<State> }[]>(env, "GET", "library?kind=eq.agentstate&select=id,body&order=id.desc&limit=1");
+  const b = rows[0]?.body ?? {};
+  return { id: rows[0]?.id ?? null, s: { checked: b.checked ?? {}, stopped: b.stopped ?? {}, rehash: b.rehash ?? {} } };
+}
+async function saveState(env: Env, id: number | null, s: State, today: string): Promise<void> {
+  for (const k of Object.keys(s.checked)) if (s.checked[k] !== today) delete s.checked[k];
+  if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: s }, "return=minimal");
+  else await sb(env, "POST", "library", { company: "all", kind: "agentstate", body: s }, "return=minimal");
+}
+type Mine = { contact_id: string; segment: string | null; status: string; sent_at: string | null; created_at: string };
+const WAITING = ["pending_approval", "approved", "sending"];
+const daysBetween = (fromIso: string, today: string) => Math.round((Date.parse(today + "T12:00:00Z") - Date.parse(pacific(new Date(fromIso)).date + "T12:00:00Z")) / DAY);
+
+/** The 9am photo reminders: for each lead still waiting on photos, write the next reminder when it is due. */
+export async function photoReminders(env: Env, max = 4): Promise<Record<string, number>> {
+  const mode = agentMode(env, "ag_photos"), res = { looked: 0, written: 0, photosFound: 0, stopped: 0 };
+  if (mode === "off") return res;
+  const today = pacific().date;
+  const { id, s } = await getState(env);
+  const runs = await sb<{ id: number; account: Account; data: { id?: string; contactId?: string } | null }[]>(env, "GET", `flow_runs?flow=eq.ag_photos&mode=eq.done&verdict_note=like.Photo%20request*&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=200`);
+  for (const r of runs) {
+    const cid = r.data?.contactId, key = "p" + r.id;
+    if (!cid || s.checked[key] === today || s.stopped[key]) continue;
+    if (res.looked >= max) break;
+    res.looked++; s.checked[key] = today;
+    const stopIt = () => { s.stopped[key] = true; res.stopped++; };
+    try {
+      const mine = await sb<Mine[]>(env, "GET", `messages?contact_id=eq.${enc(cid)}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.photos*&select=contact_id,segment,status,sent_at,created_at&order=created_at.asc`);
+      const first = mine.find((m) => m.segment === "photos:request" && m.status === "sent" && m.sent_at);
+      if (!first || mine.some((m) => WAITING.includes(m.status))) continue;
+      const done = mine.filter((m) => m.segment === "photos:remind" && m.status === "sent").length;
+      const due = reminderDue(done, daysBetween(first.sent_at as string, today));
+      if (due === "wait") continue;
+      const a = r.account, c = credsFor(env, a);
+      const ct = await getContact(c, cid);
+      if (due === "finished") { await alertTeam(env, `${fullName(ct)} has had every photo reminder over three weeks and sent nothing. They are still in New Lead, over to you.`); stopIt(); continue; }
+      const tags = lc(ct.tags);
+      if (isPromo(env, tags) || (await unsafe(env, ct))) { stopIt(); continue; }
+      const { opp, inNewLead } = await leadOpp(env, a, c, cid, r.data?.id);
+      if (!opp || !inNewLead) { stopIt(); continue; }
+      const ev = await photoEvidence(c, cid);
+      if (ev.found || tags.includes("photos received")) { await markPhotos(env, a, c, ct, opp.id, ev.bySms ? mode : null); res.photosFound++; stopIt(); continue; }
+      const lastOurs = Math.max(...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
+      const reply = ev.th.find((m) => m.direction === "inbound" && at(m) > lastOurs && (m.body ?? "").trim().length > 12);
+      if (reply) { await alertTeam(env, `${fullName(ct)} answered the photo request without photos: "${(reply.body ?? "").slice(0, 140)}". Reminders have stopped, over to you.`); stopIt(); continue; }
+      if (ev.th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
+      const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.`, lines(ev.th));
+      if (!text) continue;
+      await queue(env, a, ct, "photos:remind", text, mode);
+      res.written++;
+    } catch { /* this lead is looked at again tomorrow */ }
+  }
+  await saveState(env, id, s, today);
+  return res;
+}
+
+/** Follow ups on open quotes: up to two, 3 days and then 7 days after the last text, only while the quote is still waiting and the customer is quiet. */
+export async function quoteNudges(env: Env, max = 3): Promise<Record<string, number>> {
+  const mode = agentMode(env, "ag_followup"), res = { looked: 0, written: 0, stopped: 0 };
+  if (mode === "off") return res;
+  const today = pacific().date;
+  const { id, s } = await getState(env);
+  const runs = await sb<{ id: number; account: Account; data: JQuote | null }[]>(env, "GET", `flow_runs?flow=eq.ag_followup&mode=eq.done&verdict_note=like.Quote%20check*&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&created_at=lte.${new Date(Date.now() - 3 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=100`);
+  for (const r of runs) {
+    const key = "q" + r.id, phone = normalizePhone(r.data?.person?.phone ?? "");
+    if (!r.data || !phone || s.checked[key] === today || s.stopped[key]) continue;
+    if (res.looked >= max) break;
+    res.looked++; s.checked[key] = today;
+    const stopIt = () => { s.stopped[key] = true; res.stopped++; };
+    try {
+      const a = r.account, c = credsFor(env, a);
+      const mine = await sb<Mine[]>(env, "GET", `messages?phone_e164=eq.${enc(phone)}&account=eq.${a}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.followup*&select=contact_id,segment,status,sent_at,created_at&order=created_at.asc`);
+      const first = mine.find((m) => m.segment === "followup:confirm" && m.status === "sent" && m.sent_at);
+      if (!first || mine.some((m) => WAITING.includes(m.status))) continue;
+      const done = mine.filter((m) => m.segment === "followup:nudge" && m.status === "sent").length;
+      if (done >= 2) { stopIt(); continue; }
+      const last = Math.max(...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
+      if (Date.now() - last < (done === 0 ? 3 : 7) * DAY) continue;
+      const st = await gql<{ quote: { quoteStatus: string } | null }>(env, a, `query($id: EncodedId!) { quote(id: $id) { quoteStatus } }`, { id: r.data.id });
+      if (st.quote?.quoteStatus !== "awaiting_response") { stopIt(); continue; }
+      const ct = await getContact(c, first.contact_id);
+      if (isPromo(env, lc(ct.tags)) || (await unsafe(env, ct))) { stopIt(); continue; }
+      const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(last).toISOString()}&select=id&limit=1`);
+      const th = await thread(c, ct.id);
+      // Once they are talking, or the team is, a person has it.
+      if (quo.length || th.some((m) => m.direction === "inbound" && at(m) > Date.parse(first.sent_at as string))) { stopIt(); continue; }
+      if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
+      const items = (r.data.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
+      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${Math.round((Date.now() - Date.parse(r.data.sentAt ?? first.sent_at as string)) / DAY)} days ago${items ? " for: " + items : ""}. It is still open and they have been quiet. This is follow up number ${done + 1} of 2. Check in like a mate would, add one useful thing, and make it easy to ask a question or to say not now. Do not mention the price and do not resend anything.`, lines(th));
+      if (!text) { stopIt(); continue; }
+      await queue(env, a, ct, "followup:nudge", text, mode);
+      res.written++;
+    } catch { /* looked at again tomorrow */ }
+  }
+  await saveState(env, id, s, today);
+  return res;
+}
+
+/**
+ * A customer replied to one of the agents' texts. The team is told straight away. For a question after a quote, an answer is
+ * also drafted, and it always waits on Approvals. Returns true when this was one of the agents' conversations.
+ */
+export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean): Promise<boolean> {
+  if (AGENT_KEYS.every((k) => agentMode(env, k) === "off")) return false;
+  const ours = await sb<{ segment: string | null }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=eq.sent&sent_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&order=sent_at.desc&limit=1&select=segment`);
+  if (!ours.length) return false;
+  if (dryRun) return true;
+  const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&direction=eq.inbound&body=eq.${enc(body)}&created_at=gte.${new Date(Date.now() - 120_000).toISOString()}&select=id&limit=1`);
+  if (dup.length) return true;
+  await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
+  // Anything still waiting was written before they spoke, so it no longer fits.
+  await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
+  const c = credsFor(env, a);
+  const ct = await getContact(c, contactId);
+  let drafted = false;
+  if ((ours[0].segment ?? "").startsWith("followup") && agentMode(env, "ag_followup") !== "off" && !(await unsafe(env, ct))) {
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} has an open quote from us and just replied (their message is the last line of the conversation). Answer them. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
+    if (text) { await queue(env, a, ct, "followup:answer", text, "approve", true); drafted = true; }
+  }
+  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) replied: "${body.slice(0, 140)}".${drafted ? " A reply is drafted on Approvals." : " Over to you."}`);
+  return true;
+}
+
+// ---------- Reports ----------
+type OppRow = { id: string; name?: string; pipelineStageId?: string; status?: string; lastStageChangeAt?: string; updatedAt?: string; createdAt?: string; contact?: { id?: string; name?: string } };
+const reportRows = (env: Env, type: string, a: Account, limit = 6) => sb<{ id: number; body: { type: string; date: string; text: string; leads?: string[] }; created_at: string }[]>(env, "GET", `library?kind=eq.agentreport&company=eq.${a}&body->>type=eq.${type}&select=id,body,created_at&order=id.desc&limit=${limit}`);
+export const agentReports = async (env: Env, a: Account) => ({ audit: await reportRows(env, "audit", a, 3), rehash: await reportRows(env, "rehash", a, 12) });
+
+/** The daily lead report: what moved today, what is stuck, and what the app did. Reads only. */
+export async function dailyAudit(env: Env, a: Account, force = false): Promise<string> {
+  const today = pacific().date;
+  if (!force && (await reportRows(env, "audit", a, 1))[0]?.body.date === today) return "already written today";
+  const c = credsFor(env, a);
+  const names = Object.fromEntries(Object.entries(await stageIds(env, a)).map(([n, i]) => [i, n]));
+  const opps: OppRow[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const d = await ghlRaw<{ opportunities?: OppRow[] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&status=open&limit=100&page=${page}`);
+    opps.push(...(d.opportunities ?? []));
+    if ((d.opportunities ?? []).length < 100) break;
+  }
+  const live = opps.map((o) => ({ name: o.contact?.name || o.name || "Unknown", stage: names[o.pipelineStageId ?? ""] ?? "unknown", changed: Date.parse(o.lastStageChangeAt ?? o.updatedAt ?? o.createdAt ?? "") || 0 })).filter((o) => !/^job (un)?scheduled/.test(o.stage));
+  const counts: Record<string, number> = {};
+  for (const o of live) counts[o.stage] = (counts[o.stage] ?? 0) + 1;
+  const now = Date.now(), age = (o: { changed: number }) => Math.floor((now - o.changed) / DAY);
+  const moved = live.filter((o) => now - o.changed < DAY).map((o) => `${o.name}: now in ${o.stage}`).slice(0, 40);
+  const limit: Record<string, number> = { "new lead": 2, "photos received": 2, "appointment set": 3, "quote sent": 5, "post quote contact made": 5, "quote approved": 3 };
+  const stuck = live.filter((o) => limit[o.stage] !== undefined && age(o) >= limit[o.stage]).sort((x, y) => x.changed - y.changed).slice(0, 25).map((o) => `${o.name}: ${age(o)} days in ${o.stage}`);
+  const since = new Date(now - DAY).toISOString();
+  const runs = await sb<{ flow: string; mode: string; subject: string; verdict_note: string | null }[]>(env, "GET", `flow_runs?account=eq.${a}&created_at=gte.${since}&mode=in.(done,failed,skipped)&select=flow,mode,subject,verdict_note&limit=600`);
+  const did: Record<string, number> = {};
+  for (const r of runs) did[`${r.flow} ${r.mode}`] = (did[`${r.flow} ${r.mode}`] ?? 0) + 1;
+  const failed = runs.filter((r) => r.mode === "failed").slice(0, 8).map((r) => `${r.flow} for ${r.subject}: ${r.verdict_note ?? ""}`);
+  const texts = await sb<{ segment: string | null; status: string; contact_name: string | null }[]>(env, "GET", `messages?account=eq.${a}&campaign=eq.${AGENT_CAMPAIGN}&direction=eq.outbound&created_at=gte.${since}&select=segment,status,contact_name&limit=200`);
+  const data = [`OPEN LEADS BY STAGE: ${JSON.stringify(counts)}`, `MOVED IN THE LAST 24 HOURS (${moved.length}):\n${moved.join("\n") || "none"}`, `SITTING TOO LONG (oldest first):\n${stuck.join("\n") || "none"}`, `WHAT THE APP DID (flow and result, count): ${JSON.stringify(did)}`, `FAILED:\n${failed.join("\n") || "none"}`, `AGENT TEXTS TODAY: ${texts.map((t) => `${t.contact_name ?? "?"} ${t.segment} ${t.status}`).join("; ") || "none"}`].join("\n\n");
+  const system = `You write the DAILY LEAD BOTTOM LINE for the owner of ${NAME[a]}. Plain words, short lines, no jargon, no em dashes. Use only the data given and never invent a lead, a number or a reason. No phone numbers. Sections, in this order, each with a plain heading on its own line: Bottom line (2 to 4 lines), Moved today, Needs a person (who, how long, and the one next step), What the app did, Problems (only if there are any). pending_approval means a text is waiting for approval.`;
+  const text = await runAgent(env, { name: "director", system, maxTokens: 1400 }, [{ role: "user", content: data }]);
+  await sb(env, "POST", "library", { company: a, kind: "agentreport", body: { type: "audit", date: today, text } }, "return=minimal");
+  return "written";
+}
+
+/** The monthly look at old leads sitting in Rehash: a plan and a suggested message for each, for a person to send. A few leads a run. Reads only. */
+export async function rehashReview(env: Env, a: Account, batch = 5): Promise<string> {
+  const month = pacific().date.slice(0, 7);
+  const { id, s } = await getState(env);
+  const mine = s.rehash[a]?.month === month ? s.rehash[a] : { month, done: [] as string[] };
+  if (mine.finished) return "finished for this month";
+  const c = credsFor(env, a);
+  const stage = (await stageIds(env, a))["rehash"];
+  if (!stage) return "this pipeline has no Rehash stage";
+  const d = await ghlRaw<{ opportunities?: OppRow[] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stage}&status=open&limit=100`);
+  const todo = (d.opportunities ?? []).filter((o) => o.contact?.id && !mine.done.includes(o.id)).slice(0, batch);
+  if (!todo.length) { s.rehash[a] = { ...mine, finished: true }; await saveState(env, id, s, pacific().date); return "finished for this month"; }
+  const blocks: string[] = [];
+  for (const o of todo) {
+    const cid = o.contact?.id as string;
+    const notes = (await ghlNotes(c, cid)).slice(0, 5).map((n) => `NOTE ${(n.dateAdded ?? "").slice(0, 10)}: ${n.body.replace(/\s+/g, " ").slice(0, 320)}`);
+    const th = await thread(c, cid).catch(() => []);
+    blocks.push(`LEAD: ${o.contact?.name || o.name}\nIn Rehash since ${(o.lastStageChangeAt ?? "").slice(0, 10) || "unknown"}\n${notes.join("\n") || "No notes."}\n${lines(th).join("\n") || "No texts on record."}`);
+    mine.done.push(o.id);
+  }
+  const system = `You review old leads for ${NAME[a]} that were parked to try again later. For each lead write, in plain words: the name on its own line, then Where they are at (one or two lines from the notes and texts), What is in the way, Best next move, Priority (High, Medium or Low), and Suggested message: one short text a person on the team could send, written as the team, no em dashes and no hyphens, no price, no dates, no pressure. If the lead said no or asked not to be contacted, say Leave them be and write no message. Use only what is given. Never invent history. ${FACTS[a]}`;
+  const text = await runAgent(env, { name: "director", system, maxTokens: 2200 }, [{ role: "user", content: blocks.join("\n\n-----\n\n") }]);
+  await sb(env, "POST", "library", { company: a, kind: "agentreport", body: { type: "rehash", date: pacific().date, text, leads: todo.map((o) => o.contact?.name || o.name || "") } }, "return=minimal");
+  s.rehash[a] = mine;
+  await saveState(env, id, s, pacific().date);
+  return `reviewed ${todo.length} lead${todo.length === 1 ? "" : "s"}`;
+}
+
+/** The agents' own cron run, every 10 minutes, apart from the flows so they never share a call budget. One job per run. */
+export async function agentCron(env: Env): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  out.sent = await sendAgentTexts(env).catch((e) => (e as Error).message);
+  const { hour, date } = pacific();
+  const day = Number(date.slice(8));
+  const safe = async (k: string, fn: () => Promise<unknown>) => { out[k] = await fn().catch((e) => (e as Error).message); };
+  if (hour === 9) await safe("photoReminders", () => photoReminders(env));
+  else if (hour === 10 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
+  else if (hour === 20 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "dunzo"));
+  else if (hour === 21 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "lights"));
+  else if (day <= 5 && (hour === 11 || hour === 12) && agentMode(env, "ag_rehash") !== "off") await safe("rehash", () => rehashReview(env, hour === 11 ? "dunzo" : "lights"));
+  return out;
+}

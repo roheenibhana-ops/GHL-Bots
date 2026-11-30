@@ -444,6 +444,23 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       await saveSetting(env, "FLOWS_LIVE", LIVE_FLOWS.filter((k) => cur.has(k)).join(","));
       return json({ live: LIVE_FLOWS.filter((k) => cur.has(k)) });
     }
+    if (p === "/admin/dash/agent-mode" && req.method === "POST") {
+      const b = (await req.json()) as { key?: string; mode?: string };
+      const A = await import("./agentlive");
+      if (!b.key || !A.AGENT_KEYS.includes(b.key) || !["off", "approve", "auto"].includes(b.mode ?? "")) return json({ error: "That agent cannot be switched" }, 400);
+      const cur = A.agentModes((env as unknown as Record<string, string | undefined>).AGENTS_MODE);
+      if (b.mode === "off") delete cur[b.key]; else cur[b.key] = (A.REPORT_AGENTS.includes(b.key) ? "auto" : b.mode) as "approve" | "auto";
+      const { saveSetting } = await import("./settings");
+      await saveSetting(env, "AGENTS_MODE", Object.entries(cur).map(([k, m]) => `${k}:${m}`).join(","));
+      return json({ modes: cur });
+    }
+    if (p === "/admin/dash/agent-reports") { const A = await import("./agentlive"); return json(await A.agentReports(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo")); }
+    if (p === "/admin/dash/agent-report-run" && req.method === "POST") {
+      const b = (await req.json()) as { type?: string; account?: string };
+      const A = await import("./agentlive");
+      const a = b.account === "lights" ? "lights" : "dunzo";
+      return json({ result: b.type === "rehash" ? await A.rehashReview(env, a) : await A.dailyAudit(env, a, true) });
+    }
     if (p === "/admin/dash/flow-runs") { const F = await import("./flowwatch"); return json({ runs: await F.flowRuns(env, url.searchParams.get("flow") ?? "", url.searchParams.get("account") ?? "") }); }
     if (p === "/admin/dash/flow-look" && req.method === "POST") {
       const F = await import("./flowwatch");
@@ -680,7 +697,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     if (p === "/admin/dash/followups") {
-      const rows = await sb<unknown[]>(env, "GET", `messages?campaign=eq.${DASH_CAMPAIGN}&status=in.(pending_approval,approved,sent,skipped,failed)&order=created_at.desc&limit=60&select=id,contact_id,contact_name,phone_e164,body,status,segment,created_at,sent_at`);
+      const rows = await sb<unknown[]>(env, "GET", `messages?campaign=eq.${url.searchParams.get("campaign") === "agent" ? "agent" : DASH_CAMPAIGN}&direction=eq.outbound&status=in.(pending_approval,approved,sent,skipped,failed)&order=created_at.desc&limit=60&select=id,account,contact_id,contact_name,phone_e164,body,status,segment,created_at,sent_at`);
       return json({ rows });
     }
     if (p === "/admin/dash/followup-action" && req.method === "POST") {
@@ -689,10 +706,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       if (b.action === "approve") {
         const patch: Record<string, string> = { status: "approved" };
         if (typeof b.body === "string" && b.body.trim()) patch.body = b.body.trim().slice(0, 320);
-        await sb(env, "PATCH", `messages?id=eq.${enc(b.id)}&campaign=eq.${DASH_CAMPAIGN}&status=eq.pending_approval`, patch, "return=minimal");
+        await sb(env, "PATCH", `messages?id=eq.${enc(b.id)}&campaign=in.(${DASH_CAMPAIGN},agent)&status=eq.pending_approval`, patch, "return=minimal");
         return json({ ok: true });
       }
-      if (b.action === "skip") { await sb(env, "PATCH", `messages?id=eq.${enc(b.id)}&campaign=eq.${DASH_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal"); return json({ ok: true }); }
+      if (b.action === "skip") { await sb(env, "PATCH", `messages?id=eq.${enc(b.id)}&campaign=in.(${DASH_CAMPAIGN},agent)&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal"); return json({ ok: true }); }
       return json({ error: "unknown action" }, 400);
     }
     if (p === "/admin/dash/dash-sample" && req.method === "POST") {

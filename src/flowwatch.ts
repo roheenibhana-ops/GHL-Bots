@@ -1,4 +1,5 @@
 import { sb } from "./db";
+import { agentMode, AGENT_KEYS } from "./agentlive";
 import { liveSet } from "./flowlive";
 import { ALL_FLOWS, STAGES, planClient, planJob, planNewLead, planPhotos, planQuoCall, planQuoMessage, planQuote, type JClientEvent, type JJob, type JQuote, type Person, type Plan } from "./flows";
 import { credsFor, ghlRaw } from "./ghl";
@@ -55,7 +56,7 @@ async function ghlPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
 
 const stageCache = new Map<string, Record<string, string>>();
 /** Stage names to ids for the company's main pipeline, read from GoHighLevel so nothing is hard coded wrongly. */
-async function stageIds(env: Env, a: Account): Promise<Record<string, string>> {
+export async function stageIds(env: Env, a: Account): Promise<Record<string, string>> {
   if (stageCache.has(a)) return stageCache.get(a)!;
   const creds = credsFor(env, a);
   const d = await ghlRaw<{ pipelines?: { id: string; stages?: { id: string; name: string }[] }[] }>(creds, "GET", `/opportunities/pipelines?locationId=${creds.locationId}`);
@@ -107,7 +108,7 @@ export async function watchFlows(env: Env): Promise<{ seen: number; errors: stri
   let seen = 0;
   if (plans.length) {
     const live = liveSet(env);
-    const rows = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: p.stage ?? null, at: p.at, data: p.data ?? null }, mode: live.has(p.flow) ? "pending" : "watch" }));
+    const rows = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: p.stage ?? null, at: p.at, data: p.data ?? null }, mode: live.has(p.flow) || agentMode(env, p.flow) !== "off" ? "pending" : "watch" }));
     const saved = await sb<{ id: number }[]>(env, "POST", "flow_runs?on_conflict=key", rows, "resolution=ignore-duplicates,return=representation").catch((e) => { errors.push("save: " + (e as Error).message.slice(0, 160)); return []; });
     seen = saved.length;
   }
@@ -164,7 +165,7 @@ export async function flowsOverview(env: Env) {
     by.set(k, x);
   }
   const live = liveSet(env);
-  return { watching: env.FLOWS_WATCH !== "off", liveCount: live.size, lastLook: st?.id ? st.body.since : null, flows: ALL_FLOWS().map((f) => ({ ...f, live: live.has(f.key), canGoLive: f.kind !== "agent", stats: by.get(`${f.key}:${f.account}`) ?? { seen: 0, match: 0, checked: 0, last: null, done: 0, failed: 0, skipped: 0, pending: 0 } })) };
+  return { watching: env.FLOWS_WATCH !== "off", liveCount: live.size, lastLook: st?.id ? st.body.since : null, flows: ALL_FLOWS().map((f) => ({ ...f, live: live.has(f.key) || agentMode(env, f.key) !== "off", canGoLive: f.kind !== "agent", agentMode: f.kind === "agent" && AGENT_KEYS.includes(f.key) ? agentMode(env, f.key) : null, stats: by.get(`${f.key}:${f.account}`) ?? { seen: 0, match: 0, checked: 0, last: null, done: 0, failed: 0, skipped: 0, pending: 0 } })) };
 }
 
 export const flowRuns = (env: Env, flow: string, account: string) => sb<{ id: number; subject: string; summary: string; plan: { steps: string[]; stage?: string | null; at?: string }; verdict: string | null; verdict_note: string | null; mode: string; created_at: string }[]>(env, "GET", `flow_runs?flow=eq.${encodeURIComponent(flow)}&account=eq.${encodeURIComponent(account)}&select=id,subject,summary,plan->steps,plan->stage,plan->at,verdict,verdict_note,mode,created_at&order=created_at.desc&limit=40`).then((rows) => rows.map((r) => { const x = r as unknown as { steps: string[]; stage?: string | null; at?: string }; return { ...r, plan: { steps: x.steps ?? [], stage: x.stage, at: x.at } }; }));

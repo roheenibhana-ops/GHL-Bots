@@ -45,6 +45,8 @@ export interface Env {
   BRAKE_FROM?: string;
   /** Flows switched live: "all" or a comma list of flow keys. */
   FLOWS_LIVE?: string;
+  /** The agents brought across from GoHighLevel, each off, approve or auto: "ag_approved:approve,ag_photos:auto". */
+  AGENTS_MODE?: string;
   /** Outside calls the live flow runner may use per run. */
   FLOWS_BUDGET?: string;
   /** Dash, the follow up agent: off | approve (drafts wait for you) | auto. */

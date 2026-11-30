@@ -3,6 +3,7 @@ import { LIVE_FLOWS, STAGE_IDS, type JClientEvent, type JJob, type JQuote, type 
 import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
 import { findClientsByPhones, gql } from "./jobber";
 import { normalizePhone } from "./safety";
+import { agentMode } from "./agentlive";
 import type { Account, Env, GhlCreds } from "./types";
 
 /**
@@ -20,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 11, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 11, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -247,13 +248,15 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     }
     case "quo_in": {
       const m = d as { text?: string; other?: string; media?: string[] };
+      // A photo texted to the Quo number counts as photos received for a lead still waiting on them.
+      const photos = (m.media ?? []).length ? await (await import("./agentlive")).photosFromQuo(env, a, m.other).catch(() => "") : "";
       const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
-      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)";
+      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)" + (photos ? ". " + photos : "");
       const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
       // A catch up run saves the note but leaves the tag off: a days late tag could set off a GoHighLevel automation.
       if (!r.plan.catchUp) await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
       const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
-      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}`;
+      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}${photos ? ". " + photos : ""}`;
     }
     case "quo_transcript": {
       const call = d as { id?: string; other?: string; duration?: number };
@@ -310,6 +313,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     case "sb_sold": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "sold", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.approvedAt ?? q.updatedAt, value: (q.items ?? []).reduce((t, i) => t + (i.totalPrice ?? 0), 0) || q.total }); }
     case "sb_installed": { const j = d as unknown as JJob; return scoreboard(env, { stage: "installed", external_id: String(j.jobNumber), client_id: person.jobberId, occurred_at: j.completedAt, value: j.total }); }
   }
+  if (r.flow.startsWith("ag_")) return (await import("./agentlive")).runAgentFlow(env, r);
   throw new Error("SKIP: this flow has no live version");
 }
 
@@ -326,7 +330,7 @@ export async function runFlowQueue(env: Env, budget = Number((env as unknown as 
     if (used + cost > budget) break;
     used += cost + 1;
     // A flow switched off while runs were waiting goes back to watching, untouched.
-    if (!live.has(r.flow)) { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}&mode=eq.pending`, { mode: "watch" }, "return=minimal"); continue; }
+    if (!live.has(r.flow) && agentMode(env, r.flow) === "off") { await sb(env, "PATCH", `flow_runs?id=eq.${r.id}&mode=eq.pending`, { mode: "watch" }, "return=minimal"); continue; }
     // Claim it first, so two runs never act on the same event.
     const claimed = await sb<{ id: number }[]>(env, "PATCH", `flow_runs?id=eq.${r.id}&mode=eq.pending`, { mode: "running" }, "return=representation");
     if (!claimed.length) continue;

@@ -5,7 +5,8 @@ compatibility_date = "2025-01-01"
 # Cron: pulls the next outreach batch. Does nothing unless SENDING_ENABLED = "true".
 [triggers]
 # The second one runs the flow watcher on its own, a few minutes after the main run, so the two never share a call budget.
-crons = ["*/10 * * * *", "* * * * *"]
+# The third one is the agents coming across from GoHighLevel (photos, quote follow up, reports), on their own call budget.
+crons = ["*/10 * * * *", "* * * * *", "5,15,25,35,45,55 * * * *"]
 
 [vars]
 # Safety switches. Keep sending OFF until the pilot is approved.

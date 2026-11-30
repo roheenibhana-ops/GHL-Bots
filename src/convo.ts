@@ -105,6 +105,8 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
     if (!r.fallThrough) return r;
     log.photo = r.skipped;
   }
+  // A reply to one of the agents brought across from GoHighLevel (photo request, quote follow up): the team is told.
+  if (await (await import("./agentlive")).agentInbound(env, account, p.contactId, body, dryRun).catch(() => false)) return { ...log, agent: "reply to an agent text: the team was told" };
   // The bot speaks as Dunzo Gutters, so it only handles the Dunzo account for now.
   // The one exception: Santa's Lights clients who got the Dunzo promo from the Lights number. Gus answers them there.
   let viaLights = false;
@@ -309,7 +311,9 @@ export async function handlePhoto(env: Env, p: InboundPayload, account: Account,
   const creds = credsFor(env, account);
   const contactId = p.contactId as string;
   const contact = await getContact(creds, contactId);
-  if (!botAllowed(env.PHOTO_MODE, env.BOT_TAG, lc(contact.tags))) return { fallThrough: true, skipped: "the photo handler only acts on contacts tagged bot-test (or the campaign tag when live)" };
+  const { agentMode } = await import("./agentlive");
+  const mine = botAllowed(env.PHOTO_MODE, env.BOT_TAG, lc(contact.tags));
+  if (!mine && agentMode(env, "ag_photos") === "off") return { fallThrough: true, skipped: "the photo handler only acts on contacts tagged bot-test (or the campaign tag when live)" };
 
   const [opps, pipelines] = await Promise.all([listOpportunities(creds, contactId), getPipelines(creds)]);
   const plan = planPhotoMove(opps, pipelines, (env.BOT_PIPELINES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
@@ -331,7 +335,10 @@ export async function handlePhoto(env: Env, p: InboundPayload, account: Account,
     return { error: "stage move failed or unverified, no thank-you sent" };
   }
   const phone = normalizePhone(contact.phone ?? p.phone) ?? undefined;
-  const delivery = await sendReply(env, account, contactId, photoThanks(account, contact.firstName), contact.timezone, phone, who, "photo", lc(contact.tags).includes("bot-test"));
+  // Every other lead is the photo agent's: its thank you follows that agent's switch (approve first, or send).
+  const delivery = mine
+    ? await sendReply(env, account, contactId, photoThanks(account, contact.firstName), contact.timezone, phone, who, "photo", lc(contact.tags).includes("bot-test"))
+    : (await sb(env, "POST", "messages", { account, contact_id: contactId, direction: "outbound", body: photoThanks(account, contact.firstName), status: agentMode(env, "ag_photos") === "auto" ? "approved" : "pending_approval", campaign: "agent", segment: "photos:thanks", contact_name: who, phone_e164: phone ?? null, timezone: contact.timezone ?? null }, "return=minimal"), "queued");
   await addNote(creds, contactId, `${OUR_NOTE_PREFIX}Customer sent photos by text. Moved from ${plan.fromStage} to ${plan.toStageName} and thanked them.`).catch(() => undefined);
   return { moved: { from: plan.fromStage, to: plan.toStageName }, delivery };
 }
