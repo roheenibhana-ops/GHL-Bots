@@ -15,7 +15,7 @@ import type { Account, Env } from "./types";
  */
 const ACCOUNTS: Account[] = ["dunzo", "lights"];
 const QUO_LINE: Record<string, Account> = { PNoFRrHMiM: "dunzo", PN2d58Mbjk: "lights" };
-interface State { since: string; jobs: Record<string, string> }
+interface State { since: string; jobs: Record<string, string>; problems?: { at: string; what: string }[] }
 
 const C = "id firstName lastName jobberWebUri phones { number primary } emails { address primary }";
 type JC = { id: string; firstName: string; lastName: string; phones?: { number: string; primary: boolean }[]; emails?: { address: string; primary: boolean }[]; billingAddress?: Addr | null };
@@ -50,7 +50,7 @@ async function ghlPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
   const creds = credsFor(env, a);
   const stageId = await newLeadStage(env, a);
   if (!stageId) return [];
-  const d = await ghlRaw<{ opportunities?: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=20`);
+  const d = await ghlRaw<{ opportunities?: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=50`);
   return (d.opportunities ?? []).filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since).flatMap((o) => { const ev = { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: o.lastStageChangeAt ?? o.updatedAt ?? since, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }; return [planNewLead(a, ev), planPhotos(a, ev)]; });
 }
 
@@ -89,7 +89,7 @@ async function quoPlans(env: Env, since: string): Promise<Plan[]> {
 async function getState(env: Env): Promise<{ id: number | null; body: State }> {
   const rows = await sb<{ id: number; body: State }[]>(env, "GET", "library?kind=eq.flowstate&select=id,body&order=id.desc&limit=1");
   // The first look goes back two days, so there is something to see straight away.
-  return rows[0] ? { id: rows[0].id, body: { since: rows[0].body.since, jobs: rows[0].body.jobs ?? {} } } : { id: null, body: { since: new Date(Date.now() - 2 * 86_400_000).toISOString(), jobs: {} } };
+  return rows[0] ? { id: rows[0].id, body: { since: rows[0].body.since, jobs: rows[0].body.jobs ?? {}, problems: rows[0].body.problems ?? [] } } : { id: null, body: { since: new Date(Date.now() - 2 * 86_400_000).toISOString(), jobs: {} } };
 }
 
 /** One look. Reads only. Returns how many new events were written down. */
@@ -102,7 +102,9 @@ export async function watchFlows(env: Env): Promise<{ seen: number; errors: stri
   const tryIt = async (label: string, fn: () => Promise<Plan[]>) => { try { plans.push(...(await fn())); } catch (e) { errors.push(`${label}: ${(e as Error).message.slice(0, 160)}`); } };
   for (const a of ACCOUNTS) {
     await tryIt(`Jobber ${a}`, () => jobberPlans(env, a, st));
-    await tryIt(`GoHighLevel ${a}`, () => ghlPlans(env, a, st.since));
+    // New leads are looked for over the last 30 minutes every time, not just since the last look: GoHighLevel can take a while
+    // to show a new lead in its search, and one failed call must not lose a lead. Each lead is only ever queued once (by its key).
+    await tryIt(`GoHighLevel ${a}`, () => ghlPlans(env, a, new Date(Math.min(Date.parse(st.since) || Date.now(), Date.now() - 30 * 60_000)).toISOString()));
   }
   await tryIt("Quo", () => quoPlans(env, st.since));
   let seen = 0;
@@ -115,7 +117,9 @@ export async function watchFlows(env: Env): Promise<{ seen: number; errors: stri
   // Keep the job memory from growing for ever.
   const keys = Object.keys(st.jobs);
   if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete st.jobs[k];
-  const next: State = { since: errors.some((e) => e.startsWith("Jobber")) ? st.since : started, jobs: st.jobs };
+  // Keep the last few problems, so a missed event can be traced afterwards.
+  const problems = [...(st.problems ?? []), ...errors.map((what) => ({ at: started, what }))].slice(-30);
+  const next: State = { since: errors.some((e) => e.startsWith("Jobber")) ? st.since : started, jobs: st.jobs, problems };
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: next }, "return=minimal");
   else await sb(env, "POST", "library", { company: "all", kind: "flowstate", body: next }, "return=minimal");
   return { seen, errors, since: st.since };

@@ -228,9 +228,9 @@ export function planNewLead(a: Account, o: { id: string; changedAt: string; pers
 }
 
 /** What the photo agent would do for a brand new lead. */
-export function planPhotos(a: Account, o: { id: string; changedAt: string; person: Person; tags: string[] }): Plan {
+export function planPhotos(a: Account, o: { id: string; changedAt: string; person: Person; tags: string[]; contactId?: string }): Plan {
   const tags = o.tags.map((t) => t.toLowerCase());
-  const base = { flow: "ag_photos", account: a, key: `ag_photos:${a}:${o.id}`, subject: who(o.person), at: o.changedAt };
+  const base = { flow: "ag_photos", account: a, key: `ag_photos:${a}:${o.id}`, subject: who(o.person), at: o.changedAt, data: o as unknown as Record<string, unknown> };
   if (tags.some((t) => t.replace(/-/g, " ") === "ai visualizer")) return { ...base, summary: "New lead who used the AI visualizer", steps: ["STOP: they used the AI visualizer, so no photo request is sent"] };
   if (tags.includes("photos received")) return { ...base, summary: "New lead with photos already", steps: ["Photos are already there", "Move the lead to Photos Received. No message."] };
   if (tags.includes("winter promo")) return { ...base, summary: "New lead from the promo", steps: ["STOP: this lead is part of the promo, so Gus has it"] };
