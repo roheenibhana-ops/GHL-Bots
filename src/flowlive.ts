@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 11, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 16, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -122,6 +122,34 @@ async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<stri
   const d = await gql<{ clientCreate: { client: { id: string } | null; userErrors: { message: string }[] } }>(env, a, `mutation($input: ClientCreateInput!) { clientCreate(input: $input) { client { id } userErrors { message } } }`, { input });
   if (!d.clientCreate.client) throw new Error("Jobber did not create the client: " + d.clientCreate.userErrors.map((e) => e.message).join("; "));
   return d.clientCreate.client.id;
+}
+
+// ---------- The address a lead typed into the website chat ----------
+export interface ChatAddress { street: string; city: string; state: string; zip: string }
+/** Reads the writer's answer: a small JSON object, or NONE. Needs at least a street with a number in it. Pure. */
+export function parseChatAddress(raw: string): ChatAddress | null {
+  const m = raw.match(/\{[\s\S]*\}/);
+  try {
+    const j = JSON.parse(m ? m[0] : "") as Record<string, unknown>;
+    const t = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 80) : "");
+    const street = t(j.street);
+    if (!/\d/.test(street) || street.length < 5) return null;
+    return { street, city: t(j.city), state: t(j.state) || "CA", zip: (t(j.zip).match(/\d{5}/) ?? [""])[0] };
+  } catch { return null; }
+}
+
+/** The website chat and texts never fill in the contact's address. This finds the address the customer typed, if they did. */
+async function chatAddress(env: Env, c: GhlCreds, contactId: string): Promise<ChatAddress | null> {
+  const sr = await ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${contactId}&limit=1`);
+  const id = sr.conversations?.[0]?.id;
+  if (!id) return null;
+  const d = await ghlRaw<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string }[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
+  const said = (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" && /\d/.test(m.body ?? "")).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? ""))).map((m) => (m.body ?? "").replace(/\s+/g, " ").slice(0, 300));
+  if (!said.length) return null;
+  const { runAgent } = await import("./agents");
+  const system = 'Below are messages a customer typed to a home services company in the Sacramento area. If they gave the street address of their property, reply with ONLY this JSON: {"street": "", "city": "", "state": "", "zip": ""}. street is the house number and street name only. Leave out gate codes, unit access notes and anything that is not part of the address. Use only what they typed and never guess a missing part: leave it empty. If they gave no street address, reply with exactly NONE.';
+  const raw = await runAgent(env, { name: "library", system, maxTokens: 120, model: env.BOT_MODEL }, [{ role: "user", content: said.join("\n") }]);
+  return parseChatAddress(raw);
 }
 
 // ---------- The internal lead form ----------
@@ -277,9 +305,24 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; address1?: string; city?: string; state?: string; postalCode?: string; tags?: string[]; customFields?: { id: string; value?: unknown }[] } }>(c, "GET", `/contacts/${o.contactId}`);
       const ct = full.contact ?? {};
       const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" "), firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email, street: ct.address1, city: ct.city, province: ct.state, postalCode: ct.postalCode };
+      // Website chat leads have no address on the contact: read the one they typed, and save it on the contact too.
+      let fromChat = "";
+      if (!(ct.address1 ?? "").trim()) {
+        const adr = await chatAddress(env, c, o.contactId).catch(() => null);
+        if (adr) {
+          p.street = adr.street; p.city = adr.city || undefined; p.province = adr.state; p.postalCode = adr.zip || undefined;
+          await ghlRaw(c, "PUT", `/contacts/${o.contactId}`, { address1: adr.street, ...(adr.city ? { city: adr.city } : {}), state: adr.state, ...(adr.zip ? { postalCode: adr.zip } : {}) }).catch(() => undefined);
+          fromChat = `, address from the chat (${adr.street})`;
+        }
+      }
       let clientId = await jobberFindClient(env, a, p);
       const made = !clientId;
       if (!clientId) clientId = await jobberCreateClient(env, a, p);
+      else if (p.street) {
+        // A client that is already in Jobber with no property gets this address as its property.
+        const has = await gql<{ client: { clientProperties: { nodes: { id: string }[] } } | null }>(env, a, `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 1) { nodes { id } } } }`, { id: clientId }).catch(() => null);
+        if (has?.client && !has.client.clientProperties.nodes.length) await gql(env, a, `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId, input: { properties: [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }] } }).catch(() => undefined);
+      }
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);
       if (fromForm.some((t) => !jobberOnly(t))) await addTags(c, o.contactId, fromForm.filter((t) => !jobberOnly(t))).catch(() => undefined);
@@ -294,7 +337,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === summary)) noted = "request summary already noted";
         else { await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message: summary } }); noted = "request summary noted"; }
       }
-      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}`;
+      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}`;
     }
     case "cc_project": {
       const e = d as unknown as JClientEvent;

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { COST, formTags, liveSet } from "../src/flowlive";
 import { LIVE_FLOWS, planQuote } from "../src/flows";
 
@@ -21,4 +21,14 @@ it("reads the lead source and service from the internal lead form", () => {
   expect(formTags({ S: "None", V: "Permanent Lighting" }, f)).toEqual(["permanent smart lighting"]);
   expect(formTags({}, f)).toEqual([]);
   expect(formTags({ S: "Yard Sign", B: "Austen Moore" }, { ...f, by: "B" })).toEqual(["yard sign", "captured by austen moore"]);
+});
+
+import { parseChatAddress } from "../src/flowlive";
+describe("the address a lead typed into the website chat", () => {
+  it("reads a street address and leaves out what is not there", () => {
+    expect(parseChatAddress('{"street": "12 Oak Drive", "city": "Roseville", "state": "", "zip": "95747"}')).toEqual({ street: "12 Oak Drive", city: "Roseville", state: "CA", zip: "95747" });
+    expect(parseChatAddress("NONE")).toBeNull();
+    expect(parseChatAddress('{"street": "Oak Drive", "city": "Roseville"}')).toBeNull();
+    expect(parseChatAddress("not json {")).toBeNull();
+  });
 });
