@@ -42,3 +42,12 @@ it("only asks the reader about texts that could hold an address", () => {
   expect(looksLikeAddress("call me at 916 335 0689")).toBe(false);
   expect(looksLikeAddress("yes please")).toBe(false);
 });
+
+import { parseSpam } from "../src/flowlive";
+it("only calls a lead spam when the checker clearly said so", () => {
+  expect(parseSpam("SPAM: selling SEO services")).toEqual({ verdict: "spam", why: "selling SEO services" });
+  expect(parseSpam("Real: asked about roofline lights")).toEqual({ verdict: "real", why: "asked about roofline lights" });
+  expect(parseSpam("unsure")).toEqual({ verdict: "unsure", why: "" });
+  expect(parseSpam("I think this might be spam")).toEqual({ verdict: "unsure", why: "" });
+  expect(parseSpam("")).toEqual({ verdict: "unsure", why: "" });
+});

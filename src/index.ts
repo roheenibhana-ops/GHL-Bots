@@ -762,6 +762,11 @@ export default {
     }
 
     // Schema discovery: ?account=dunzo&mutations=quote  or  ?account=dunzo&type=QuoteCreateAttributes
+    // Read only: what the website chat spam check would say about one contact.
+    if (url.pathname === "/admin/flows/spam-look") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      try { return json(await (await import("./flowlive")).spamLook(env, url.searchParams.get("account") === "dunzo" ? "dunzo" : "lights", url.searchParams.get("contactId") ?? "")); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     // Read only: a client's properties and billing address as Jobber holds them, found by phone.
     if (url.pathname === "/admin/jobber/client-look") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

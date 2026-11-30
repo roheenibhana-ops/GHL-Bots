@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 16, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 3, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -138,14 +138,33 @@ export function parseChatAddress(raw: string): ChatAddress | null {
   } catch { return null; }
 }
 
-/** The website chat and texts never fill in the contact's address. This finds the address the customer typed, if they did. */
-async function chatAddress(env: Env, c: GhlCreds, contactId: string): Promise<ChatAddress | null> {
+/** Everything the customer typed in their GoHighLevel conversation (chat and texts), oldest first. */
+async function customerSaid(c: GhlCreds, contactId: string): Promise<string[]> {
   const sr = await ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${contactId}&limit=1`);
   const id = sr.conversations?.[0]?.id;
-  if (!id) return null;
+  if (!id) return [];
   const d = await ghlRaw<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string }[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
-  const said = (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" && /\d/.test(m.body ?? "")).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? ""))).map((m) => (m.body ?? "").replace(/\s+/g, " ").slice(0, 300));
-  return readAddress(env, said);
+  return (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" && (m.body ?? "").trim()).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? ""))).map((m) => (m.body ?? "").replace(/\s+/g, " ").slice(0, 300));
+}
+
+/** Reads the spam checker's answer: REAL, SPAM or UNSURE, then a short reason. Anything unclear counts as UNSURE, so nothing is removed by mistake. Pure. */
+export function parseSpam(raw: string): { verdict: "real" | "spam" | "unsure"; why: string } {
+  const m = raw.trim().match(/^\W*(real|spam|unsure)\b[\s:,.-]*([\s\S]*)$/i);
+  if (!m) return { verdict: "unsure", why: "" };
+  return { verdict: m[1].toLowerCase() as "real" | "spam" | "unsure", why: m[2].replace(/\s+/g, " ").trim().slice(0, 140) };
+}
+
+/** Is this website chat lead a real enquiry? Only says spam when it is clear. */
+async function spamCheck(env: Env, a: Account, name: string, hasDetails: boolean, said: string[]): Promise<{ verdict: "real" | "spam" | "unsure"; why: string }> {
+  const { runAgent } = await import("./agents");
+  const system = `You check new leads from the website chat of ${a === "lights" ? "a Christmas and permanent lighting company" : "a gutter cleaning company"} in Sacramento. Reply with one word, REAL, SPAM or UNSURE, then a colon and a reason of at most 12 words. SPAM only when it is clear this is not a possible customer: gibberish, a test, abuse, someone selling their own services (marketing, SEO, web design, an influencer or creator asking to collaborate), a job seeker, or a message that has nothing to do with the service. A short, vague or unfinished message from someone who might be a customer is REAL or UNSURE, never SPAM. A real question about lights, gutters, price or a property is REAL even with no phone or email. When in doubt say UNSURE.`;
+  const raw = await runAgent(env, { name: "library", system, maxTokens: 60, model: env.BOT_MODEL }, [{ role: "user", content: `Name on the lead: ${name || "none"}\nGave a phone or email: ${hasDetails ? "yes" : "no"}\nWhat they typed:\n${said.join("\n") || "(nothing)"}` }]);
+  return parseSpam(raw);
+}
+
+/** The website chat and texts never fill in the contact's address. This finds the address the customer typed, if they did. */
+function chatAddress(env: Env, said: string[]): Promise<ChatAddress | null> {
+  return readAddress(env, said.filter((x) => /\d/.test(x)));
 }
 
 /** Could this text hold a street address? A cheap check, so the reader is only asked when it is worth it. Pure. */
@@ -191,6 +210,15 @@ export async function lateAddress(env: Env, a: Account, text: string, who: { con
   await ghlRaw(c, "PUT", `/contacts/${id}`, { address1: adr.street, ...(adr.city ? { city: adr.city } : {}), state: adr.state, ...(adr.zip ? { postalCode: adr.zip } : {}) });
   const clientId = await jobberFindClient(env, a, { name: "", phone: ct.phone, email: ct.email }).catch(() => null);
   return `Address from their text saved on the contact (${adr.street})` + (clientId ? ", " + (await jobberProperty(env, a, clientId, adr)) : ", no Jobber client to add it to yet");
+}
+
+/** Read only: what the spam check would say about a contact. Nothing is changed. */
+export async function spamLook(env: Env, a: Account, contactId: string) {
+  const c = credsFor(env, a);
+  const ct = (await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string } }>(c, "GET", `/contacts/${contactId}`)).contact ?? {};
+  const said = await customerSaid(c, contactId);
+  const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ");
+  return { name, said: said.length, ...(await spamCheck(env, a, name, !!(ct.phone || ct.email), said)) };
 }
 
 // ---------- The internal lead form ----------
@@ -347,10 +375,29 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; address1?: string; city?: string; state?: string; postalCode?: string; tags?: string[]; customFields?: { id: string; value?: unknown }[] } }>(c, "GET", `/contacts/${o.contactId}`);
       const ct = full.contact ?? {};
       const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" "), firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email, street: ct.address1, city: ct.city, province: ct.state, postalCode: ct.postalCode };
+      const isBot = (ct.tags ?? o.tags ?? []).some((t) => t.trim().toLowerCase() === "chatbot");
+      const said = isBot || !(ct.address1 ?? "").trim() ? await customerSaid(c, o.contactId).catch(() => [] as string[]) : [];
+      // Website chat leads are checked for spam before anything is created.
+      let spamNote = "";
+      if (isBot) {
+        const sp = await spamCheck(env, a, p.name, !!(ct.phone || ct.email), said).catch(() => ({ verdict: "unsure" as const, why: "" }));
+        if (sp.verdict === "spam") {
+          const inJobber = ct.phone || ct.email ? await jobberFindClient(env, a, p).catch(() => "unknown") : null;
+          const ours = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(o.contactId)}&select=id&limit=1`).catch(() => [{ id: "x" }]);
+          // Only removed when nothing else knows them. Otherwise it is tagged and left for a person.
+          if (!inJobber && !ours.length) {
+            await ghlRaw(c, "DELETE", `/contacts/${o.contactId}`);
+            return `Spam from the website chat (${sp.why || "not a customer"}). Removed ${p.name || "the contact"} from GoHighLevel, nothing sent to Jobber.`;
+          }
+          await addTags(c, o.contactId, ["spam"]).catch(() => undefined);
+          return `Looks like spam from the website chat (${sp.why || "not a customer"}), but ${inJobber ? "they are already in Jobber" : "the app has messages with them"}, so they were tagged spam and left for a person.`;
+        }
+        if (sp.verdict === "unsure") { await addTags(c, o.contactId, ["possible spam"]).catch(() => undefined); spamNote = `, tagged possible spam (${sp.why || "could not tell"})`; }
+      }
       // Website chat leads have no address on the contact: read the one they typed, and save it on the contact too.
       let fromChat = "";
       if (!(ct.address1 ?? "").trim()) {
-        const adr = await chatAddress(env, c, o.contactId).catch(() => null);
+        const adr = await chatAddress(env, said).catch(() => null);
         if (adr) {
           p.street = adr.street; p.city = adr.city || undefined; p.province = adr.state; p.postalCode = adr.zip || undefined;
           await ghlRaw(c, "PUT", `/contacts/${o.contactId}`, { address1: adr.street, ...(adr.city ? { city: adr.city } : {}), state: adr.state, ...(adr.zip ? { postalCode: adr.zip } : {}) }).catch(() => undefined);
@@ -378,7 +425,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === summary)) noted = "request summary already noted";
         else { await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message: summary } }); noted = "request summary noted"; }
       }
-      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}`;
+      return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}${spamNote}`;
     }
     case "cc_project": {
       const e = d as unknown as JClientEvent;

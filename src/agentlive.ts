@@ -235,7 +235,7 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
   if (r.flow === "ag_photos") {
     const o = d as { id?: string; contactId?: string };
     if (!o.contactId) throw skip("no contact on the lead");
-    const ct = await getContact(c, o.contactId);
+    const ct = await getContact(c, o.contactId).catch(() => { throw skip("the contact is no longer in GoHighLevel (removed as spam, or deleted)"); });
     const tags = lc(ct.tags);
     if (isPromo(env, tags)) throw skip("promo customer: Gus has them");
     if (tags.some((t) => t.replace(/-/g, " ") === "ai visualizer")) throw skip("they used the AI visualizer, so no photos are needed");
