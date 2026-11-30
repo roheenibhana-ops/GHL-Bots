@@ -145,11 +145,52 @@ async function chatAddress(env: Env, c: GhlCreds, contactId: string): Promise<Ch
   if (!id) return null;
   const d = await ghlRaw<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string }[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
   const said = (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" && /\d/.test(m.body ?? "")).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? ""))).map((m) => (m.body ?? "").replace(/\s+/g, " ").slice(0, 300));
+  return readAddress(env, said);
+}
+
+/** Could this text hold a street address? A cheap check, so the reader is only asked when it is worth it. Pure. */
+export function looksLikeAddress(text: string): boolean {
+  return /\b\d{1,6}\s+[A-Za-z0-9.' ]{2,40}\b(st|street|dr|drive|ave|avenue|rd|road|ct|court|ln|lane|way|blvd|boulevard|cir|circle|pl|place|ter|terrace|pkwy|parkway|loop|trail|trl)\b/i.test(text) || /\b\d{1,6}\s+[A-Za-z][A-Za-z .']{2,40},?\s+[A-Za-z .']{3,30},?\s*(ca\s*)?9\d{4}\b/i.test(text);
+}
+
+async function readAddress(env: Env, said: string[]): Promise<ChatAddress | null> {
   if (!said.length) return null;
   const { runAgent } = await import("./agents");
   const system = 'Below are messages a customer typed to a home services company in the Sacramento area. If they gave the street address of their property, reply with ONLY this JSON: {"street": "", "city": "", "state": "", "zip": ""}. street is the house number and street name only. Leave out gate codes, unit access notes and anything that is not part of the address. Use only what they typed and never guess a missing part: leave it empty. If they gave no street address, reply with exactly NONE.';
   const raw = await runAgent(env, { name: "library", system, maxTokens: 120, model: env.BOT_MODEL }, [{ role: "user", content: said.join("\n") }]);
   return parseChatAddress(raw);
+}
+
+/** Puts an address on the Jobber client as its property, when the client has none. Says what happened. */
+async function jobberProperty(env: Env, a: Account, clientId: string, adr: { street: string; city?: string | null; state?: string | null; zip?: string | null }): Promise<string> {
+  const has = await gql<{ client: { clientProperties: { nodes: { id: string }[] } } | null }>(env, a, `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 1) { nodes { id } } } }`, { id: clientId }).catch(() => null);
+  if (!has?.client) return "Jobber would not show the client's properties";
+  if (has.client.clientProperties.nodes.length) return "Jobber already has a property so it was left alone";
+  const r = await gql<{ propertyCreate: { properties: { id: string }[]; userErrors: { message: string }[] } }>(env, a, `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId, input: { properties: [{ address: { street1: adr.street, city: adr.city ?? "", province: adr.state || "CA", postalCode: adr.zip ?? "", country: "US" } }] } }).catch((e) => ({ propertyCreate: { properties: [], userErrors: [{ message: (e as Error).message }] } }));
+  return r.propertyCreate.properties.length ? "added to Jobber as the property" : `Jobber refused the property: ${r.propertyCreate.userErrors.map((e) => e.message).join("; ").slice(0, 120)}`;
+}
+
+/**
+ * A customer texted their address later on. If the contact has no address yet, save it on the GoHighLevel contact and,
+ * when their Jobber client has no property, there too. An address that is already on file is never replaced.
+ */
+export async function lateAddress(env: Env, a: Account, text: string, who: { contactId?: string; phone?: string }): Promise<string> {
+  if (!looksLikeAddress(text)) return "";
+  const c = credsFor(env, a);
+  let id = who.contactId;
+  if (!id) {
+    const phone = normalizePhone(who.phone ?? "");
+    if (!phone) return "";
+    id = (await ghlRaw<{ contact?: { id: string } }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${encodeURIComponent(phone)}`).catch(() => null))?.contact?.id;
+    if (!id) return "";
+  }
+  const ct = (await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; address1?: string } }>(c, "GET", `/contacts/${id}`)).contact ?? {};
+  if ((ct.address1 ?? "").trim()) return "";
+  const adr = await readAddress(env, [text.replace(/\s+/g, " ").slice(0, 400)]);
+  if (!adr) return "";
+  await ghlRaw(c, "PUT", `/contacts/${id}`, { address1: adr.street, ...(adr.city ? { city: adr.city } : {}), state: adr.state, ...(adr.zip ? { postalCode: adr.zip } : {}) });
+  const clientId = await jobberFindClient(env, a, { name: "", phone: ct.phone, email: ct.email }).catch(() => null);
+  return `Address from their text saved on the contact (${adr.street})` + (clientId ? ", " + (await jobberProperty(env, a, clientId, adr)) : ", no Jobber client to add it to yet");
 }
 
 // ---------- The internal lead form ----------
@@ -278,13 +319,14 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const m = d as { text?: string; other?: string; media?: string[] };
       // A photo texted to the Quo number counts as photos received for a lead still waiting on them.
       const photos = (m.media ?? []).length ? await (await import("./agentlive")).photosFromQuo(env, a, m.other).catch(() => "") : "";
+      const adr = await lateAddress(env, a, m.text ?? "", { phone: m.other }).catch(() => "");
       const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
-      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)" + (photos ? ". " + photos : "");
+      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)" + (photos ? ". " + photos : "") + (adr ? ". " + adr : "");
       const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
       // A catch up run saves the note but leaves the tag off: a days late tag could set off a GoHighLevel automation.
       if (!r.plan.catchUp) await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
       const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
-      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}${photos ? ". " + photos : ""}`;
+      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}${photos ? ". " + photos : ""}${adr ? ". " + adr : ""}`;
     }
     case "quo_transcript": {
       const call = d as { id?: string; other?: string; duration?: number };
@@ -320,13 +362,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (!clientId) clientId = await jobberCreateClient(env, a, p);
       else if (p.street) {
         // A client that is already in Jobber with no property gets this address as its property.
-        const has = await gql<{ client: { clientProperties: { nodes: { id: string }[] } } | null }>(env, a, `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 1) { nodes { id } } } }`, { id: clientId }).catch(() => null);
-        if (!has?.client) fromChat += ", but Jobber would not show the client's properties";
-        else if (has.client.clientProperties.nodes.length) fromChat += ", Jobber already has a property so it was left alone";
-        else {
-          const r = await gql<{ propertyCreate: { properties: { id: string }[]; userErrors: { message: string }[] } }>(env, a, `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId, input: { properties: [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }] } }).catch((e) => ({ propertyCreate: { properties: [], userErrors: [{ message: (e as Error).message }] } }));
-          fromChat += r.propertyCreate.properties.length ? ", added to Jobber as the property" : `, but Jobber refused the property: ${r.propertyCreate.userErrors.map((e) => e.message).join("; ").slice(0, 120)}`;
-        }
+        fromChat += ", " + (await jobberProperty(env, a, clientId, { street: p.street, city: p.city, state: p.province, zip: p.postalCode }));
       }
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);

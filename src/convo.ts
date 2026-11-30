@@ -99,6 +99,8 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
     }
     return { optedOut: true };
   }
+  // 1a. An address texted in later fills a blank address on the contact and in Jobber. Never holds up the reply.
+  if (!dryRun) await (await import("./flowlive")).lateAddress(env, account, body, { contactId: p.contactId }).catch(() => undefined);
   // 1b. Photos: move New Lead to Photos Received and thank them, for both businesses. Falls through to the bot when there is nothing to move.
   if (body === MEDIA_TEXT && env.PHOTO_MODE !== "off") {
     const r = await handlePhoto(env, p, account, dryRun);

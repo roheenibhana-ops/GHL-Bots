@@ -32,3 +32,13 @@ describe("the address a lead typed into the website chat", () => {
     expect(parseChatAddress("not json {")).toBeNull();
   });
 });
+
+import { looksLikeAddress } from "../src/flowlive";
+it("only asks the reader about texts that could hold an address", () => {
+  expect(looksLikeAddress("1681 Laporte Drive, Roseville 95747 gate code #1010")).toBe(true);
+  expect(looksLikeAddress("its 22 Elm St")).toBe(true);
+  expect(looksLikeAddress("4410 Granite Peak, Rocklin, CA 95677")).toBe(true);
+  expect(looksLikeAddress("I have another quote for $750, but they can't do it until Saturday")).toBe(false);
+  expect(looksLikeAddress("call me at 916 335 0689")).toBe(false);
+  expect(looksLikeAddress("yes please")).toBe(false);
+});
