@@ -12,8 +12,8 @@ import type { Account, Env } from "./types";
 /**
  * The weekly email newsletter, written by the app.
  * The writer reads the last few issues that really went out (from GoHighLevel) to carry on in the same voice, picks real
- * job photos from CompanyCam, and writes this week's issue. A person reads it on Approvals. Approving saves it into
- * GoHighLevel as a finished email, and a person schedules it there: the app never sends a newsletter itself.
+ * job photos from CompanyCam, and writes this week's issue. It is saved straight into GoHighLevel as a finished email template
+ * (owner's decision, 2026-12-01: he reads it there when he schedules it). The app never schedules or sends a newsletter itself.
  */
 const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
 const WRITER: Record<Account, string> = { dunzo: "scoop", lights: "comet" };
@@ -209,7 +209,7 @@ const rows = (env: Env, a: Account, limit = 3) => sb<{ id: number; body: Saved; 
 export const newsletters = async (env: Env) => ({ dunzo: await rows(env, "dunzo"), lights: await rows(env, "lights") });
 
 /** Writes this week's issue for one company and keeps it as a draft. Nothing is sent and nothing is saved to GoHighLevel. */
-export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string; photos?: Photo[] } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[] }> {
+export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string; photos?: Photo[] } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[]; inGhl?: string }> {
   const week = weekOf();
   if (!opts.force && (await rows(env, a, 1))[0]?.body.week === week) return { status: "already written this week" };
   const past = await pastIssues(env, a);
@@ -256,7 +256,11 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
   if (!issue) throw new Error("The newsletter could not be written this time. Try again.");
   const body: Saved = { week, issue, photos, html: renderIssue(a, issue, photos), problems, status: "draft" };
   const [saved] = await sb<{ id: number }[]>(env, "POST", "library", { company: a, kind: "newsletter", body }, "return=representation");
-  return { id: saved?.id, status: "written", subject: issue.subject, problems };
+  // The owner reads it in GoHighLevel when scheduling it, so a clean issue goes straight there as a template. It is still never
+  // scheduled or sent from here. One that breaks a rule stays in the app until it is fixed.
+  let inGhl = "";
+  if (saved?.id && !problems.length) inGhl = await saveNewsletter(env, saved.id).then((r) => r.name, (e) => "not saved to GoHighLevel: " + (e as Error).message.slice(0, 120));
+  return { id: saved?.id, status: "written", subject: issue.subject, problems, inGhl };
 }
 
 /** Adds crew photos to an issue that has none, one per section from the top, leaving every word as it is. */
