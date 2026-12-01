@@ -18,9 +18,9 @@ import type { Account, Env } from "./types";
 const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
 const WRITER: Record<Account, string> = { dunzo: "scoop", lights: "comet" };
 /** Brand details taken from the newsletters already going out. */
-const BRAND: Record<Account, { logo: string; ink: string; accent: string; accentInk: string; soft: string }> = {
-  dunzo: { logo: "https://storage.googleapis.com/msgsndr/02Q5MMKL3qGBswKENNYj/media/68940e8a7ec10e725c8adedc.png", ink: "#0b1d38", accent: "#ffbc00", accentInk: "#0b1d38", soft: "#eef2f8" },
-  lights: { logo: "https://storage.googleapis.com/msgsndr/uMVeCb8cHxW6gdPcP8Oq/media/689426417ec10e43598d61e1.png", ink: "#0b1d38", accent: "#d62828", accentInk: "#ffffff", soft: "#f0f4f8" },
+const BRAND: Record<Account, { logo: string; ink: string; accent: string; accentInk: string; soft: string; head: string }> = {
+  dunzo: { logo: "https://storage.googleapis.com/msgsndr/02Q5MMKL3qGBswKENNYj/media/68940e8a7ec10e725c8adedc.png", ink: "#0b1d38", accent: "#ffbc00", accentInk: "#0b1d38", soft: "#eef2f8", head: "#ffffff" }, // the Dunzo logo is dark, so its header is white
+  lights: { logo: "https://storage.googleapis.com/msgsndr/uMVeCb8cHxW6gdPcP8Oq/media/689426417ec10e43598d61e1.png", ink: "#0b1d38", accent: "#d62828", accentInk: "#ffffff", soft: "#f0f4f8", head: "#0b1d38" },
 };
 
 export interface Section { heading: string; paragraphs: string[]; bullets?: string[]; photo?: number | null; button?: { label: string; url: string } | null }
@@ -189,7 +189,7 @@ ${s.button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(issue.preview)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${b.soft};"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden;">
-<tr><td align="center" style="background:${b.ink};padding:22px 32px;"><img src="${b.logo}" alt="${NAME[a]}" height="64" style="display:block;height:64px;width:auto;border:0;"></td></tr>
+<tr><td align="center" style="background:${b.head};padding:22px 32px;${b.head === "#ffffff" ? `border-bottom:3px solid ${b.accent};` : ""}"><img src="${b.logo}" alt="${NAME[a]}" height="64" style="display:block;height:64px;width:auto;border:0;"></td></tr>
 <tr><td align="right" style="padding:10px 32px 0;font:400 12px ${font};"><a href="{{email.view_in_browser_url}}" style="color:#6b7280;">View this email in browser</a></td></tr>
 ${sec}
 ${issue.signoff ? `<tr><td style="padding:22px 32px 0;"><p style="margin:0;font:600 16px/1.6 ${font};color:${b.ink};">${esc(issue.signoff)}</p></td></tr>` : ""}
