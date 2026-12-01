@@ -496,9 +496,11 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   const { hour, date } = pacific();
   const day = Number(date.slice(8));
   const safe = async (k: string, fn: () => Promise<unknown>) => { out[k] = await fn().catch((e) => (e as Error).message); };
-  // Monday morning: this week's newsletters are written and wait on Approvals. One company a run; each is only written once a week.
-  const monday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/Los_Angeles" }).format(new Date()) === "Mon";
-  if (monday && hour === 7) await safe("newsletter", async () => { const N = await import("./newsletter"); if (N.skipWeek((env as unknown as Record<string, string | undefined>).NEWSLETTER_SKIP, N.weekOf())) return "no newsletter this week"; const d = await N.draftNewsletter(env, "dunzo"); return d.status === "written" ? d : N.draftNewsletter(env, "lights"); });
+  // Sunday evening in New Zealand (the owner's time): the coming week's newsletters are written, so they are ready for his Monday.
+  // That is Saturday night in Sacramento, so the week they are for is the one starting the Monday after. One company a run.
+  const nz = new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "numeric", hour12: false, timeZone: "Pacific/Auckland" }).formatToParts(new Date());
+  const nzSundayEvening = nz.find((x) => x.type === "weekday")?.value === "Sun" && Number(nz.find((x) => x.type === "hour")?.value) % 24 === 18;
+  if (nzSundayEvening) await safe("newsletter", async () => { const N = await import("./newsletter"); const week = N.weekOf(new Date(Date.now() + 3 * 86_400_000)); if (N.skipWeek((env as unknown as Record<string, string | undefined>).NEWSLETTER_SKIP, week)) return "no newsletter that week"; const d = await N.draftNewsletter(env, "dunzo", { week }); return d.status === "written" ? d : N.draftNewsletter(env, "lights", { week }); });
   else if (hour === 9) await safe("photoReminders", () => photoReminders(env));
   else if (hour === 10 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
   else if (hour === 20 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "dunzo"));
