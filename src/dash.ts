@@ -460,8 +460,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try {
         if (p === "/admin/dash/newsletters") return json(await N.newsletters(env));
         if (p === "/admin/dash/newsletter-photos") return json(await N.photoLook(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo"));
-        const b = (await req.json().catch(() => ({}))) as { account?: string; note?: string; id?: number; issue?: unknown };
-        if (p === "/admin/dash/newsletter-write" && req.method === "POST") return json(await N.draftNewsletter(env, b.account === "lights" ? "lights" : "dunzo", { force: true, note: b.note }));
+        const b = (await req.json().catch(() => ({}))) as { account?: string; note?: string; id?: number; issue?: unknown; week?: string; ownTemplate?: boolean };
+        if (p === "/admin/dash/newsletter-write" && req.method === "POST") return json(await N.draftNewsletter(env, b.account === "lights" ? "lights" : "dunzo", { force: true, note: b.note, week: b.week, ownTemplate: b.ownTemplate }));
         if (p === "/admin/dash/newsletter-edit" && req.method === "POST") return json(await N.editNewsletter(env, Number(b.id), b.issue as never));
         if (p === "/admin/dash/newsletter-add-photos" && req.method === "POST") return json(await N.addPhotos(env, Number(b.id)));
         if (p === "/admin/dash/newsletter-save" && req.method === "POST") return json(await N.saveNewsletter(env, Number(b.id)));

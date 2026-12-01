@@ -219,10 +219,14 @@ const rows = (env: Env, a: Account, limit = 3) => sb<{ id: number; body: Saved; 
 export const newsletters = async (env: Env) => ({ dunzo: await rows(env, "dunzo"), lights: await rows(env, "lights") });
 
 /** Writes this week's issue for one company and keeps it as a draft. Nothing is sent and nothing is saved to GoHighLevel. */
-export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string; photos?: Photo[] } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[]; inGhl?: string }> {
-  const week = weekOf();
-  if (!opts.force && (await rows(env, a, 1))[0]?.body.week === week) return { status: "already written this week" };
+export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string; photos?: Photo[]; week?: string; ownTemplate?: boolean } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[]; inGhl?: string }> {
+  const week = opts.week && /^\d{4}-\d{2}-\d{2}$/.test(opts.week) ? opts.week : weekOf();
+  const mine = await rows(env, a, 6);
+  if (!opts.force && mine.some((r) => r.body.week === week)) return { status: "already written this week" };
   const past = await pastIssues(env, a);
+  // Issues the app has written that have not gone out yet count as well, so the next one does not repeat them.
+  past.subjects.unshift(...mine.map((r) => r.body.issue.subject));
+  if (mine[0]) past.texts.unshift(`SUBJECT: ${mine[0].body.issue.subject}\n${issueWords(mine[0].body.issue).slice(0, 3000)}`);
   const photos = opts.photos ?? (await weeklyPhotos(env, a));
   const live = await loadAgent(env, WRITER[a]);
   const system = [
@@ -251,7 +255,8 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
     "SUBJECT LINES ALREADY USED (never reuse or closely echo these):\n" + past.subjects.map((s) => "- " + s).join("\n"),
     "THE MOST RECENT ISSUES, newest first. Learn the voice and the running threads from them:\n\n" + past.texts.join("\n\n=====\n\n"),
     opts.note ? "A NOTE FROM THE OWNER FOR THIS ISSUE: " + opts.note.slice(0, 600) : "",
-    "Write this week's issue.",
+    `This issue goes out on ${sendDay(a, week)}. Write it for that day, not for today.`,
+    "Write the issue.",
   ].filter(Boolean).join("\n\n");
   const agent = { name: WRITER[a], system, maxTokens: 3200, model: env.BOT_MODEL };
   let raw = await runAgent(env, agent, [{ role: "user", content: ask }]);
@@ -269,7 +274,7 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
   // The owner reads it in GoHighLevel when scheduling it, so a clean issue goes straight there as a template. It is still never
   // scheduled or sent from here. One that breaks a rule stays in the app until it is fixed.
   let inGhl = "";
-  if (saved?.id && !problems.length) inGhl = await saveNewsletter(env, saved.id).then((r) => r.name, (e) => "not saved to GoHighLevel: " + (e as Error).message.slice(0, 120));
+  if (saved?.id && !problems.length) inGhl = await saveNewsletter(env, saved.id, opts.ownTemplate).then((r) => r.name, (e) => "not saved to GoHighLevel: " + (e as Error).message.slice(0, 120));
   return { id: saved?.id, status: "written", subject: issue.subject, problems, inGhl };
 }
 
@@ -299,14 +304,15 @@ export async function editNewsletter(env: Env, id: number, issue: Issue): Promis
  * Approved: saves the email into GoHighLevel as a ready template. It is not scheduled and not sent. A person picks it under
  * Email Campaigns and schedules it. An issue that breaks a rule (a price or link that is not approved) cannot be saved.
  */
-export async function saveNewsletter(env: Env, id: number): Promise<{ templateId: string; name: string }> {
+export async function saveNewsletter(env: Env, id: number, ownTemplate = false): Promise<{ templateId: string; name: string }> {
   const [row] = await sb<{ id: number; company: Account; body: Saved }[]>(env, "GET", `library?id=eq.${id}&kind=eq.newsletter&select=id,company,body`);
   if (!row) throw new Error("That newsletter was not found");
   if (row.body.problems.length) throw new Error("Fix this first: " + row.body.problems.join(" "));
   const c = credsFor(env, row.company);
   const name = `Weekly newsletter, for ${sendDay(row.company, row.body.week)} (written by the app)`;
   // One template per company, written over each week (owner's decision, 2026-12-01): he copies the code from it into his campaign.
-  let templateId = row.body.templateId ?? (await rows(env, row.company, 12)).map((r) => r.body.templateId).find(Boolean) ?? "";
+  // ownTemplate: a second issue written ahead gets its own template, so the one still waiting to be sent is not written over.
+  let templateId = row.body.templateId ?? (ownTemplate ? "" : (await rows(env, row.company, 12)).map((r) => r.body.templateId).find(Boolean) ?? "");
   if (!templateId) {
     const made = await ghlRaw<Record<string, unknown>>(c, "POST", "/emails/builder", { locationId: c.locationId, title: name, type: "html", updatedBy: "The Partridge Standard" });
     templateId = String(made.redirect ?? made.id ?? made._id ?? (made.template as { id?: string } | undefined)?.id ?? "");
