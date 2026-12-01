@@ -167,31 +167,55 @@ const who = (p: Person) => p.name || p.phone || p.email || "Unknown";
 const first = (p: Person) => (p.name || "").trim().split(/\s+/)[0] || "";
 const money = (n: number | null | undefined) => (typeof n === "number" ? "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "");
 
-export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; sentAt?: string | null; approvedAt?: string | null; createdAt?: string | null; updatedAt: string; title?: string | null; total?: number | null; items: { name: string; description?: string | null; totalPrice?: number | null }[]; person: Person }
+/** optional: the customer can choose it (an option). recommended: the option the team suggests. textOnly: a line of words with no price. */
+export interface QItem { name: string; description?: string | null; totalPrice?: number | null; optional?: boolean; recommended?: boolean | null; textOnly?: boolean }
+export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; sentAt?: string | null; approvedAt?: string | null; createdAt?: string | null; updatedAt: string; title?: string | null; total?: number | null; items: QItem[]; person: Person }
 export interface JJob { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt?: string | null; startAt?: string | null; total?: number | null; person: Person }
 export interface JClientEvent { id: string; createdAt: string; updatedAt: string; person: Person }
 
+const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const price = (i: QItem) => i.totalPrice ?? 0;
+
 /**
- * The note saved on the contact when a quote is sent: one line per priced item, the free inclusions together, and the total.
+ * What a quote is worth as one number. Jobber's own total when it has one. When every priced line is an option to choose
+ * between (permanent or Christmas, roofline or roofline plus trees), the total is zero until the customer picks, so the
+ * recommended option is used, or the cheapest one. Options are never added together. Pure.
+ */
+export function quoteValue(q: { total?: number | null; items: QItem[] }): number {
+  if (typeof q.total === "number" && q.total > 0) return q.total;
+  const items = q.items ?? [];
+  const fixed = items.filter((i) => !i.optional && price(i) > 0).reduce((t, i) => t + price(i), 0);
+  const opts = items.filter((i) => i.optional && price(i) > 0);
+  if (!opts.length) return fixed;
+  const pick = opts.find((i) => i.recommended) ?? opts.slice().sort((x, y) => price(x) - price(y))[0];
+  return fixed + price(pick);
+}
+
+/**
+ * The note saved on the contact when a quote is sent. What is included in the price, the options the customer can choose
+ * between (never added together), what comes free, and the price as it stands.
  * It still starts with "Quote Number" so everything that looks for the quote note keeps finding it. Pure.
  */
 export function quoteNote(q: Pick<JQuote, "quoteNumber" | "sentAt" | "createdAt" | "total" | "items"> & { person?: Person }): string {
-  const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const when = q.sentAt ?? q.createdAt;
   const day = when ? new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }).format(new Date(when)) : "";
   const items = (q.items ?? []).filter((i) => (i.name ?? "").trim());
-  const priced = items.filter((i) => (i.totalPrice ?? 0) > 0), free = items.filter((i) => !((i.totalPrice ?? 0) > 0));
-  const out = [`Quote Number ${q.quoteNumber}${day ? ", sent " + day : ""}`, ""];
-  for (const i of priced) {
-    out.push(`- ${i.name.trim()}: ${usd(i.totalPrice as number)}`);
+  const fixed = items.filter((i) => !i.optional && price(i) > 0), opts = items.filter((i) => i.optional && price(i) > 0), free = items.filter((i) => !(price(i) > 0));
+  const line = (i: QItem, star = false) => {
     const d = (i.description ?? "").replace(/\s+/g, " ").trim();
-    if (d) out.push(`  ${d.slice(0, 220)}${d.length > 220 ? "..." : ""}`);
-  }
-  if (!priced.length) out.push("No priced items on the quote.");
+    return [`- ${i.name.trim()}: ${usd(price(i))}${star ? " (recommended)" : ""}`, ...(d ? [`  ${d.slice(0, 220)}${d.length > 220 ? "..." : ""}`] : [])];
+  };
+  const out = [`Quote Number ${q.quoteNumber}${day ? ", sent " + day : ""}`];
+  if (fixed.length) out.push("", opts.length ? "In the price:" : "Quoted:", ...fixed.flatMap((i) => line(i)));
+  if (opts.length) out.push("", opts.length > 1 ? "Options for the customer to choose from:" : "Optional extra:", ...opts.flatMap((i) => line(i, !!i.recommended)));
+  if (!fixed.length && !opts.length) out.push("", "No priced items on the quote.");
   if (free.length) out.push("", `Included at no extra cost: ${free.map((i) => i.name.trim()).join("; ")}`);
-  const sum = priced.reduce((t, i) => t + (i.totalPrice ?? 0), 0);
-  // When the items are options to choose between, their sum is not the price, so the quote's own total is shown.
-  if (typeof q.total === "number" && q.total > 0) out.push("", `Total on the quote: ${usd(q.total)}${priced.length > 1 && Math.abs(sum - q.total) > 0.5 ? " (the items above are options, so they do not add up to this)" : ""}`);
+  const base = fixed.reduce((t, i) => t + price(i), 0);
+  const lo = opts.length ? Math.min(...opts.map(price)) : 0, hi = opts.length ? Math.max(...opts.map(price)) : 0;
+  out.push("");
+  if (!opts.length) out.push(`Total: ${usd(typeof q.total === "number" && q.total > 0 ? q.total : base)}`);
+  else if (!fixed.length) out.push(opts.length > 1 ? `Price depends on the option they choose: ${usd(lo)} to ${usd(hi)}. Nothing is chosen yet.` : `Price if they take it: ${usd(hi)}. Not chosen yet.`);
+  else out.push(`Total before options: ${usd(base)}. Options add ${lo === hi ? usd(hi) : usd(lo) + " to " + usd(hi)} if chosen.`);
   if (q.person?.jobberUrl) out.push("", `Client in Jobber: ${q.person.jobberUrl}`);
   return out.join("\n");
 }

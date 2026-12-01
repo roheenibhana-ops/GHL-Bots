@@ -1,5 +1,5 @@
 import { sb } from "./db";
-import { LIVE_FLOWS, STAGE_IDS, quoteNote, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
+import { LIVE_FLOWS, STAGE_IDS, quoteNote, quoteValue, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
 import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
 import { findClientsByPhones, gql } from "./jobber";
 import { normalizePhone } from "./safety";
@@ -440,8 +440,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       return "Created the CompanyCam project";
     }
     case "sb_lead": { const e = d as unknown as JClientEvent; return scoreboard(env, { stage: "lead", external_id: e.id, client_id: e.id, occurred_at: e.createdAt }); }
-    case "sb_quote": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "quote", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.sentAt ?? q.createdAt, value: (q.items ?? []).reduce((t, i) => t + (i.totalPrice ?? 0), 0) || q.total }); }
-    case "sb_sold": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "sold", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.approvedAt ?? q.updatedAt, value: (q.items ?? []).reduce((t, i) => t + (i.totalPrice ?? 0), 0) || q.total }); }
+    case "sb_quote": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "quote", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.sentAt ?? q.createdAt, value: quoteValue({ total: q.total, items: q.items ?? [] }) }); }
+    case "sb_sold": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "sold", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.approvedAt ?? q.updatedAt, value: quoteValue({ total: q.total, items: q.items ?? [] }) }); }
     case "sb_installed": { const j = d as unknown as JJob; return scoreboard(env, { stage: "installed", external_id: String(j.jobNumber), client_id: person.jobberId, occurred_at: j.completedAt, value: j.total }); }
   }
   if (r.flow.startsWith("ag_")) return (await import("./agentlive")).runAgentFlow(env, r);

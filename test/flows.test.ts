@@ -58,16 +58,31 @@ it("rebuilds every GoHighLevel agent, and plans what each would send", () => {
   expect(JSON.stringify(AGENT_TEXT)).not.toMatch(/Clark/);
 });
 
-import { quoteNote } from "../src/flows";
-it("writes the quote note a person can read at a glance", () => {
-  const n = quoteNote({ quoteNumber: "2075", sentAt: "2026-11-30T17:37:00Z", total: 799, items: [
-    { name: "ROOFLINE: Seasonal Christmas Lights", totalPrice: 799, description: "Warm white C9 along the front roofline." },
-    { name: "ROOFLINE + 2 tree trunks : Seasonal Christmas Lights", totalPrice: 1300 },
-    { name: "3-YEAR LOYALTY SAVINGS", totalPrice: 0 }, { name: "FLEXIBLE FINANCING", totalPrice: 0 }], person: { name: "Sam", jobberUrl: "https://secure.getjobber.com/clients/1" } });
+import { quoteNote, quoteValue } from "../src/flows";
+const OPTS = [
+  { name: "ROOFLINE: Seasonal Christmas Lights", totalPrice: 799, optional: true, recommended: true, description: "Warm white C9 along the front roofline." },
+  { name: "ROOFLINE + 2 tree trunks : Seasonal Christmas Lights", totalPrice: 1300, optional: true },
+  { name: "3-YEAR LOYALTY SAVINGS", totalPrice: 0, textOnly: true }, { name: "FLEXIBLE FINANCING", totalPrice: 0 }];
+it("writes the quote note with options kept apart, never added together", () => {
+  const n = quoteNote({ quoteNumber: "2075", sentAt: "2026-11-30T17:37:00Z", total: 0, items: OPTS, person: { name: "Sam", jobberUrl: "https://secure.getjobber.com/clients/1" } });
   expect(n.startsWith("Quote Number 2075, sent Nov 30, 2026")).toBe(true);
-  expect(n).toContain("- ROOFLINE: Seasonal Christmas Lights: $799\n  Warm white C9 along the front roofline.");
+  expect(n).toContain("Options for the customer to choose from:\n- ROOFLINE: Seasonal Christmas Lights: $799 (recommended)\n  Warm white C9 along the front roofline.");
   expect(n).toContain("- ROOFLINE + 2 tree trunks : Seasonal Christmas Lights: $1,300");
   expect(n).toContain("Included at no extra cost: 3-YEAR LOYALTY SAVINGS; FLEXIBLE FINANCING");
-  expect(n).toContain("Total on the quote: $799 (the items above are options");
+  expect(n).toContain("Price depends on the option they choose: $799 to $1,300. Nothing is chosen yet.");
+  expect(n).not.toContain("2,099");
   expect(n).toContain("Client in Jobber: https://secure.getjobber.com/clients/1");
+});
+it("a plain quote shows its items and one total; a base price with an optional extra shows both", () => {
+  expect(quoteNote({ quoteNumber: "1", total: 249, items: [{ name: "Gutter cleaning", totalPrice: 249 }] })).toContain("Quoted:\n- Gutter cleaning: $249\n\nTotal: $249");
+  const n = quoteNote({ quoteNumber: "2", total: 249, items: [{ name: "Gutter cleaning", totalPrice: 249 }, { name: "Gutter guards", totalPrice: 900, optional: true }] });
+  expect(n).toContain("In the price:\n- Gutter cleaning: $249");
+  expect(n).toContain("Optional extra:\n- Gutter guards: $900");
+  expect(n).toContain("Total before options: $249. Options add $900 if chosen.");
+});
+it("values a quote without adding its options together", () => {
+  expect(quoteValue({ total: 0, items: OPTS })).toBe(799); // the recommended option
+  expect(quoteValue({ total: 0, items: OPTS.map((i) => ({ ...i, recommended: false })) })).toBe(799); // else the cheapest
+  expect(quoteValue({ total: 1300, items: OPTS })).toBe(1300); // Jobber's total once they have chosen
+  expect(quoteValue({ total: null, items: [{ name: "a", totalPrice: 100 }, { name: "b", totalPrice: 50 }] })).toBe(150);
 });
