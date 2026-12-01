@@ -463,6 +463,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         const b = (await req.json().catch(() => ({}))) as { account?: string; note?: string; id?: number; issue?: unknown };
         if (p === "/admin/dash/newsletter-write" && req.method === "POST") return json(await N.draftNewsletter(env, b.account === "lights" ? "lights" : "dunzo", { force: true, note: b.note }));
         if (p === "/admin/dash/newsletter-edit" && req.method === "POST") return json(await N.editNewsletter(env, Number(b.id), b.issue as never));
+        if (p === "/admin/dash/newsletter-add-photos" && req.method === "POST") return json(await N.addPhotos(env, Number(b.id)));
         if (p === "/admin/dash/newsletter-save" && req.method === "POST") return json(await N.saveNewsletter(env, Number(b.id)));
       } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }

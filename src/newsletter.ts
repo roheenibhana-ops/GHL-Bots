@@ -52,15 +52,21 @@ async function pastIssues(env: Env, a: Account, full = 4): Promise<{ subjects: s
 }
 
 // ---------- Real job photos ----------
-/** A handful of recent job photos from CompanyCam for the writer to choose from. */
+/**
+ * The crew's most recent photos across every job, a few per job, for the chooser to look through.
+ * Read from the company wide photo list, because most recent projects are new clients with no photos yet.
+ */
 async function candidatePhotos(env: Env, max = 14): Promise<{ url: string; job: string }[]> {
   if (!ccToken(env)) return [];
-  const projects = (await ccGet<{ data?: CcProject[] } | CcProject[]>(env, "/projects", { per_page: 25 }).catch(() => [])) as { data?: CcProject[] } | CcProject[];
-  const list = (Array.isArray(projects) ? projects : projects.data ?? []).filter((p) => (p.photo_count ?? 1) > 0).slice(0, 6);
+  const r = (await ccGet<{ data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[]>(env, "/photos", { per_page: 60 })) as { data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[];
   const out: { url: string; job: string }[] = [];
-  for (const p of list) {
-    const r = (await ccGet<{ data?: CcPhoto[] } | CcPhoto[]>(env, `/projects/${encodeURIComponent(p.id)}/photos`, { per_page: 6 }).catch(() => [])) as { data?: CcPhoto[] } | CcPhoto[];
-    for (const ph of (Array.isArray(r) ? r : r.data ?? []).slice(0, 4)) { const url = photoUrl(ph, "view"); if (url && out.length < max) out.push({ url, job: p.name }); }
+  const per = new Map<string, number>();
+  for (const ph of Array.isArray(r) ? r : r.data ?? []) {
+    const job = String(ph.project_id ?? "");
+    const url = photoUrl(ph, "view");
+    if (!url || (per.get(job) ?? 0) >= 3 || out.length >= max) continue;
+    per.set(job, (per.get(job) ?? 0) + 1);
+    out.push({ url, job });
   }
   return out;
 }
@@ -160,11 +166,11 @@ const rows = (env: Env, a: Account, limit = 3) => sb<{ id: number; body: Saved; 
 export const newsletters = async (env: Env) => ({ dunzo: await rows(env, "dunzo"), lights: await rows(env, "lights") });
 
 /** Writes this week's issue for one company and keeps it as a draft. Nothing is sent and nothing is saved to GoHighLevel. */
-export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[] }> {
+export async function draftNewsletter(env: Env, a: Account, opts: { force?: boolean; note?: string; photos?: Photo[] } = {}): Promise<{ id?: number; status: string; subject?: string; problems?: string[] }> {
   const week = weekOf();
   if (!opts.force && (await rows(env, a, 1))[0]?.body.week === week) return { status: "already written this week" };
   const past = await pastIssues(env, a);
-  const photos = await pickPhotos(env, a, await candidatePhotos(env).catch(() => []));
+  const photos = opts.photos ?? (await pickPhotos(env, a, await candidatePhotos(env).catch(() => [])));
   const live = await loadAgent(env, WRITER[a]);
   const system = [
     `You write the weekly email newsletter for ${NAME[a]}, a Sacramento area company run by Clark. Its sister company is ${a === "dunzo" ? "Santa's Lights (Christmas and permanent lighting)" : "Dunzo Gutters (gutters, roofs and exterior cleaning)"}.`,
@@ -208,6 +214,17 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
   const body: Saved = { week, issue, photos, html: renderIssue(a, issue, photos), problems, status: "draft" };
   const [saved] = await sb<{ id: number }[]>(env, "POST", "library", { company: a, kind: "newsletter", body }, "return=representation");
   return { id: saved?.id, status: "written", subject: issue.subject, problems };
+}
+
+/** Adds crew photos to an issue that has none, one per section from the top, leaving every word as it is. */
+export async function addPhotos(env: Env, id: number): Promise<{ added: number }> {
+  const [row] = await sb<{ id: number; company: Account; body: Saved }[]>(env, "GET", `library?id=eq.${id}&kind=eq.newsletter&select=id,company,body`);
+  if (!row) throw new Error("That newsletter was not found");
+  const photos = await pickPhotos(env, row.company, await candidatePhotos(env));
+  if (!photos.length) return { added: 0 };
+  const issue: Issue = { ...row.body.issue, sections: row.body.issue.sections.map((s, i) => ({ ...s, photo: i < photos.length ? i + 1 : null })) };
+  await sb(env, "PATCH", `library?id=eq.${id}`, { body: { ...row.body, issue, photos, html: renderIssue(row.company, issue, photos), status: "draft" } }, "return=minimal");
+  return { added: photos.length };
 }
 
 /** A person changed the words on Approvals: keep their version and rebuild the email. */
