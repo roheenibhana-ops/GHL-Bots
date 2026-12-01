@@ -792,6 +792,11 @@ export default {
         return json({ name, jobber, ghl });
       } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    // Corrects quote values already sent to the scoreboard, a page at a time.
+    if (url.pathname === "/admin/flows/scoreboard-resend" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      try { return json(await (await import("./flowlive")).scoreboardResend(env, Number(url.searchParams.get("offset") ?? 0))); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     // Read only: what the website chat spam check would say about one contact.
     if (url.pathname === "/admin/flows/spam-look") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

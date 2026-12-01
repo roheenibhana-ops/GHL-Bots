@@ -1,5 +1,5 @@
 import { sb } from "./db";
-import { LIVE_FLOWS, STAGE_IDS, quoteNote, quoteValue, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
+import { LIVE_FLOWS, STAGE_IDS, quoteNote, quoteValue, type QItem, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
 import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
 import { findClientsByPhones, gql } from "./jobber";
 import { normalizePhone } from "./safety";
@@ -262,6 +262,27 @@ async function scoreboard(env: Env, body: Record<string, unknown>): Promise<stri
   const res = await fetch(SCOREBOARD, { method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ source: "jobber", ...body }) });
   if (!res.ok) throw new Error(`Scoreboard said ${res.status}: ${(await res.text()).slice(0, 120)}`);
   return `sent to the scoreboard as ${body.stage}`;
+}
+
+/**
+ * Re-sends the value of quotes already sent to the scoreboard, read fresh from Jobber. The scoreboard keeps one row per
+ * quote and stage, so this corrects the value in place. Needed once: options on a quote used to be added together.
+ */
+export async function scoreboardResend(env: Env, offset = 0, size = 12): Promise<{ fixed: string[]; next: number | null }> {
+  const rows = await sb<{ id: number; flow: string; plan: { data?: JQuote } }[]>(env, "GET", `flow_runs?flow=in.(sb_quote,sb_sold)&mode=eq.done&select=id,flow,plan&order=id.asc&limit=${size}&offset=${offset}`);
+  const fixed: string[] = [];
+  for (const r of rows) {
+    const q = r.plan.data;
+    if (!q?.id) continue;
+    const d = await gql<{ quote: { amounts: { total: number }; lineItems: { nodes: QItem[] } } | null }>(env, "lights", `query($id: EncodedId!) { quote(id: $id) { amounts { total } lineItems(first: 30) { nodes { name totalPrice optional recommended } } } }`, { id: q.id }).catch(() => null);
+    if (!d?.quote) { fixed.push(`${q.quoteNumber}: could not read it from Jobber`); continue; }
+    const sold = r.flow === "sb_sold";
+    // Sold: what the customer approved. Quote: Jobber's total once something is chosen, else the recommended (or cheapest) option.
+    const value = sold ? d.quote.amounts.total : quoteValue({ total: d.quote.amounts.total, items: d.quote.lineItems.nodes });
+    await scoreboard(env, { stage: sold ? "sold" : "quote", external_id: q.quoteNumber, client_id: q.person?.jobberId, occurred_at: sold ? q.approvedAt ?? q.updatedAt : q.sentAt ?? q.createdAt, value });
+    fixed.push(`${q.quoteNumber} ${sold ? "sold" : "quote"}: ${value}`);
+  }
+  return { fixed, next: rows.length === size ? offset + size : null };
 }
 
 // ---------- Quo ----------
