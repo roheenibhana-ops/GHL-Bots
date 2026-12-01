@@ -74,14 +74,23 @@ export function parsePicks(raw: string, count: number): { photo: number; caption
   } catch { return []; }
 }
 
-async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string }[]): Promise<Photo[]> {
+async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string }[], why?: string[]): Promise<Photo[]> {
   if (!pool.length) return [];
   const content: Exclude<Turn["content"], string> = [];
   pool.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
   content.push({ type: "text", text: "Choose now." });
   const system = `You choose photos for the weekly email newsletter of ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter, roof and exterior cleaning" : "Christmas and permanent lighting"} company. These are the crew's own recent job photos. Pick up to 3 that would look good in the newsletter and clearly show ${a === "dunzo" ? "gutters, roofs, downspouts, or the crew at work on them" : "lights on a home, or the crew installing them"}. NEVER pick a photo that shows a person's face, a house number, a street sign, a licence plate, paperwork, a form or a screen, and never a blurry or dark one. If none are right, pick none. Reply with ONLY a JSON list like [{"photo": 2, "caption": "A short friendly caption"}]. Captions: under 12 words, describe only what is visible, never name a person or a place, no dashes or hyphens.`;
-  const raw = await runAgent(env, { name: "report", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content }]).catch(() => "[]");
+  const raw = await runAgent(env, { name: "report", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content }]).catch((e) => "ERROR " + (e as Error).message);
+  if (why) why.push(raw.slice(0, 300));
   return parsePicks(raw, pool.length).map((p) => ({ url: pool[p.photo - 1].url, caption: p.caption }));
+}
+
+/** Read only: which crew photos were on offer and which were chosen, to see why an issue has none. */
+export async function photoLook(env: Env, a: Account) {
+  const pool = await candidatePhotos(env).catch((e) => { throw new Error("CompanyCam: " + (e as Error).message); });
+  const why: string[] = [];
+  const picked = await pickPhotos(env, a, pool, why);
+  return { offered: pool.length, jobs: [...new Set(pool.map((p) => p.job))], sample: pool.slice(0, 2).map((p) => p.url), picked, said: why[0] ?? "" };
 }
 
 // ---------- Writing ----------

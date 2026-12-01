@@ -459,6 +459,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const N = await import("./newsletter");
       try {
         if (p === "/admin/dash/newsletters") return json(await N.newsletters(env));
+        if (p === "/admin/dash/newsletter-photos") return json(await N.photoLook(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo"));
         const b = (await req.json().catch(() => ({}))) as { account?: string; note?: string; id?: number; issue?: unknown };
         if (p === "/admin/dash/newsletter-write" && req.method === "POST") return json(await N.draftNewsletter(env, b.account === "lights" ? "lights" : "dunzo", { force: true, note: b.note }));
         if (p === "/admin/dash/newsletter-edit" && req.method === "POST") return json(await N.editNewsletter(env, Number(b.id), b.issue as never));
