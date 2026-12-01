@@ -292,6 +292,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g2{grid-template-columns:minmax(0,1fr)}.split{grid-template-columns:1fr;height:auto}.units{grid-template-columns:minmax(0,1fr)}
  .split .thread{min-height:320px;max-height:60vh}.fun{grid-template-columns:110px 1fr 44px}
  .sb-top{display:inline-block}
+ .set{flex-wrap:wrap;gap:10px}.set .grow{flex:1 1 60%;min-width:0}.set select,.set input[type=number],.set input[type=text]{flex:1 1 100%;width:100%;min-width:0}
  .tabs{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);z-index:9;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));justify-content:flex-start;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
  .tabs button{border:0;background:none;color:var(--mute);font-size:10.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;flex:0 0 70px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .tabs button.on{color:var(--brand)}.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
