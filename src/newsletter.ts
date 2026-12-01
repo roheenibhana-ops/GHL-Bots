@@ -1,6 +1,6 @@
 import { runAgent, type Turn } from "./agents";
 import { plainPunctuation } from "./bot";
-import { ccGet, ccToken, photoUrl, type CcPhoto, type CcProject } from "./companycam";
+import { ccGet, ccProjectPhotos, ccSearchProjects, ccToken, photoUrl, type CcPhoto } from "./companycam";
 import { contentProblems, seasonNote } from "./content";
 import { sb } from "./db";
 import { credsFor, ghlRaw } from "./ghl";
@@ -71,6 +71,27 @@ async function candidatePhotos(env: Env, max = 14): Promise<{ url: string; job: 
   return out;
 }
 
+/**
+ * Photos from this company's own recent customers: the people who just had a job finished, approved a quote or were sent
+ * one, looked up in CompanyCam by name. This keeps gutter photos in the gutter newsletter and lights in the lights one.
+ */
+async function customerPhotos(env: Env, a: Account, max = 14): Promise<{ url: string; job: string }[]> {
+  if (!ccToken(env)) return [];
+  const since = new Date(Date.now() - 45 * 86_400_000).toISOString();
+  const runs = await sb<{ subject: string; flow: string }[]>(env, "GET", `flow_runs?account=eq.${a}&flow=in.(job_completed,quote_approved,quote_sent)&created_at=gte.${since}&select=subject,flow&order=created_at.desc&limit=200`);
+  // Finished jobs first: they are the ones with after photos.
+  const rank = (f: string) => (f === "job_completed" ? 0 : f === "quote_approved" ? 1 : 2);
+  const names = [...new Set(runs.sort((x, y) => rank(x.flow) - rank(y.flow)).map((r) => r.subject.replace(/\s+/g, " ").trim()).filter((n) => n.split(" ").length >= 2))].slice(0, 8);
+  const out: { url: string; job: string }[] = [];
+  for (const name of names) {
+    if (out.length >= max) break;
+    const hit = (await ccSearchProjects(env, name).catch(() => [])).find((p) => p.name.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase() && (p.photo_count ?? 1) > 0);
+    if (!hit) continue;
+    for (const ph of (await ccProjectPhotos(env, hit.id, 12).catch(() => [])).slice(0, 4)) { const url = photoUrl(ph, "view"); if (url && out.length < max) out.push({ url, job: hit.id }); }
+  }
+  return out;
+}
+
 /** The pictures already uploaded to the company's GoHighLevel media library, newest first. The fallback when CompanyCam has nothing usable. */
 async function mediaPhotos(env: Env, a: Account, max = 14): Promise<{ url: string; job: string }[]> {
   const c = credsFor(env, a);
@@ -78,8 +99,10 @@ async function mediaPhotos(env: Env, a: Account, max = 14): Promise<{ url: strin
   return (d.files ?? []).filter((f) => f.url && /^image\/(jpe?g|png|webp)$/i.test(f.contentType ?? "")).slice(0, max).map((f) => ({ url: f.url as string, job: "media library" }));
 }
 
-/** This week's pictures: the crew's CompanyCam photos first, and the GoHighLevel media library when none of those will do. */
+/** This week's pictures: recent customers' job photos in CompanyCam, then the crew's latest photos, then the GoHighLevel media library. */
 async function weeklyPhotos(env: Env, a: Account): Promise<Photo[]> {
+  const fromCustomers = await pickPhotos(env, a, await customerPhotos(env, a).catch(() => []));
+  if (fromCustomers.length) return fromCustomers;
   const fromCrew = await pickPhotos(env, a, await candidatePhotos(env).catch(() => []));
   if (fromCrew.length) return fromCrew;
   return pickPhotos(env, a, await mediaPhotos(env, a).catch(() => []));
@@ -107,12 +130,14 @@ async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string
 
 /** Read only: which crew photos were on offer and which were chosen, to see why an issue has none. */
 export async function photoLook(env: Env, a: Account) {
-  const pool = await candidatePhotos(env).catch((e) => { throw new Error("CompanyCam: " + (e as Error).message); });
   const why: string[] = [];
-  const picked = await pickPhotos(env, a, pool, why);
+  let pool = await customerPhotos(env, a).catch((e) => { why.push("customers: " + (e as Error).message); return []; });
+  let picked = await pickPhotos(env, a, pool, why);
+  const customersOffered = pool.length;
+  if (!picked.length) { pool = await candidatePhotos(env).catch((e) => { why.push("crew: " + (e as Error).message); return []; }); picked = await pickPhotos(env, a, pool, why); }
   const media = picked.length ? [] : await mediaPhotos(env, a).catch(() => []);
   const fromMedia = picked.length ? [] : await pickPhotos(env, a, media, why);
-  return { offered: pool.length, jobs: new Set(pool.map((p) => p.job)).size, picked, mediaOffered: media.length, fromMedia, said: why };
+  return { customersOffered, offered: pool.length, jobs: new Set(pool.map((p) => p.job)).size, picked, mediaOffered: media.length, fromMedia, said: why };
 }
 
 // ---------- Writing ----------
