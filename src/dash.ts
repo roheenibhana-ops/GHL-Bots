@@ -454,6 +454,17 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       await saveSetting(env, "AGENTS_MODE", Object.entries(cur).map(([k, m]) => `${k}:${m}`).join(","));
       return json({ modes: cur });
     }
+    // ---------- The weekly newsletter ----------
+    if (p.startsWith("/admin/dash/newsletter")) {
+      const N = await import("./newsletter");
+      try {
+        if (p === "/admin/dash/newsletters") return json(await N.newsletters(env));
+        const b = (await req.json().catch(() => ({}))) as { account?: string; note?: string; id?: number; issue?: unknown };
+        if (p === "/admin/dash/newsletter-write" && req.method === "POST") return json(await N.draftNewsletter(env, b.account === "lights" ? "lights" : "dunzo", { force: true, note: b.note }));
+        if (p === "/admin/dash/newsletter-edit" && req.method === "POST") return json(await N.editNewsletter(env, Number(b.id), b.issue as never));
+        if (p === "/admin/dash/newsletter-save" && req.method === "POST") return json(await N.saveNewsletter(env, Number(b.id)));
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (p === "/admin/dash/agent-reports") { const A = await import("./agentlive"); return json(await A.agentReports(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo")); }
     if (p === "/admin/dash/agent-report-run" && req.method === "POST") {
       const b = (await req.json()) as { type?: string; account?: string };

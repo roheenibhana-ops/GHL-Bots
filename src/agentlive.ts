@@ -496,7 +496,10 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   const { hour, date } = pacific();
   const day = Number(date.slice(8));
   const safe = async (k: string, fn: () => Promise<unknown>) => { out[k] = await fn().catch((e) => (e as Error).message); };
-  if (hour === 9) await safe("photoReminders", () => photoReminders(env));
+  // Monday morning: this week's newsletters are written and wait on Approvals. One company a run; each is only written once a week.
+  const monday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/Los_Angeles" }).format(new Date()) === "Mon";
+  if (monday && hour === 7) await safe("newsletter", async () => { const N = await import("./newsletter"); const d = await N.draftNewsletter(env, "dunzo"); return d.status === "written" ? d : N.draftNewsletter(env, "lights"); });
+  else if (hour === 9) await safe("photoReminders", () => photoReminders(env));
   else if (hour === 10 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
   else if (hour === 20 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "dunzo"));
   else if (hour === 21 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "lights"));
