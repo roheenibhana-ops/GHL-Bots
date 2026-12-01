@@ -1,5 +1,5 @@
 import { sb } from "./db";
-import { LIVE_FLOWS, STAGE_IDS, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
+import { LIVE_FLOWS, STAGE_IDS, quoteNote, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
 import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
 import { findClientsByPhones, gql } from "./jobber";
 import { normalizePhone } from "./safety";
@@ -85,11 +85,11 @@ export async function setOppStage(c: GhlCreds, contactId: string, pipelineId: st
  * Adds a note unless the contact already has one saying the same thing (probe is the text to look for).
  * This keeps the app and a Zap that is still running from both writing the same note.
  */
-export async function noteOnce(c: GhlCreds, contactId: string, body: string, probe: string): Promise<boolean> {
-  const want = probe.replace(/\s+/g, " ").trim().slice(0, 80).toLowerCase();
-  if (want.length >= 6) {
+export async function noteOnce(c: GhlCreds, contactId: string, body: string, probe: string | string[]): Promise<boolean> {
+  const want = (Array.isArray(probe) ? probe : [probe]).map((x) => x.replace(/\s+/g, " ").trim().slice(0, 80).toLowerCase()).filter((x) => x.length >= 6);
+  if (want.length) {
     const d = await ghlRaw<{ notes?: { body?: string }[] }>(c, "GET", `/contacts/${contactId}/notes`).catch(() => ({ notes: [] }));
-    if ((d.notes ?? []).some((n) => (n.body ?? "").replace(/\s+/g, " ").toLowerCase().includes(want))) return false;
+    if ((d.notes ?? []).some((n) => { const b = (n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase(); return want.some((w) => b.includes(w)); })) return false;
   }
   await addNote(c, contactId, body);
   return true;
@@ -302,8 +302,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (q.sentAt ?? q.createdAt ?? "").slice(0, 10), message: q.quoteNumber } });
       await addTags(c, id, ["quote sent"]);
       const moved = await setOppStage(c, id, ids.pipeline, ids.quoteSent, contactName);
-      const items = (q.items ?? []);
-      const noted = await noteOnce(c, id, `Quote Number${q.quoteNumber} | Item: ${items.map((i) => i.name).join(",")} | Description: ${items.map((i) => (i.description ?? "").replace(/\s+/g, " ").slice(0, 300)).join(",")} | Price: ${items.map((i) => i.totalPrice ?? "").join(",")}`, `Quote Number${q.quoteNumber} |`);
+      // Looks for the old Zap wording as well, so a quote noted before is never noted twice.
+      const noted = await noteOnce(c, id, quoteNote({ ...q, person }), [`Quote Number ${q.quoteNumber},`, `Quote Number${q.quoteNumber} |`]);
       return `Tagged quote sent, lead ${moved} (Quote Sent), ${noted ? "quote noted" : "quote note was already there"}`;
     }
     case "quote_approved": {

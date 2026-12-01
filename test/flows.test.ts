@@ -15,7 +15,7 @@ it("plans quotes the way the Zaps do", () => {
   const sent = planQuote("dunzo", q, since);
   expect(sent.map((x) => x.flow)).toEqual(["quote_sent", "ag_followup"]);
   expect(sent[0].stage).toBe("Quote Sent");
-  expect(sent[0].steps.join(" ")).toContain("Quote Number1055");
+  expect(sent[0].steps.join(" ")).toContain("Quote Number 1055");
   expect(planQuote("dunzo", { ...q, sentAt: "2026-11-20T11:00:00Z" }, since)).toEqual([]); // sent before this look
   expect(planQuote("lights", { ...q, quoteStatus: "approved" }, since).map((x) => x.flow)).toEqual(["quote_sent", "ag_followup", "sb_quote", "quote_approved", "ag_approved", "sb_sold"]);
 });
@@ -56,4 +56,18 @@ it("rebuilds every GoHighLevel agent, and plans what each would send", () => {
   expect(ap.steps[1]).toContain("Hi Pat, this is the Santa's Lights team. Thank you for approving your lighting quote!");
   // customer wording keeps to the house rules: signed as the team, never as a named person
   expect(JSON.stringify(AGENT_TEXT)).not.toMatch(/Clark/);
+});
+
+import { quoteNote } from "../src/flows";
+it("writes the quote note a person can read at a glance", () => {
+  const n = quoteNote({ quoteNumber: "2075", sentAt: "2026-11-30T17:37:00Z", total: 799, items: [
+    { name: "ROOFLINE: Seasonal Christmas Lights", totalPrice: 799, description: "Warm white C9 along the front roofline." },
+    { name: "ROOFLINE + 2 tree trunks : Seasonal Christmas Lights", totalPrice: 1300 },
+    { name: "3-YEAR LOYALTY SAVINGS", totalPrice: 0 }, { name: "FLEXIBLE FINANCING", totalPrice: 0 }], person: { name: "Sam", jobberUrl: "https://secure.getjobber.com/clients/1" } });
+  expect(n.startsWith("Quote Number 2075, sent Nov 30, 2026")).toBe(true);
+  expect(n).toContain("- ROOFLINE: Seasonal Christmas Lights: $799\n  Warm white C9 along the front roofline.");
+  expect(n).toContain("- ROOFLINE + 2 tree trunks : Seasonal Christmas Lights: $1,300");
+  expect(n).toContain("Included at no extra cost: 3-YEAR LOYALTY SAVINGS; FLEXIBLE FINANCING");
+  expect(n).toContain("Total on the quote: $799 (the items above are options");
+  expect(n).toContain("Client in Jobber: https://secure.getjobber.com/clients/1");
 });

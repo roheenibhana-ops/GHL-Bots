@@ -171,11 +171,36 @@ export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; 
 export interface JJob { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt?: string | null; startAt?: string | null; total?: number | null; person: Person }
 export interface JClientEvent { id: string; createdAt: string; updatedAt: string; person: Person }
 
+/**
+ * The note saved on the contact when a quote is sent: one line per priced item, the free inclusions together, and the total.
+ * It still starts with "Quote Number" so everything that looks for the quote note keeps finding it. Pure.
+ */
+export function quoteNote(q: Pick<JQuote, "quoteNumber" | "sentAt" | "createdAt" | "total" | "items"> & { person?: Person }): string {
+  const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const when = q.sentAt ?? q.createdAt;
+  const day = when ? new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }).format(new Date(when)) : "";
+  const items = (q.items ?? []).filter((i) => (i.name ?? "").trim());
+  const priced = items.filter((i) => (i.totalPrice ?? 0) > 0), free = items.filter((i) => !((i.totalPrice ?? 0) > 0));
+  const out = [`Quote Number ${q.quoteNumber}${day ? ", sent " + day : ""}`, ""];
+  for (const i of priced) {
+    out.push(`- ${i.name.trim()}: ${usd(i.totalPrice as number)}`);
+    const d = (i.description ?? "").replace(/\s+/g, " ").trim();
+    if (d) out.push(`  ${d.slice(0, 220)}${d.length > 220 ? "..." : ""}`);
+  }
+  if (!priced.length) out.push("No priced items on the quote.");
+  if (free.length) out.push("", `Included at no extra cost: ${free.map((i) => i.name.trim()).join("; ")}`);
+  const sum = priced.reduce((t, i) => t + (i.totalPrice ?? 0), 0);
+  // When the items are options to choose between, their sum is not the price, so the quote's own total is shown.
+  if (typeof q.total === "number" && q.total > 0) out.push("", `Total on the quote: ${usd(q.total)}${priced.length > 1 && Math.abs(sum - q.total) > 0.5 ? " (the items above are options, so they do not add up to this)" : ""}`);
+  if (q.person?.jobberUrl) out.push("", `Client in Jobber: ${q.person.jobberUrl}`);
+  return out.join("\n");
+}
+
 export function planQuote(a: Account, q: JQuote, since: string): Plan[] {
   const out: Plan[] = [];
   const base = { account: a, subject: who(q.person), at: q.updatedAt, data: q as unknown as Record<string, unknown> };
   if (q.sentAt && q.sentAt > since) {
-    const note = `Quote Number${q.quoteNumber} | Item: ${q.items.map((i) => i.name).join(",")} | Price: ${q.items.map((i) => i.totalPrice ?? "").join(",")}`;
+    const note = quoteNote(q).replace(/\n+/g, " | ");
     out.push({ ...base, flow: "quote_sent", key: `quote_sent:${a}:${q.id}`, stage: "Quote Sent", summary: `Quote ${q.quoteNumber} sent, ${money(q.total)}`,
       steps: [`Update the contact for ${who(q.person)} and add the tag quote sent`, "Move the lead to Quote Sent", `Add the note: ${note.slice(0, 220)}`] });
     out.push({ ...base, flow: "ag_followup", key: `ag_followup:${a}:${q.id}`, summary: `Quote ${q.quoteNumber} sent`, steps: ["Wait 10 minutes", "Check it is safe to text them", `Text ${first(q.person)} a short check that the quote came through, written fresh, as the team`, "Then follow up while the quote stays open"] });
