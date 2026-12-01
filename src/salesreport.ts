@@ -62,7 +62,7 @@ export async function salesReport(env: Env, campaign: string, now = Date.now()) 
       repliedNotStop,
       stops,
       stopRate: pct(stops, sent.length),
-      brake: { sent: recent.length, stops: recentStops, rate: pct(recentStops, recent.length), limit: Number(env.OPTOUT_BRAKE ?? 0.04) * 100 },
+      brake: { sent: recent.length, stops: recentStops, rate: pct(recentStops, recent.length), limit: Number(env.OPTOUT_BRAKE ?? 0.02) * 100 },
     },
     funnel: [
       { step: "Promo texts sent", n: sent.length },

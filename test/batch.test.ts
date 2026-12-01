@@ -50,10 +50,10 @@ describe("promo note", () => {
 import { brakeTripped } from "../src/batch";
 it("switches sending off when too many people say STOP", () => {
   expect(brakeTripped(57, 11)).toBe(true);
-  expect(brakeTripped(60, 2)).toBe(false);
-  expect(brakeTripped(45, 2)).toBe(false); // one unlucky day is not a pattern
-  expect(brakeTripped(100, 4)).toBe(false);
-  expect(brakeTripped(100, 5)).toBe(true);
+  expect(brakeTripped(60, 2)).toBe(true); // 3.3%, over GoHighLevel's 2% line
+  expect(brakeTripped(100, 2)).toBe(false); // exactly 2% is still inside it
+  expect(brakeTripped(100, 3)).toBe(true);
+  expect(brakeTripped(40, 1)).toBe(false); // a single STOP never pauses the whole promo
   expect(brakeTripped(10, 3)).toBe(false); // too few sent to judge
 });
 

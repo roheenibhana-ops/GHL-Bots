@@ -59,9 +59,10 @@ export function brakeSince(now: Date, from: string | undefined): string {
 
 /**
  * The opt out brake: too many STOPs among recent promo texts. Pure.
- * It needs at least 5 STOPs as well as the rate, so one unlucky day at 50 texts cannot trip it.
+ * GoHighLevel restricts an account whose opt out rate runs over its bar (it calls 0 to 2% good, and restricted Dunzo at 20%
+ * on 2026-11-28, warning of permanent suspension). So the line here is 2%, once at least 2 people have opted out.
  */
-export function brakeTripped(sent: number, stops: number, limit = 0.04, minSent = 25, minStops = 5): boolean {
+export function brakeTripped(sent: number, stops: number, limit = 0.02, minSent = 25, minStops = 2): boolean {
   return sent >= minSent && stops >= minStops && stops / sent > limit;
 }
 
@@ -86,16 +87,16 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
   if (env.START_ON && today < env.START_ON) return { skipped: `waiting for the start date ${env.START_ON}` };
   if (isBlackout(env.BLACKOUT_DATES, today)) return { skipped: `no sending today (${today} is a day off)` };
   // Opt out brake: carriers and GoHighLevel suspend numbers whose opt out rate runs high (a healthy rate is under 2%).
-  // If more than 4% of the last 3 days' promo texts ended in STOP, and at least 5 people did, sending switches itself off and the team is told.
+  // If more than 2% of the last 3 days' promo texts ended in STOP, and at least 2 people did, sending switches itself off and the team is told.
   const recent = await sb<{ contact_id: string }[]>(env, "GET", `messages?campaign=eq.${encodeURIComponent(campaign)}&status=eq.sent&sent_at=gte.${brakeSince(now, env.BRAKE_FROM)}&select=contact_id&limit=1000`);
   if (recent.length) {
     const ids = [...new Set(recent.map((r) => r.contact_id))];
     const stops = (await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${ids.slice(0, 300).map(encodeURIComponent).join(",")})&select=contact_id`)).length;
-    if (brakeTripped(ids.length, stops, Number(env.OPTOUT_BRAKE ?? 0.04))) {
+    if (brakeTripped(ids.length, stops, Number(env.OPTOUT_BRAKE ?? 0.02))) {
       const { saveSetting } = await import("./settings");
       await saveSetting(env, "SENDING_ENABLED", "false");
       const { alertTeam } = await import("./convo");
-      await alertTeam(env, `From The Partridge Standard app: promo texts paused themselves. ${stops} of the last ${ids.length} people replied STOP (${Math.round((stops / ids.length) * 100)}%). This is the app being careful, not a warning from the phone company. Nothing to do: Roheeni has been told.`).catch(() => undefined);
+      await alertTeam(env, `From The Partridge Standard app: promo texts paused themselves. ${stops} of the last ${ids.length} people replied STOP (${Math.round((stops / ids.length) * 100)}%). The app does this to stay under GoHighLevel's opt out limit. Nothing to do: Roheeni has been told.`).catch(() => undefined);
       return { skipped: `opt out brake: ${stops} of ${ids.length} opted out` };
     }
   }
@@ -103,7 +104,14 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
   const dayStart = new Date(now.getTime() - ms).toISOString();
   const enc = encodeURIComponent(campaign);
 
-  const sentToday = (await sb<{ id: string }[]>(env, "GET", `messages?campaign=eq.${enc}&status=eq.sent&sent_at=gte.${dayStart}&select=id&limit=2000`)).length;
+  const todays = await sb<{ contact_id: string }[]>(env, "GET", `messages?campaign=eq.${enc}&status=eq.sent&sent_at=gte.${dayStart}&select=contact_id&limit=2000`);
+  const sentToday = todays.length;
+  // One STOP from today's texts ends the promo for the day. GoHighLevel watches the rate day by day, and at these volumes a
+  // second STOP would already be over its bar. Tomorrow starts fresh, unless the brake above has paused it.
+  if (sentToday) {
+    const stopsToday = (await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=in.(${[...new Set(todays.map((t) => t.contact_id))].slice(0, 300).map(encodeURIComponent).join(",")})&select=contact_id`)).length;
+    if (stopsToday >= 1) return { skipped: `done for today: ${stopsToday} of today's ${sentToday} replied STOP`, sentToday, cap };
+  }
   const n = planBatch({ cap, sentToday, msSinceMidnight: ms, startHour: Number(env.QUIET_END_HOUR), endHour: Number(env.QUIET_START_HOUR), maxPerRun: Number(env.BATCH_MAX_PER_RUN ?? 8) });
   if (n === 0) return { skipped: "nothing due this run", sentToday, cap };
 
