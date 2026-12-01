@@ -205,6 +205,16 @@ export function weekOf(now = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** The day an issue goes out: Dunzo on the Wednesday of its week, Santa's Lights on the Friday. Pure. */
+export function sendDay(a: Account, week: string): string {
+  const d = new Date(week + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + (a === "dunzo" ? 2 : 4));
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
+}
+
+/** Weeks with no newsletter (the Monday of each, in NEWSLETTER_SKIP). The Monday run leaves these alone. Pure. */
+export const skipWeek = (list: string | undefined, week: string) => (list ?? "").split(",").map((x) => x.trim()).includes(week);
+
 const rows = (env: Env, a: Account, limit = 3) => sb<{ id: number; body: Saved; created_at: string }[]>(env, "GET", `library?kind=eq.newsletter&company=eq.${a}&select=id,body,created_at&order=id.desc&limit=${limit}`);
 export const newsletters = async (env: Env) => ({ dunzo: await rows(env, "dunzo"), lights: await rows(env, "lights") });
 
@@ -294,14 +304,17 @@ export async function saveNewsletter(env: Env, id: number): Promise<{ templateId
   if (!row) throw new Error("That newsletter was not found");
   if (row.body.problems.length) throw new Error("Fix this first: " + row.body.problems.join(" "));
   const c = credsFor(env, row.company);
-  const name = `Newsletter, week of ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(row.body.week + "T12:00:00Z"))}: ${row.body.issue.subject}`.slice(0, 120);
-  let templateId = row.body.templateId ?? "";
+  const name = `Weekly newsletter, for ${sendDay(row.company, row.body.week)} (written by the app)`;
+  // One template per company, written over each week (owner's decision, 2026-12-01): he copies the code from it into his campaign.
+  let templateId = row.body.templateId ?? (await rows(env, row.company, 12)).map((r) => r.body.templateId).find(Boolean) ?? "";
   if (!templateId) {
     const made = await ghlRaw<Record<string, unknown>>(c, "POST", "/emails/builder", { locationId: c.locationId, title: name, type: "html", updatedBy: "The Partridge Standard" });
     templateId = String(made.redirect ?? made.id ?? made._id ?? (made.template as { id?: string } | undefined)?.id ?? "");
     if (!templateId) throw new Error("GoHighLevel did not return the new email: " + JSON.stringify(made).slice(0, 160));
   }
   await ghlRaw(c, "POST", "/emails/builder/data", { locationId: c.locationId, templateId, updatedBy: "The Partridge Standard", editorType: "html", html: row.body.html, previewText: row.body.issue.preview, dnd: { elements: [], attrs: {}, templateSettings: {} } });
+  // The name says which send it is for, and the subject and preview lines are filled in. Not worth failing the save over.
+  await ghlRaw(c, "PATCH", `/emails/builder/${templateId}`, { locationId: c.locationId, name, subjectLine: row.body.issue.subject, previewText: row.body.issue.preview }).catch(() => undefined);
   await sb(env, "PATCH", `library?id=eq.${id}`, { body: { ...row.body, status: "saved", templateId, savedAt: new Date().toISOString() } }, "return=minimal");
   return { templateId, name };
 }

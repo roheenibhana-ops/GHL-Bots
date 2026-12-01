@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailText, parseIssue, parsePicks, renderIssue, weekOf } from "../src/newsletter";
+import { emailText, parseIssue, parsePicks, renderIssue, sendDay, skipWeek, weekOf } from "../src/newsletter";
 import { SITE_LINKS } from "../src/knowledge";
 
 const RAW = JSON.stringify({ subject: "Your gutters have opinions — loud ones", preview: "Step outside and listen", signoff: "The Dunzo Gutters team", sections: [
@@ -34,5 +34,12 @@ describe("the weekly newsletter", () => {
     expect(emailText("<style>p{}</style><p>Hello&nbsp;<b>there</b></p>")).toBe("Hello there");
     expect(weekOf(new Date("2026-12-03T05:00:00Z"))).toBe("2026-11-30");
     expect(weekOf(new Date("2026-12-07T17:00:00Z"))).toBe("2026-12-07");
+  });
+  it("knows the send day for each company and which weeks to skip", () => {
+    expect(sendDay("dunzo", "2026-12-14")).toBe("Wed, Dec 16");
+    expect(sendDay("lights", "2026-12-14")).toBe("Fri, Dec 18");
+    expect(skipWeek("2026-12-21, 2026-12-28", "2026-12-28")).toBe(true);
+    expect(skipWeek("2026-12-21,2026-12-28", "2027-01-04")).toBe(false);
+    expect(skipWeek(undefined, "2026-12-14")).toBe(false);
   });
 });

@@ -47,6 +47,8 @@ export interface Env {
   FLOWS_LIVE?: string;
   /** The agents brought across from GoHighLevel, each off, approve or auto: "ag_approved:approve,ag_photos:auto". */
   AGENTS_MODE?: string;
+  /** Weeks with no newsletter: the Monday of each, YYYY-MM-DD, comma separated. */
+  NEWSLETTER_SKIP?: string;
   /** Outside calls the live flow runner may use per run. */
   FLOWS_BUDGET?: string;
   /** Dash, the follow up agent: off | approve (drafts wait for you) | auto. */
