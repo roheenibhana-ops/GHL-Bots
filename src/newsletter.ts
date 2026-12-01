@@ -71,6 +71,20 @@ async function candidatePhotos(env: Env, max = 14): Promise<{ url: string; job: 
   return out;
 }
 
+/** The pictures already uploaded to the company's GoHighLevel media library, newest first. The fallback when CompanyCam has nothing usable. */
+async function mediaPhotos(env: Env, a: Account, max = 14): Promise<{ url: string; job: string }[]> {
+  const c = credsFor(env, a);
+  const d = await ghlRaw<{ files?: { url?: string; contentType?: string; name?: string }[] }>(c, "GET", `/medias/files?altId=${c.locationId}&altType=location&type=file&sortBy=createdAt&sortOrder=desc&limit=60`);
+  return (d.files ?? []).filter((f) => f.url && /^image\/(jpe?g|png|webp)$/i.test(f.contentType ?? "")).slice(0, max).map((f) => ({ url: f.url as string, job: "media library" }));
+}
+
+/** This week's pictures: the crew's CompanyCam photos first, and the GoHighLevel media library when none of those will do. */
+async function weeklyPhotos(env: Env, a: Account): Promise<Photo[]> {
+  const fromCrew = await pickPhotos(env, a, await candidatePhotos(env).catch(() => []));
+  if (fromCrew.length) return fromCrew;
+  return pickPhotos(env, a, await mediaPhotos(env, a).catch(() => []));
+}
+
 /** Reads the photo chooser's answer. Pure. */
 export function parsePicks(raw: string, count: number): { photo: number; caption: string }[] {
   const m = raw.match(/\[[\s\S]*\]/);
@@ -85,7 +99,7 @@ async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string
   const content: Exclude<Turn["content"], string> = [];
   pool.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
   content.push({ type: "text", text: "Choose now." });
-  const system = `You choose photos for the weekly email newsletter of ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter, roof and exterior cleaning" : "Christmas and permanent lighting"} company. These are the crew's own recent job photos. Pick up to 3 that would look good in the newsletter and clearly show ${a === "dunzo" ? "gutters, roofs, downspouts, or the crew at work on them" : "lights on a home, or the crew installing them"}. NEVER pick a photo that shows a person's face, a house number, a street sign, a licence plate, paperwork, a form or a screen, and never a blurry or dark one. If none are right, pick none. Reply with ONLY a JSON list like [{"photo": 2, "caption": "A short friendly caption"}]. Captions: under 12 words, describe only what is visible, never name a person or a place, no dashes or hyphens.`;
+  const system = `You choose photos for the weekly email newsletter of ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter, roof and exterior cleaning" : "Christmas and permanent lighting"} company. These are the company's own pictures: recent job photos from the crew, or pictures from its media library. Pick up to 3 that would look good in the newsletter and clearly show ${a === "dunzo" ? "gutters, roofs, downspouts, or the crew at work on them" : "lights on a home, or the crew installing them"}. NEVER pick a photo that shows a person's face, a house number, a street sign, a licence plate, paperwork, a form or a screen, and never a blurry or dark one. If none are right, pick none. Reply with ONLY a JSON list like [{"photo": 2, "caption": "A short friendly caption"}]. Captions: under 12 words, describe only what is visible, never name a person or a place, no dashes or hyphens.`;
   const raw = await runAgent(env, { name: "report", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content }]).catch((e) => "ERROR " + (e as Error).message);
   if (why) why.push(raw.slice(0, 300));
   return parsePicks(raw, pool.length).map((p) => ({ url: pool[p.photo - 1].url, caption: p.caption }));
@@ -96,7 +110,9 @@ export async function photoLook(env: Env, a: Account) {
   const pool = await candidatePhotos(env).catch((e) => { throw new Error("CompanyCam: " + (e as Error).message); });
   const why: string[] = [];
   const picked = await pickPhotos(env, a, pool, why);
-  return { offered: pool.length, jobs: [...new Set(pool.map((p) => p.job))], sample: pool.slice(0, 2).map((p) => p.url), picked, said: why[0] ?? "" };
+  const media = picked.length ? [] : await mediaPhotos(env, a).catch(() => []);
+  const fromMedia = picked.length ? [] : await pickPhotos(env, a, media, why);
+  return { offered: pool.length, jobs: new Set(pool.map((p) => p.job)).size, picked, mediaOffered: media.length, fromMedia, said: why };
 }
 
 // ---------- Writing ----------
@@ -170,7 +186,7 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
   const week = weekOf();
   if (!opts.force && (await rows(env, a, 1))[0]?.body.week === week) return { status: "already written this week" };
   const past = await pastIssues(env, a);
-  const photos = opts.photos ?? (await pickPhotos(env, a, await candidatePhotos(env).catch(() => [])));
+  const photos = opts.photos ?? (await weeklyPhotos(env, a));
   const live = await loadAgent(env, WRITER[a]);
   const system = [
     `You write the weekly email newsletter for ${NAME[a]}, a Sacramento area company run by Clark. Its sister company is ${a === "dunzo" ? "Santa's Lights (Christmas and permanent lighting)" : "Dunzo Gutters (gutters, roofs and exterior cleaning)"}.`,
@@ -220,7 +236,7 @@ export async function draftNewsletter(env: Env, a: Account, opts: { force?: bool
 export async function addPhotos(env: Env, id: number): Promise<{ added: number }> {
   const [row] = await sb<{ id: number; company: Account; body: Saved }[]>(env, "GET", `library?id=eq.${id}&kind=eq.newsletter&select=id,company,body`);
   if (!row) throw new Error("That newsletter was not found");
-  const photos = await pickPhotos(env, row.company, await candidatePhotos(env));
+  const photos = await weeklyPhotos(env, row.company);
   if (!photos.length) return { added: 0 };
   const issue: Issue = { ...row.body.issue, sections: row.body.issue.sections.map((s, i) => ({ ...s, photo: i < photos.length ? i + 1 : null })) };
   await sb(env, "PATCH", `library?id=eq.${id}`, { body: { ...row.body, issue, photos, html: renderIssue(row.company, issue, photos), status: "draft" } }, "return=minimal");
