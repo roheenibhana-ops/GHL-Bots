@@ -52,21 +52,23 @@ async function pastIssues(env: Env, a: Account, full = 4): Promise<{ subjects: s
 }
 
 // ---------- Real job photos ----------
+/** url is a small copy for choosing; big is the full size one that goes in the email (CompanyCam's small copy is only 300 wide). */
+type Cand = { url: string; job: string; big?: string };
 /**
  * The crew's most recent photos across every job, a few per job, for the chooser to look through.
  * Read from the company wide photo list, because most recent projects are new clients with no photos yet.
  */
-async function candidatePhotos(env: Env, max = 14): Promise<{ url: string; job: string }[]> {
+async function candidatePhotos(env: Env, max = 14): Promise<Cand[]> {
   if (!ccToken(env)) return [];
   const r = (await ccGet<{ data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[]>(env, "/photos", { per_page: 60 })) as { data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[];
-  const out: { url: string; job: string }[] = [];
+  const out: Cand[] = [];
   const per = new Map<string, number>();
   for (const ph of Array.isArray(r) ? r : r.data ?? []) {
     const job = String(ph.project_id ?? "");
     const url = photoUrl(ph, "view");
     if (!url || (per.get(job) ?? 0) >= 3 || out.length >= max) continue;
     per.set(job, (per.get(job) ?? 0) + 1);
-    out.push({ url, job });
+    out.push({ url, job, big: photoUrl(ph, "full") ?? url });
   }
   return out;
 }
@@ -75,28 +77,28 @@ async function candidatePhotos(env: Env, max = 14): Promise<{ url: string; job: 
  * Photos from this company's own recent customers: the people who just had a job finished, approved a quote or were sent
  * one, looked up in CompanyCam by name. This keeps gutter photos in the gutter newsletter and lights in the lights one.
  */
-async function customerPhotos(env: Env, a: Account, max = 14): Promise<{ url: string; job: string }[]> {
+async function customerPhotos(env: Env, a: Account, max = 14): Promise<Cand[]> {
   if (!ccToken(env)) return [];
   const since = new Date(Date.now() - 45 * 86_400_000).toISOString();
   const runs = await sb<{ subject: string; flow: string }[]>(env, "GET", `flow_runs?account=eq.${a}&flow=in.(job_completed,quote_approved,quote_sent)&created_at=gte.${since}&select=subject,flow&order=created_at.desc&limit=200`);
   // Finished jobs first: they are the ones with after photos.
   const rank = (f: string) => (f === "job_completed" ? 0 : f === "quote_approved" ? 1 : 2);
   const names = [...new Set(runs.sort((x, y) => rank(x.flow) - rank(y.flow)).map((r) => r.subject.replace(/\s+/g, " ").trim()).filter((n) => n.split(" ").length >= 2))].slice(0, 8);
-  const out: { url: string; job: string }[] = [];
+  const out: Cand[] = [];
   for (const name of names) {
     if (out.length >= max) break;
     const hit = (await ccSearchProjects(env, name).catch(() => [])).find((p) => p.name.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase() && (p.photo_count ?? 1) > 0);
     if (!hit) continue;
-    for (const ph of (await ccProjectPhotos(env, hit.id, 12).catch(() => [])).slice(0, 4)) { const url = photoUrl(ph, "view"); if (url && out.length < max) out.push({ url, job: hit.id }); }
+    for (const ph of (await ccProjectPhotos(env, hit.id, 12).catch(() => [])).slice(0, 4)) { const url = photoUrl(ph, "view"); if (url && out.length < max) out.push({ url, job: hit.id, big: photoUrl(ph, "full") ?? url }); }
   }
   return out;
 }
 
 /** The pictures already uploaded to the company's GoHighLevel media library, newest first. The fallback when CompanyCam has nothing usable. */
-async function mediaPhotos(env: Env, a: Account, max = 14): Promise<{ url: string; job: string }[]> {
+async function mediaPhotos(env: Env, a: Account, max = 14): Promise<Cand[]> {
   const c = credsFor(env, a);
-  const d = await ghlRaw<{ files?: { url?: string; contentType?: string; name?: string }[] }>(c, "GET", `/medias/files?altId=${c.locationId}&altType=location&type=file&sortBy=createdAt&sortOrder=desc&limit=60`);
-  return (d.files ?? []).filter((f) => f.url && /^image\/(jpe?g|png|webp)$/i.test(f.contentType ?? "")).slice(0, max).map((f) => ({ url: f.url as string, job: "media library" }));
+  const d = await ghlRaw<{ files?: { url?: string; contentType?: string; name?: string; size?: number }[] }>(c, "GET", `/medias/files?altId=${c.locationId}&altType=location&type=file&sortBy=createdAt&sortOrder=desc&limit=60`);
+  return (d.files ?? []).filter((f) => f.url && /^image\/(jpe?g|png|webp)$/i.test(f.contentType ?? "") && (f.size ?? 0) < 1_500_000).slice(0, max).map((f) => ({ url: f.url as string, job: "media library" }));
 }
 
 /** This week's pictures: recent customers' job photos in CompanyCam, then the crew's latest photos, then the GoHighLevel media library. */
@@ -117,7 +119,7 @@ export function parsePicks(raw: string, count: number): { photo: number; caption
   } catch { return []; }
 }
 
-async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string }[], why?: string[]): Promise<Photo[]> {
+async function pickPhotos(env: Env, a: Account, pool: Cand[], why?: string[]): Promise<Photo[]> {
   if (!pool.length) return [];
   const content: Exclude<Turn["content"], string> = [];
   pool.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
@@ -125,7 +127,7 @@ async function pickPhotos(env: Env, a: Account, pool: { url: string; job: string
   const system = `You choose photos for the weekly email newsletter of ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter, roof and exterior cleaning" : "Christmas and permanent lighting"} company. These are the company's own pictures: recent job photos from the crew, or pictures from its media library. Pick up to 3 that would look good in the newsletter and clearly show ${a === "dunzo" ? "gutters, roofs, downspouts, or the crew at work on them" : "lights on a home, or the crew installing them"}. NEVER pick a photo that shows a person's face, a house number, a street sign, a licence plate, paperwork, a form or a screen, and never a blurry or dark one. If none are right, pick none. Reply with ONLY a JSON list like [{"photo": 2, "caption": "A short friendly caption"}]. Captions: under 12 words, describe only what is visible, never name a person or a place, no dashes or hyphens.`;
   const raw = await runAgent(env, { name: "report", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content }]).catch((e) => "ERROR " + (e as Error).message);
   if (why) why.push(raw.slice(0, 300));
-  return parsePicks(raw, pool.length).map((p) => ({ url: pool[p.photo - 1].url, caption: p.caption }));
+  return parsePicks(raw, pool.length).map((p) => ({ url: pool[p.photo - 1].big ?? pool[p.photo - 1].url, caption: p.caption }));
 }
 
 /** Read only: which crew photos were on offer and which were chosen, to see why an issue has none. */
