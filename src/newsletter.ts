@@ -20,7 +20,7 @@ const WRITER: Record<Account, string> = { dunzo: "scoop", lights: "comet" };
 /** Brand details taken from the newsletters already going out. */
 const BRAND: Record<Account, { logo: string; ink: string; accent: string; accentInk: string; soft: string; head: string }> = {
   dunzo: { logo: "https://storage.googleapis.com/msgsndr/02Q5MMKL3qGBswKENNYj/media/68940e8a7ec10e725c8adedc.png", ink: "#0b1d38", accent: "#ffbc00", accentInk: "#0b1d38", soft: "#eef2f8", head: "#ffffff" }, // the Dunzo logo is dark, so its header is white
-  lights: { logo: "https://storage.googleapis.com/msgsndr/uMVeCb8cHxW6gdPcP8Oq/media/689426417ec10e43598d61e1.png", ink: "#0b1d38", accent: "#d62828", accentInk: "#ffffff", soft: "#f0f4f8", head: "#0b1d38" },
+  lights: { logo: "https://storage.googleapis.com/msgsndr/uMVeCb8cHxW6gdPcP8Oq/media/689426417ec10e43598d61e1.png", ink: "#0b1d38", accent: "#d62828", accentInk: "#ffffff", soft: "#f0f4f8", head: "#ffffff" }, // white too: the logo did not show on navy
 };
 
 export interface Section { heading: string; paragraphs: string[]; bullets?: string[]; photo?: number | null; button?: { label: string; url: string } | null }
