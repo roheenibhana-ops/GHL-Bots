@@ -545,6 +545,17 @@ export default {
       const creds = credsFor(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo");
       try { return json({ ok: true, data: await ghlRaw(creds, "GET", path.replace("{loc}", creds.locationId)) }); } catch (e) { return json({ ok: false, error: (e as Error).message.slice(0, 400) }); }
     }
+    // One write against GoHighLevel's email endpoints only, to find out what they accept. Admin only.
+    if (url.pathname === "/admin/ghl/email-try" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; method?: string; path?: string; body?: unknown };
+      const path = String(b.path ?? "");
+      if (!path.startsWith("/emails/") || path.includes("..") || !["POST", "PUT", "PATCH"].includes(String(b.method))) return json({ error: "only POST, PUT or PATCH under /emails/" }, 400);
+      const { ghlRaw } = await import("./ghl");
+      const creds = credsFor(env, b.account === "lights" ? "lights" : "dunzo");
+      const body = JSON.parse(JSON.stringify(b.body ?? {}).replace(/\{loc\}/g, creds.locationId));
+      try { return json({ ok: true, data: await ghlRaw(creds, String(b.method), path.replace("{loc}", creds.locationId), body) }); } catch (e) { return json({ ok: false, error: (e as Error).message.slice(0, 500) }); }
+    }
     // Fills in the name on conversations that have none (people who only ever sent STOP), so the inbox shows who they are.
     if (url.pathname === "/admin/fix-names" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
