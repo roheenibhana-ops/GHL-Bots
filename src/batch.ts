@@ -95,7 +95,7 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
       const { saveSetting } = await import("./settings");
       await saveSetting(env, "SENDING_ENABLED", "false");
       const { alertTeam } = await import("./convo");
-      await alertTeam(env, `Promo texts paused automatically: ${stops} of the last ${ids.length} people texted replied STOP (${Math.round((stops / ids.length) * 100)}%). Above 2% risks the number being suspended. Check the list before switching sending back on.`).catch(() => undefined);
+      await alertTeam(env, `From The Partridge Standard app: promo texts paused themselves. ${stops} of the last ${ids.length} people replied STOP (${Math.round((stops / ids.length) * 100)}%). This is the app being careful, not a warning from the phone company. Nothing to do: Roheeni has been told.`).catch(() => undefined);
       return { skipped: `opt out brake: ${stops} of ${ids.length} opted out` };
     }
   }
