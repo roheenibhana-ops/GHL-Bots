@@ -60,7 +60,7 @@ type Cand = { url: string; job: string; big?: string };
  */
 async function candidatePhotos(env: Env, max = 14): Promise<Cand[]> {
   if (!ccToken(env)) return [];
-  const r = (await ccGet<{ data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[]>(env, "/photos", { per_page: 60 })) as { data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[];
+  const r = (await ccGet<{ data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[]>(env, "/photos", { limit: 60 })) as { data?: (CcPhoto & { project_id?: string })[] } | (CcPhoto & { project_id?: string })[];
   const out: Cand[] = [];
   const per = new Map<string, number>();
   for (const ph of Array.isArray(r) ? r : r.data ?? []) {

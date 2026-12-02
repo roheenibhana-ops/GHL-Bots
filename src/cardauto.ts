@@ -57,7 +57,7 @@ export async function autoReadCards(env: Env): Promise<Record<string, unknown>> 
   if (!ccToken(env)) return { skipped: "CompanyCam is not connected" };
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOREAD === "off") return { skipped: "off" };
   const { id, w } = await getWatch(env);
-  const r = (await ccGet<{ data?: Photo[] } | Photo[]>(env, "/photos", { per_page: 50 })) as { data?: Photo[] } | Photo[];
+  const r = (await ccGet<{ data?: Photo[] } | Photo[]>(env, "/photos", { limit: 50 })) as { data?: Photo[] } | Photo[];
   const list = (Array.isArray(r) ? r : r.data ?? []).map((p) => ({ id: p.id, project: String(p.project_id ?? ""), at: when(p.created_at ?? p.captured_at), url: photoUrl(p, "view") ?? "" })).filter((p) => p.url);
   const step = watchStep(w, list, Date.now());
   const out: Record<string, unknown> = { waiting: Object.keys(step.w.pending).length };
