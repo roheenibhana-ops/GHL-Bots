@@ -942,6 +942,8 @@ export default {
       // run's outside calls, so on the rare minute a card is read, the flows wait for the next minute.
       const cards = await (await import("./cardauto")).autoReadCards(env).catch(() => ({} as Record<string, unknown>));
       if (cards.read) return;
+      // A card read on an earlier minute goes straight on to its draft quote and the email to the team. That takes a whole run too.
+      if (await (await import("./cardauto")).autoQuoteNext(env).catch(() => null)) return;
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);
