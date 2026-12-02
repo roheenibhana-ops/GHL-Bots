@@ -31,3 +31,14 @@ it("writes the customer email in house style and keeps the link whole", async ()
   const words = html.replace(/<[^>]+>/g, " ").replace(/https:\S+/g, "");
   expect(words).not.toMatch(/[‒-―]|\w-\w/);
 });
+
+it("sends the checkup straight away for a visit only to quote, and waits for the close when a job is on", async () => {
+  const { jobState } = await import("../src/cardauto");
+  const now = Date.parse("2026-12-02T20:00:00Z"), h = 3600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  expect(jobState([], now)).toBe("send");
+  expect(jobState([{ jobStatus: "archived", startAt: iso(now - 300 * 24 * h), completedAt: iso(now - 299 * 24 * h) }], now)).toBe("send");
+  expect(jobState([{ jobStatus: "today", startAt: iso(now - 2 * h), completedAt: null }], now)).toBe("wait");
+  expect(jobState([{ jobStatus: "requires_invoicing", startAt: iso(now - 3 * h), completedAt: iso(now - h) }], now)).toBe("send");
+  expect(jobState([{ jobStatus: "upcoming", startAt: iso(now + 30 * 24 * h), completedAt: null }], now)).toBe("send");
+});
