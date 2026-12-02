@@ -61,14 +61,15 @@ export interface CardQuotePlan {
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
-export async function cardQuote(env: Env, id: string, create: boolean, origin: string): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
+export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc) throw new Error("Card not found");
   const problems: string[] = [];
   if (rc.quote?.id) problems.push(`A draft quote was already made from this card (#${rc.quote.quoteNumber}).`);
   if (rc.status !== "checked") problems.push("Mark the card as checked first, so a person has looked over what was read.");
   const priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
-  if (priced.needs.length) problems.push("The price is not finished: " + priced.needs.join(" "));
+  // partial: quote what can be priced and leave the rest off, named in the team note (used when no person is in the loop).
+  if (priced.needs.length && !opts.partial) problems.push("The price is not finished: " + priced.needs.join(" "));
   const lines = spreadExtras(quoteLines(priced, rc.card.grades), priced);
   if (!lines.length) problems.push("Nothing on the card to quote.");
 
@@ -128,6 +129,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     `Made by the app from the report card dated ${rc.card.date ?? "unknown"} (CompanyCam job ${rc.project_id}). Draft only, not sent.`,
     priced.management.length ? "Not in this quote, needs a manager: " + priced.management.join(" ") : "",
     rc.flags?.length ? "Card flags: " + rc.flags.join(" ") : "",
+    priced.needs.length ? "LEFT OFF this quote because a number is missing: " + priced.needs.join(" ") + " Add those lines by hand before sending." : "",
     priced.notes.length ? "Pricing notes: " + priced.notes.join(" ") : "",
     link ? "" : "The customer checkup link is not approved yet, so it is not in the quote message.",
   ].filter(Boolean).join("\n");

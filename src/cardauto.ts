@@ -189,14 +189,12 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   const rc = withPhotos ?? rc0;
   const flags = rc.flags?.length ? ["Check before sending:", ...rc.flags.map((f) => "- " + f)] : [];
   const priced = priceCard(rc.card, RC.cleanFacts(rc.quote_facts ?? {}));
-  if (priced.needs.length) {
-    const sent = await emailTeam(env, `Report card for ${job} needs a number before it can be quoted`, [`The crew's report card for ${job} (${cardDate}) was read, but the app cannot price it yet.`, "Still needed:", ...priced.needs.map((n) => "- " + n), "Type it in at the Price step on Job reports, or ask the tech to write it on the card and photograph it again.", ...flags, see], to);
-    return { job, quoted: false, why: priced.needs, email: sent };
-  }
+  // A missing number does not stop the quote: what can be priced is quoted, and the email says what was left off.
+  const missing = priced.needs.length ? ["Left off the quote because a number is missing. Add these by hand before sending:", ...priced.needs.map((n) => "- " + n)] : [];
   await CQ.shareCard(env, id, true);
-  const r = await CQ.cardQuote(env, id, true, ORIGIN(env)).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
+  const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   if (!r.quote) {
-    const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...flags, see], to);
+    const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
   }
   const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -206,6 +204,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     `Open it in Jobber, read it, and send it: ${r.quote.jobberWebUri}`,
     ...r.plan.lines.map((l) => `- ${l.name}: ${usd(l.unitPrice)}`),
     ...(r.plan.notIncluded.length ? ["Not on the quote, needs a price from Clark:", ...r.plan.notIncluded.map((x) => "- " + x)] : []),
+    ...missing,
     ...flags,
     `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} attached to the quote's internal note.`,
   ], to);
