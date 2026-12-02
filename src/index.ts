@@ -833,6 +833,16 @@ export default {
         return json({ hits: hits.length, clients: out });
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Quotes still waiting on the customer, read only. One page of 40 a call; pass ?after= for the next.
+    if (url.pathname === "/admin/jobber/quotes-waiting") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const account = jobberAccount();
+      if (!account) return json({ error: "add ?account=lights or ?account=dunzo" }, 400);
+      const { gql } = await import("./jobber");
+      try {
+        return json(await gql(env, account, `query($after: String) { quotes(filter: { status: awaiting_response }, first: 40, after: $after) { totalCount pageInfo { endCursor hasNextPage } nodes { id quoteNumber title sentAt createdAt clientHubUri clientHubViewedAt jobberWebUri amounts { total } client { name firstName isArchived emails { address primary } } } } }`, { after: url.searchParams.get("after") }));
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
