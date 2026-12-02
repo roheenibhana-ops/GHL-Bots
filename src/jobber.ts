@@ -187,3 +187,17 @@ export async function listQuoteTemplates(env: Env, account: Account): Promise<Qu
     `{ quoteTemplates(first: 25) { nodes { id name message disclaimer requiredDeposit { rate type } lineItems(first: 20) { nodes { name description quantity unitPrice optional } } } } }`);
   return d.quoteTemplates.nodes;
 }
+
+export interface JobberProduct { id: string; name: string; description: string | null; defaultUnitCost: number; category: string; visible: boolean | null }
+/** The Products and Services list, as set up in Jobber. Read only. */
+export async function listProducts(env: Env, account: Account): Promise<JobberProduct[]> {
+  const out: JobberProduct[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 6; page++) {
+    const d: { products: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: JobberProduct[] } } = await gql(env, account, `query($after: String) { products(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id name description defaultUnitCost category visible } } }`, { after });
+    out.push(...d.products.nodes);
+    if (!d.products.pageInfo.hasNextPage) break;
+    after = d.products.pageInfo.endCursor;
+  }
+  return out;
+}

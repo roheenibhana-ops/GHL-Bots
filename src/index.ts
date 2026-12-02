@@ -747,6 +747,13 @@ export default {
       if (!account) return json({ error: "add ?account=lights or ?account=dunzo" }, 400);
       try { return json({ account, jobber: await gql(env, account, "{ account { id name } }") }); } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Read only: the company's Products and Services list in Jobber.
+    if (url.pathname === "/admin/jobber/products") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const account = jobberAccount();
+      if (!account) return json({ error: "add ?account=lights or ?account=dunzo" }, 400);
+      try { return json({ account, products: await (await import("./jobber")).listProducts(env, account) }); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/templates") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
