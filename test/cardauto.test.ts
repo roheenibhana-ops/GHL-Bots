@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { checkupText, waitingLine, watchStep } from "../src/cardauto";
+
+it("waits for a job to go quiet before reading its new photos, oldest job first", () => {
+  const now = 1_000_000_000_000, min = 60_000;
+  const w = { since: now - 60 * min, pending: {} };
+  const photos = [{ id: "a", project: "J1", at: now - 30 * min, url: "u1" }, { id: "b", project: "J1", at: now - 20 * min, url: "u2" }, { id: "c", project: "J2", at: now - 3 * min, url: "u3" }, { id: "old", project: "J3", at: now - 90 * min, url: "u4" }];
+  const s = watchStep(w, photos, now);
+  expect(s.ready).toBe("J1");
+  expect(s.w.pending.J1.photos).toEqual(["u1", "u2"]);
+  expect(s.w.pending.J2).toBeTruthy();
+  expect(s.w.pending.J3).toBeUndefined();
+  expect(s.w.since).toBe(now - 3 * min);
+  expect(watchStep({ since: now, pending: {} }, photos, now).ready).toBeNull();
+});
+
+it("words the reminder and the checkup text plainly, with no dashes or hyphens", () => {
+  expect(waitingLine(["Checked", "Checked", "Priced", null])).toBe("2 to check, 1 to price");
+  const t = checkupText("Sam", "https://x.dev/c/abc123");
+  expect(t).toBe("Hi Sam, here is your home checkup from Dunzo Gutters, with photos of what we found: https://x.dev/c/abc123 The Dunzo Gutters team");
+  expect(checkupText(null, "https://x.dev/c/abc123").startsWith("Hi, here is")).toBe(true);
+  expect(t.replace(/https?:\S+/, "")).not.toMatch(/[\u2013\u2014-]/);
+});

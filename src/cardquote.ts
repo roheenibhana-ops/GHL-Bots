@@ -9,7 +9,7 @@ import type { Env } from "./types";
 
 /**
  * A Jobber DRAFT quote from a priced report card. One line per part of the home, every line optional so the
- * customer picks, and problems graded C, D or F marked recommended. The card's flags and the chosen photos go in an
+ * customer picks, and every line starts ticked (owner's decision, 2026-12-02): the customer unticks what they do not want. The card's flags and the chosen photos go in an
  * internal note for the team. Only an existing Jobber client is used. Nothing is ever sent: the quote stays a draft
  * until a person sends it from Jobber.
  */
@@ -31,7 +31,7 @@ export function quoteLines(priced: PricedCard, grades: Record<string, string | n
     const detail = g.lines.filter((l) => !/minimum/i.test(l.item) && l.amount >= 0).map((l) => (l.unit ? `${l.item}: ${l.qty} ${l.unit}` : l.item));
     const min = g.minimumApplied && !/shown until/.test(g.minimumApplied) ? ` Price includes the ${g.minimumApplied.replace(/^\$\d+ /, "")}.` : "";
     const grade = grades[GROUP_AREA[g.group] ?? ""];
-    return { name: g.group, description: clean(detail.join(". ") + "." + min + (g.later ? " Our tech suggested this for later." : "")), quantity: 1, unitPrice: g.subtotal, saveToProductsAndServices: false as const, optional: true as const, recommended: !!grade && ["C", "D", "F"].includes(grade) };
+    return { name: g.group, description: clean(detail.join(". ") + "." + min + (g.later ? " Our tech suggested this for later." : "")), quantity: 1, unitPrice: g.subtotal, saveToProductsAndServices: false as const, optional: true as const, recommended: true };
   });
 }
 

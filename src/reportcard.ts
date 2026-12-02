@@ -34,6 +34,8 @@ export interface CardData {
   recommendations: Recommendation[];
   photoOfBothSidesTaken: boolean | null;
   unclear: string[];
+  /** The home's size, when the tech wrote it on the card. The price needs it. */
+  home?: { stories: 1 | 2 | null; homeSqft: number | null; roofSqft: number | null };
 }
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
@@ -69,7 +71,16 @@ export function cleanCard(x: Record<string, unknown>): CardData {
     recommendations: recs,
     photoOfBothSidesTaken: typeof x.photoOfBothSidesTaken === "boolean" ? x.photoOfBothSidesTaken : null,
     unclear: (Array.isArray(x.unclear) ? x.unclear : []).map(str).filter((s): s is string => !!s).slice(0, 8),
+    home: cleanHome(x.home ?? x),
   };
+}
+
+/** The home's size as written on the card: stories (1 or 2), home square feet and roof square feet. Pure. */
+export function cleanHome(v: unknown): NonNullable<CardData["home"]> {
+  const h = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const sq = (n: unknown, max: number) => { const k = num(typeof n === "string" ? n.replace(/[, ]|sq\.?\s*ft\.?|sqft/gi, "") : n); return k && k >= 200 && k <= max ? Math.round(k) : null; };
+  const st = Number(h.stories);
+  return { stories: st === 1 || st === 2 ? st : null, homeSqft: sq(h.homeSqft, 20000), roofSqft: sq(h.roofSqft, 30000) };
 }
 
 /** Things a person should look at before the card is used: grades and recommendations that disagree, and gaps. Pure. */
@@ -87,6 +98,7 @@ export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): str
   if (hasFront && !c.nextVisit) out.push("No next visit ticked.");
   if (c.nextVisit === "Both" || c.nextVisit === "unclear") out.push("Next visit is unclear.");
   if (hasBack && c.photoOfBothSidesTaken === false) out.push("Photo of both sides taken is not ticked.");
+  if ((hasFront || hasBack) && !c.home?.stories && !c.home?.homeSqft) out.push("No home size on the card (stories and square feet). The price needs it: ask the tech, or type it in at the Price step.");
   const seen = new Set(out.map((x) => x.toLowerCase().slice(0, 30)));
   return [...out, ...c.unclear.filter((u) => !seen.has(u.toLowerCase().slice(0, 30)))];
 }
@@ -133,7 +145,8 @@ export function pairSides(sides: Side[], takenAt: (photo: number) => number, win
 /** One card from its two sides. Pure. */
 export function joinSides(front: Side | null, back: Side | null): CardData {
   const f = front?.data ?? {}, b = back?.data ?? {};
-  return cleanCard({ ...f, recommendations: b.recommendations, photoOfBothSidesTaken: b.photoOfBothSidesTaken, unclear: [...(Array.isArray(f.unclear) ? f.unclear : []), ...(Array.isArray(b.unclear) ? b.unclear : [])] });
+  const fh = cleanHome(f.home ?? f), bh = cleanHome(b.home ?? b);
+  return cleanCard({ ...f, home: { stories: fh.stories ?? bh.stories, homeSqft: fh.homeSqft ?? bh.homeSqft, roofSqft: fh.roofSqft ?? bh.roofSqft }, recommendations: b.recommendations, photoOfBothSidesTaken: b.photoOfBothSidesTaken, unclear: [...(Array.isArray(f.unclear) ? f.unclear : []), ...(Array.isArray(b.unclear) ? b.unclear : [])] });
 }
 
 function system(): string {
@@ -151,10 +164,11 @@ function system(): string {
     "- Copy handwriting exactly as written, fixing only obvious spelling. If a number in the WHY line is how many (filters, panels, downspouts), also put it in count. Put the Feet number in feet.",
     "- Never guess. If something is hard to read or ambiguous, still give your best reading and add a short plain note to unclear saying what to check, like 'Feet could be 306 or 300'.",
     "- Dates are written month day year. Give them as YYYY-MM-DD. A two digit year like 26 means 2026.",
+    "- HOME SIZE. The tech may write the size of the home on either side, on a printed line or by hand in a margin: the number of stories (1 or 2, also written as single story or two story), the home's square feet, and the roof's square feet. Give them in home on whichever side they are written. Only what is written: never work one out from another.",
     "",
     'OUTPUT: one JSON object and nothing else: {"sides":[ one entry per photo that shows a report card ]}.',
-    'A front: {"photo": <number>, "side": "front", "date": "YYYY-MM-DD or null", "tech": "name or null", "servicedToday": ["exact Serviced Today labels that are ticked"], "other": "text after Other or null", "bucketsRemoved": number or null, "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F|NA or null"`).join(", ") + '}, "nextVisit": "Spring|Fall|Both|null", "unclear": ["short notes"]}',
-    'A back: {"photo": <number>, "side": "back", "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "unclear": ["short notes"]}',
+    'A front: {"photo": <number>, "side": "front", "date": "YYYY-MM-DD or null", "tech": "name or null", "servicedToday": ["exact Serviced Today labels that are ticked"], "other": "text after Other or null", "bucketsRemoved": number or null, "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F|NA or null"`).join(", ") + '}, "nextVisit": "Spring|Fall|Both|null", "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "unclear": ["short notes"]}',
+    'A back: {"photo": <number>, "side": "back", "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "unclear": ["short notes"]}',
     "Only list an area in recommendations if something is ticked or written for it. In unclear, only note things that are hard to read: do not point out grades that disagree with recommendations, or blank lines, because the app checks those itself. If no photo is a report card, answer {\"sides\":[]}.",
   ].join("\n");
 }
@@ -181,7 +195,10 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
   const rows = pairSides(sides, taken).map((pr) => {
     const card = joinSides(pr.front, pr.back);
     const front = ph(pr.front), back = ph(pr.back);
-    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front, back, card, flags: cardFlags(card, !!front, !!back), status: "draft", updated_at: now };
+    // The home size the tech wrote goes straight into the pricing facts, so nobody types it in again.
+    const h = card.home;
+    const facts = h && (h.stories || h.homeSqft || h.roofSqft) ? { quote_facts: { stories: h.stories, homeSqft: h.homeSqft, roofSqft: h.roofSqft } } : {};
+    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front, back, card, flags: cardFlags(card, !!front, !!back), status: "draft", updated_at: now, ...facts };
   });
   // Cards from an earlier reading that paired these photos differently are replaced, unless a person checked them.
   const ids = new Set(rows.map((r) => r.id));

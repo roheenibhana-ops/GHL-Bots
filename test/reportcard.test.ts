@@ -63,3 +63,13 @@ it("labels job photos and picks the clearest shots of each problem, plus before 
   const chosen = choosePhotos(card, photos).filter((p) => p.chosen).map((p) => p.id);
   expect(chosen).toEqual(["1", "3", "4"]);
 });
+
+import { cleanHome, cleanCard as cc2, cardFlags as cf2 } from "../src/reportcard";
+it("reads the home size the tech wrote on the card, and asks for it when it is missing", () => {
+  expect(cleanHome({ stories: 2, homeSqft: "2,400 sq ft", roofSqft: 3100 })).toEqual({ stories: 2, homeSqft: 2400, roofSqft: 3100 });
+  expect(cleanHome({ stories: 3, homeSqft: 50 })).toEqual({ stories: null, homeSqft: null, roofSqft: null });
+  const withSize = cc2({ home: { stories: 1, homeSqft: 1800 }, date: "2026-12-01", nextVisit: "Spring" });
+  expect(withSize.home).toEqual({ stories: 1, homeSqft: 1800, roofSqft: null });
+  expect(cf2(withSize, true, true).some((f) => /home size/i.test(f))).toBe(false);
+  expect(cf2(cc2({ date: "2026-12-01", nextVisit: "Spring" }), true, true).some((f) => /home size/i.test(f))).toBe(true);
+});

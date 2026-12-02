@@ -10,10 +10,10 @@ const card = cleanCard({ grades: { gutters: "A", downspouts: "A", roofCleaning: 
   { area: "Pressure Washing", actions: ["Driveway"] },
 ] });
 
-it("makes one optional line per part of the home, recommended when graded C, D or F", () => {
+it("makes one optional line per part of the home, and every line starts ticked", () => {
   const priced = priceCard(card, { stories: 1, roofSqft: 2400 });
   const lines = quoteLines(priced, card.grades);
-  expect(lines.map((l) => [l.name, l.unitPrice, l.recommended, l.optional])).toEqual([["Gutter guards", 1300, false, true], ["Downspouts", 480, false, true], ["Roof care", 1200, true, true]]);
+  expect(lines.map((l) => [l.name, l.unitPrice, l.recommended, l.optional])).toEqual([["Gutter guards", 1300, true, true], ["Downspouts", 480, true, true], ["Roof care", 1200, true, true]]);
   expect(lines.every((l) => !/[‒-―]|\w-\w/.test(l.description))).toBe(true);
   expect(priced.management[0]).toMatch(/Pressure washing/);
 });
