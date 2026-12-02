@@ -840,8 +840,17 @@ export default {
       if (!account) return json({ error: "add ?account=lights or ?account=dunzo" }, 400);
       const { gql } = await import("./jobber");
       try {
-        return json(await gql(env, account, `query($after: String) { quotes(filter: { status: awaiting_response }, first: 40, after: $after) { totalCount pageInfo { endCursor hasNextPage } nodes { id quoteNumber title sentAt createdAt clientHubUri clientHubViewedAt jobberWebUri amounts { total } client { name firstName isArchived emails { address primary } } } } }`, { after: url.searchParams.get("after") }));
+        return json(await gql(env, account, `query($after: String) { quotes(filter: { status: ${["approved", "converted", "changes_requested"].includes(url.searchParams.get("status") ?? "") ? url.searchParams.get("status") : "awaiting_response"} }, first: 40, after: $after) { totalCount pageInfo { endCursor hasNextPage } nodes { id quoteNumber title sentAt createdAt updatedAt clientHubUri clientHubViewedAt jobberWebUri amounts { total } client { id name firstName isArchived emails { address primary } } } } }`, { after: url.searchParams.get("after") }));
       } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
+    // One last email to customers with a quote still waiting, with their own Jobber quote link. Email only. The owner asked for this send.
+    if (url.pathname === "/admin/jobber/quote-mail" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const account = jobberAccount();
+      if (!account) return json({ error: "add ?account=lights or ?account=dunzo" }, 400);
+      const b = (await req.json()) as { items?: import("./quotemail").QuoteMailIn[]; send?: boolean };
+      try { return json(await (await import("./quotemail")).quoteMailBatch(env, account, Array.isArray(b.items) ? b.items : [], b.send !== true)); }
+      catch (e) { return json({ error: (e as Error).message }, 502); }
     }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
