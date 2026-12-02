@@ -190,7 +190,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   const flags = rc.flags?.length ? ["Check before sending:", ...rc.flags.map((f) => "- " + f)] : [];
   const priced = priceCard(rc.card, RC.cleanFacts(rc.quote_facts ?? {}));
   // A missing number does not stop the quote: what can be priced is quoted, and the email says what was left off.
-  const missing = priced.needs.length ? ["Left off the quote because a number is missing. Add these by hand before sending:", ...priced.needs.map((n) => "- " + n)] : [];
+  const missing = priced.needs.length ? ["A number is missing, so these are left off the quote or shown at the minimum price. Fix them by hand before sending:", ...priced.needs.map((n) => "- " + n)] : [];
   await CQ.shareCard(env, id, true);
   const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   if (!r.quote) {
@@ -247,16 +247,17 @@ type SentCard = ReportCard & { shared?: boolean; share_id?: string | null; quote
  * Jobber closed a job for that client in the last day and a half, the card has its draft quote and approved link, and it
  * is 8am to 8pm in Sacramento. Opt outs are honoured. Returns null when there is nothing to send.
  */
-export async function sendClosedNext(env: Env, w: Watch): Promise<Record<string, unknown> | null> {
+export async function sendClosedNext(env: Env, w: Watch, dryRun = false): Promise<Record<string, unknown> | null> {
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOSEND === "off") return null;
   const now = Date.now();
   const clients = Object.entries(w.closed ?? {}).filter(([, at]) => now - at < CLOSED_FOR).map(([c]) => c);
   if (!clients.length) return null;
-  if (!inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) return null;
+  if (!dryRun && !inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) return null;
   const list = clients.map((c) => `"${c}"`).join(",");
   const since = new Date(now - 7 * 86400_000).toISOString();
   const [rc] = await sb<SentCard[]>(env, "GET", `report_cards?status=eq.checked&shared=is.true&share_id=not.is.null&quote->>clientId=in.(${encodeURIComponent(list)})&quote->>customerSent=is.null&created_at=gte.${since}&order=created_at.asc&limit=1`);
   if (!rc?.quote?.clientId || !rc.share_id) return null;
+  if (dryRun) return { dryRun: true, job: rc.project_name ?? rc.quote.clientName, quote: rc.quote.quoteNumber, link: `${ORIGIN(env)}/c/${rc.share_id}`, text: await sendCheckup(env, rc.id, ORIGIN(env), true).catch((e) => ({ notSent: (e as Error).message })) };
   // Marked before anything is sent, so a checkup can never go to a customer twice.
   const mark = (how: string[]) => sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(rc.id)}`, { quote: { ...rc.quote, customerSent: new Date().toISOString(), customerSentHow: how } }, "return=minimal");
   await mark(["sending"]);
@@ -283,4 +284,11 @@ export async function sendClosedNext(env: Env, w: Watch): Promise<Record<string,
   // The team only hears about it when the customer got nothing.
   if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The checkup for ${job} could not be sent to the customer`, [`The job was closed in Jobber, but the home checkup could not be texted or emailed to the customer.`, ...how.map((x) => "- " + x), `Send them the link yourself: ${link}`]).catch(() => undefined);
   return { job, sent: how };
+}
+
+/** What the job closed send would do right now, without sending. `client` looks at one Jobber client as if their job had just closed. */
+export async function closedLook(env: Env, client?: string): Promise<Record<string, unknown>> {
+  const { w } = await getWatch(env);
+  const closed = client ? { [client]: Date.now() } : w.closed ?? {};
+  return { waiting: Object.keys(closed).length, next: await sendClosedNext(env, { ...w, closed }, true) };
 }

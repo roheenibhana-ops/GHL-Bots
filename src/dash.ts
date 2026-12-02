@@ -361,10 +361,11 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           }
           if (p === "/admin/dash/card-autoread" && req.method === "POST") return json(await (await import("./cardauto")).autoReadCards(env));
           if (p === "/admin/dash/card-autoquote") return json(await (await import("./cardauto")).autoQuote(env, String(b.id ?? ""), Array.isArray((b as { to?: string[] }).to) ? (b as { to?: string[] }).to : undefined));
+          if (p === "/admin/dash/card-closed-look") return json(await (await import("./cardauto")).closedLook(env, (b as { client?: string }).client));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
           if (p === "/admin/dash/card-quote") {
             const CQ = await import("./cardquote");
-            return json(await CQ.cardQuote(env, String(b.id ?? ""), (b as { create?: boolean }).create === true, url.origin));
+            return json(await CQ.cardQuote(env, String(b.id ?? ""), (b as { create?: boolean }).create === true, url.origin, { partial: (b as { partial?: boolean }).partial === true }));
           }
           if (p === "/admin/dash/card-report") {
             const RC = await import("./reportcard");
