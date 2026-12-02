@@ -21,7 +21,7 @@ export function quoteMailHtml(account: Account, first: string | null | undefined
   const b = BRAND[account];
   const name = (first ?? "").trim().split(/\s+/)[0];
   const p = (x: string) => `<p style="margin:0 0 14px">${x}</p>`;
-  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(`Hi${name ? " " + esc(name) : ""}, ${b.line}`)}${p("You can look it over and approve it here:")}${p(`<a href="${link}" style="display:inline-block;background:#b3261e;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See my quote</a>`)}${p("Reply to this email if you want anything changed.")}${p(b.team)}</div>`;
+  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(`Hi${name ? " " + esc(name) : ""}, ${b.line}`)}${p("You can look it over and approve it here:")}${p(`<a href="${link}" style="display:inline-block;background:#b3261e;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See my quote</a>`)}${p("Reply to this email if you want the quote closed out.")}${p(b.team)}</div>`;
 }
 
 type Sent = Record<string, string>;
