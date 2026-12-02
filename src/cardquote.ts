@@ -1,8 +1,8 @@
 import { ccProject } from "./companycam";
-import { findClientsByPhones, gql } from "./jobber";
+import { findClientsByPhones, gql, listProducts } from "./jobber";
 import { addressKey, pickClient } from "./quote";
 import { priceCard, type PricedCard } from "./pricebook";
-import { cleanFacts, type JobPhoto, type ReportCard } from "./reportcard";
+import { cleanFacts, type CardData, type JobPhoto, type ReportCard } from "./reportcard";
 import { normalizePhone } from "./safety";
 import { sb } from "./db";
 import type { Env } from "./types";
@@ -14,7 +14,7 @@ import type { Env } from "./types";
  * until a person sends it from Jobber.
  */
 
-export interface QuoteLineIn { name: string; description: string; quantity: number; unitPrice: number; saveToProductsAndServices: false; optional: true; recommended: boolean }
+export interface QuoteLineIn { name: string; description: string; quantity: number; unitPrice: number; saveToProductsAndServices: false; optional: true; recommended: boolean; productOrServiceId?: string }
 
 const GROUP_AREA: Record<string, string> = { "Gutter cleaning": "gutters", "Gutter guards": "gutters", "New seamless gutters": "gutters", "Gutter repair": "gutters", Downspouts: "downspouts", "Roof care": "roofCleaning", "Solar panels": "solarPanels" };
 /** Customer facing text in Jobber: no dashes or hyphens. */
@@ -25,32 +25,100 @@ export function quoteMessage(when: string, link: string | null): string {
   return clean(`Here are your options from the home checkup on ${when}. Tick the ones you want and approve the quote. Nothing is booked until you say yes.`) + (link ? ` See your full checkup with photos: ${link}` : "");
 }
 
-/** The Jobber line items for a priced card. Each group becomes one optional line with the minimum folded in. Pure. */
-export function quoteLines(priced: PricedCard, grades: Record<string, string | null | undefined>): QuoteLineIn[] {
-  return priced.groups.filter((g) => g.subtotal > 0 && g.group !== "Access" && g.group !== "Travel").map((g) => {
-    const detail = g.lines.filter((l) => !/minimum/i.test(l.item) && l.amount >= 0).map((l) => (l.unit ? `${l.item}: ${l.qty} ${l.unit}` : l.item));
-    const min = g.minimumApplied && !/shown until/.test(g.minimumApplied) ? ` Price includes the ${g.minimumApplied.replace(/^\$\d+ /, "")}.` : "";
-    const grade = grades[GROUP_AREA[g.group] ?? ""];
-    return { name: g.group, description: clean(detail.join(". ") + "." + min + (g.later ? " Our tech suggested this for later." : "")), quantity: 1, unitPrice: g.subtotal, saveToProductsAndServices: false as const, optional: true as const, recommended: true };
-  });
-}
-
-/** Spreads access and travel across the lines, so they are built into the prices as the price book asks. Pure. */
+/** Spreads access and travel across the priced lines, so they are built into the prices as the price book asks. Pure. */
 export function spreadExtras(lines: QuoteLineIn[], priced: PricedCard): QuoteLineIn[] {
   const extra = priced.groups.filter((g) => g.group === "Access" || g.group === "Travel").reduce((t, g) => t + g.subtotal, 0);
-  const base = lines.reduce((t, l) => t + l.unitPrice, 0);
+  const tot = (l: QuoteLineIn) => l.quantity * l.unitPrice;
+  const paid = lines.filter((l) => tot(l) > 0);
+  const base = paid.reduce((t, l) => t + tot(l), 0);
   if (!extra || !base) return lines;
   let left = Math.round(extra * 100) / 100;
-  return lines.map((l, i) => {
-    const add = i === lines.length - 1 ? left : Math.round((extra * l.unitPrice) / base * 100) / 100;
+  return lines.map((l) => {
+    if (!(tot(l) > 0)) return l;
+    const add = l === paid[paid.length - 1] ? left : Math.round((extra * tot(l)) / base * 100) / 100;
     left = Math.round((left - add) * 100) / 100;
-    return { ...l, unitPrice: Math.round((l.unitPrice + add) * 100) / 100 };
+    if (!add) return l;
+    // A line with a quantity becomes one price, so the extra lands to the cent.
+    return { ...l, quantity: 1, unitPrice: Math.round((tot(l) + add) * 100) / 100, description: [l.quantity > 1 ? `Quantity ${l.quantity}.` : "", l.description].filter(Boolean).join("\n") };
   });
+}
+/** Which product on the company's Jobber Products and Services list each kind of work is quoted as (Clark's list, read 2026-12-02). */
+const PRODUCT_FOR: { test: RegExp; product: string }[] = [
+  { test: /7" seamless/i, product: '7" Seamless Gutter Replacement' },
+  { test: /5" seamless/i, product: '5" Seamless Gutter Replacement' },
+  { test: /lock on guard/i, product: "Gutter Guard - Heavy-Duty Lock-On" },
+  { test: /leafblaster/i, product: "Gutter Guard - LeafBlaster Pro Micro-Mesh" },
+  { test: /^gutter cleaning/i, product: "Gutter Cleaning - One time" },
+  { test: /3x4 aluminum downspout/i, product: "3x4 Square Downspout" },
+  { test: /2x3 aluminum downspout/i, product: "2x3 Square Downspout" },
+  { test: /downspout filter/i, product: "Downspout Filter" },
+  { test: /moss removal|roof treatment|roof spot treatment/i, product: "Roof Soft Wash Cleaning" },
+  { test: /solar panel cleaning/i, product: "One-Time Solar Panel Cleaning" },
+];
+/** Work the price book has no price for, but the list has a product for: it goes on the draft at $0 for a person to price. */
+const UNPRICED: Record<string, Record<string, string>> = {
+  "Pressure Washing": { Driveway: "Driveway Cleaning", Walkway: "Walkway & Sidewalk Cleaning", Patio: "Patio Cleaning", House: "One-Time Exterior House Wash" },
+  "Wood Fascia": { "*": "Fascia Board Replacement" },
+};
+export interface ProductIn { id: string; name: string; description: string | null }
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The quote lines, every one chosen from the Jobber Products and Services list, so the name and wording on the quote are
+ * the company's own. One line per priced piece of work, none ticked: the customer ticks what they want.
+ * A minimum, a free item or a discount is folded into the group's first line. Work with no matching product is left off
+ * and named in `unmatched`; work with a product but no price goes on at $0 and is named in `unpriced`. Pure.
+ */
+export function productLines(priced: PricedCard, card: Pick<CardData, "recommendations">, products: ProductIn[]): { lines: QuoteLineIn[]; unmatched: string[]; unpriced: string[] } {
+  const find = (name: string) => products.find((p) => same(p.name, name));
+  const out: QuoteLineIn[] = [], unmatched: string[] = [], unpriced: string[] = [];
+  const line = (p: ProductIn, quantity: number, unitPrice: number, detail: string): QuoteLineIn => ({ name: p.name, description: [detail, p.description ?? ""].filter(Boolean).join("\n"), quantity, unitPrice, saveToProductsAndServices: false as const, optional: true as const, recommended: false, productOrServiceId: p.id });
+  for (const g of priced.groups) {
+    if (g.group === "Access" || g.group === "Travel" || g.subtotal <= 0) continue;
+    const first = out.length;
+    let quoted = 0, skipped = 0;
+    for (const l of g.lines) {
+      const map = PRODUCT_FOR.find((m) => m.test.test(l.item));
+      if (!map) {
+        // A minimum, a free item or a discount is not work: it is folded into the first line below.
+        if (!/minimum|free|plan, 10%/i.test(l.item) && l.amount > 0) { unmatched.push(`${l.item} (${g.group}), $${l.amount}`); skipped += l.amount; }
+        continue;
+      }
+      const p = find(map.product);
+      if (!p) { unmatched.push(`${l.item}: the product "${map.product}" is not on the Jobber list any more`); skipped += l.amount; continue; }
+      const whole = !!l.unit && l.unit !== "sq ft" && Number.isInteger(l.qty) && Math.abs(l.qty * l.rate - l.amount) < 0.005;
+      out.push(whole ? line(p, l.qty, l.rate, "") : line(p, 1, cents(l.amount), l.unit ? `${l.qty} ${l.unit}.` : ""));
+      quoted += l.amount;
+    }
+    // Whatever the group came to beyond its product lines (a minimum, a discount) sits on its first line, as one price.
+    const extra = cents(g.subtotal - quoted - skipped);
+    if (extra && out[first]) {
+      const l = out[first];
+      const min = g.minimumApplied && !/shown until/.test(g.minimumApplied) ? `Price includes the ${g.minimumApplied.replace(/^\$\d+ /, "")}.` : "";
+      out[first] = { ...l, quantity: 1, unitPrice: cents(l.quantity * l.unitPrice + extra), description: [l.quantity > 1 ? `Quantity ${l.quantity}.` : "", min, l.description].filter(Boolean).join("\n") };
+    }
+  }
+  for (const r of card.recommendations) {
+    const m = UNPRICED[r.area];
+    if (!m) continue;
+    for (const a of m["*"] ? ["*"] : r.actions) {
+      const p = m[a] ? find(m[a]) : undefined;
+      if (!p || out.some((l) => l.productOrServiceId === p.id)) continue;
+      out.push(line(p, 1, 0, ""));
+      unpriced.push(p.name);
+    }
+  }
+  return { lines: out, unmatched, unpriced };
 }
 
 export interface CardQuotePlan {
   ok: boolean;
   problems: string[];
+  /** Work with no matching product on the Jobber list: left off the quote. */
+  unmatched?: string[];
+  /** Lines on the quote at $0, for a person to price. */
+  unpriced?: string[];
   client: { id: string; name: string } | null;
   matches: { id: string; name: string }[];
   property: { id: string; street: string } | null;
@@ -70,7 +138,9 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
   // partial: quote what can be priced and leave the rest off, named in the team note (used when no person is in the loop).
   if (priced.needs.length && !opts.partial) problems.push("The price is not finished: " + priced.needs.join(" "));
-  const lines = spreadExtras(quoteLines(priced, rc.card.grades), priced);
+  // Every line comes from the company's own Products and Services list in Jobber.
+  const built = productLines(priced, rc.card, await listProducts(env, "dunzo"));
+  const lines = spreadExtras(built.lines, priced);
   if (!lines.length) problems.push("Nothing on the card to quote.");
 
   // The customer: the CompanyCam job's contact, matched to an existing Jobber client by phone and name.
@@ -118,27 +188,21 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     else problems.push(`The Jobber client has no property at ${street || "the job address"}. Add it in Jobber first.`);
   }
   const photos = ((rc as { job_photos?: JobPhoto[] }).job_photos ?? []).filter((p) => p.chosen);
-  const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length };
+  const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length, unmatched: built.unmatched, unpriced: built.unpriced };
   if (!create || !plan.ok || !client || !property) return { plan };
 
   const link = rc.shared && rc.share_id ? `${origin}/c/${rc.share_id}` : null;
   const when = rc.card.date ? new Date(rc.card.date + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }) : "your visit";
   // The link is added after the clean up: web addresses keep their hyphens.
   const message = quoteMessage(when, link);
-  const team = [
-    `Made by the app from the report card dated ${rc.card.date ?? "unknown"} (CompanyCam job ${rc.project_id}). Draft only, not sent.`,
-    priced.management.length ? "Not in this quote, needs a manager: " + priced.management.join(" ") : "",
-    rc.flags?.length ? "Card flags: " + rc.flags.join(" ") : "",
-    priced.needs.length ? "LEFT OFF this quote because a number is missing: " + priced.needs.join(" ") + " Add those lines by hand before sending." : "",
-    priced.notes.length ? "Pricing notes: " + priced.notes.join(" ") : "",
-    link ? "" : "The customer checkup link is not approved yet, so it is not in the quote message.",
-  ].filter(Boolean).join("\n");
+  // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
+  const team = link ? `Home checkup report card: ${link}` : "Home checkup report card: the link is not ready yet.";
   const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
     `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri } userErrors { message } } }`,
     { a: { clientId: client.id, propertyId: property.id, title: "Home checkup options", message, lineItems: lines,
       notes: [{ message: team, pinned: true, ...(photos.length ? { attachments: photos.slice(0, 10).map((p) => ({ url: p.full })) } : {}) }] } });
   if (!q.quoteCreate.quote) throw new Error("Jobber did not make the quote: " + q.quoteCreate.userErrors.map((e) => e.message).join("; "));
-  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...q.quoteCreate.quote, total: plan.total, at: new Date().toISOString() } }, "return=minimal");
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...q.quoteCreate.quote, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name } }, "return=minimal");
   return { plan, quote: q.quoteCreate.quote };
 }
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quoteLines, quoteMessage, spreadExtras } from "../src/cardquote";
+import { productLines, quoteMessage, spreadExtras, type ProductIn } from "../src/cardquote";
 import { priceCard } from "../src/pricebook";
 import { cleanCard } from "../src/reportcard";
 
@@ -10,23 +10,44 @@ const card = cleanCard({ grades: { gutters: "A", downspouts: "A", roofCleaning: 
   { area: "Pressure Washing", actions: ["Driveway"] },
 ] });
 
-it("makes one optional line per part of the home, and every line starts ticked", () => {
+const products: ProductIn[] = ["Gutter Guard - LeafBlaster Pro Micro-Mesh", "Gutter Guard - Heavy-Duty Lock-On", "Downspout Filter", "Roof Soft Wash Cleaning", "Driveway Cleaning", "Gutter Cleaning - One time"]
+  .map((name, i) => ({ id: "p" + i, name, description: "The company's own wording for " + name }));
+
+it("makes every line from the Jobber products list, and none is ticked", () => {
   const priced = priceCard(card, { stories: 1, roofSqft: 2400 });
-  const lines = quoteLines(priced, card.grades);
-  expect(lines.map((l) => [l.name, l.unitPrice, l.recommended, l.optional])).toEqual([["Gutter guards", 1300, true, true], ["Downspouts", 480, true, true], ["Roof care", 1200, true, true]]);
-  expect(lines.every((l) => !/[‒-―]|\w-\w/.test(l.description))).toBe(true);
-  expect(priced.management[0]).toMatch(/Pressure washing/);
+  const { lines, unmatched, unpriced } = productLines(priced, card, products);
+  expect(lines.map((l) => [l.name, l.quantity * l.unitPrice])).toEqual([["Gutter Guard - LeafBlaster Pro Micro-Mesh", 1300], ["Downspout Filter", 480], ["Roof Soft Wash Cleaning", 1200], ["Driveway Cleaning", 0]]);
+  expect(lines.every((l) => l.optional && !l.recommended && !!l.productOrServiceId)).toBe(true);
+  expect(lines[0].description).toContain("The company's own wording");
+  expect(unmatched).toEqual([]);
+  expect(unpriced).toEqual(["Driveway Cleaning"]);
+});
+
+it("adds up to the price book total, with any minimum folded into the first line", () => {
+  const small = cleanCard({ grades: {}, recommendations: [{ area: "Gutters", actions: ["Guards"], feet: 20, why: "Micro mesh" }] });
+  const priced = priceCard(small, { stories: 1 });
+  const { lines } = productLines(priced, small, products);
+  expect(lines.length).toBe(1);
+  expect(lines[0].quantity * lines[0].unitPrice).toBe(priced.total);
+});
+
+it("leaves work off and names it when the list has no product for it", () => {
+  const priced = priceCard(card, { stories: 1, roofSqft: 2400 });
+  const { lines, unmatched } = productLines(priced, card, products.filter((p) => p.name !== "Downspout Filter"));
+  expect(lines.some((l) => /Filter/.test(l.name))).toBe(false);
+  expect(unmatched.join(" ")).toMatch(/Downspout Filter/);
 });
 
 it("builds complex access and travel into the line prices, to the cent", () => {
   const priced = priceCard(card, { stories: 1, roofSqft: 2400, complexAccess: true, extraTravelHours: 1 });
-  const lines = spreadExtras(quoteLines(priced, card.grades), priced);
-  expect(Math.round(lines.reduce((t, l) => t + l.unitPrice, 0) * 100) / 100).toBe(priced.total);
+  const lines = spreadExtras(productLines(priced, card, products).lines, priced);
+  expect(Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100).toBe(priced.total);
   expect(priced.total).toBe(2980 * 1.3 + 200);
+  expect(lines.find((l) => l.name === "Driveway Cleaning")?.unitPrice).toBe(0);
 });
 
 it("keeps the link exactly as it is in the quote message", () => {
   const m = quoteMessage("November 25", "https://ghl-bots.example-site.dev/c/abc");
   expect(m).toContain("https://ghl-bots.example-site.dev/c/abc");
-  expect(m.replace(/https:\S+/, "")).not.toMatch(/[\u2012-\u2015]|\w-\w/);
+  expect(m.replace(/https:\S+/, "")).not.toMatch(/[‒-―]|\w-\w/);
 });

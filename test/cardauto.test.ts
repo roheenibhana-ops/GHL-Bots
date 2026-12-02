@@ -21,3 +21,13 @@ it("words the reminder and the checkup text plainly, with no dashes or hyphens",
   expect(checkupText(null, "https://x.dev/c/abc123").startsWith("Hi, here is")).toBe(true);
   expect(t.replace(/https?:\S+/, "")).not.toMatch(/[\u2013\u2014-]/);
 });
+
+it("writes the customer email in house style and keeps the link whole", async () => {
+  const { checkupEmailHtml } = await import("../src/cardauto");
+  const html = checkupEmailHtml("Victoria", "https://ghl-bots.example-site.dev/c/abc");
+  expect(html).toContain("Hi Victoria,");
+  expect(html).toContain('href="https://ghl-bots.example-site.dev/c/abc"');
+  expect(html).toContain("The Dunzo Gutters team");
+  const words = html.replace(/<[^>]+>/g, " ").replace(/https:\S+/g, "");
+  expect(words).not.toMatch(/[‒-―]|\w-\w/);
+});

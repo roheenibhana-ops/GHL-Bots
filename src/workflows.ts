@@ -275,7 +275,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     check("Can everything be priced?", [["Something is missing", "Says what is still needed"], ["Not in the price book", "Listed under Needs a manager"]]),
     s("You press Check the draft quote", "Shows the customer, property, lines and total before anything is made.", ["You"]),
     check("Is the Jobber client certain?", [["No", "Refuses and says why. Never creates a client"]], "Matched by phone and name, or name and street.", ["Jobber"]),
-    end("Makes a DRAFT quote in Jobber", "One optional line per part of the home, problems marked recommended, and a team note with the flags and photos. Never sent.", ["Jobber"]),
+    end("Makes a DRAFT quote in Jobber", "Every line is chosen from the Products and Services list, none ticked. The note holds the report card link and photos. Never sent.", ["Jobber"]),
   ],
   Doc: [
     start("A card is marked checked", undefined, ["You"]),

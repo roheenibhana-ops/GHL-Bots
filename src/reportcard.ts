@@ -246,7 +246,7 @@ export async function priceSaved(env: Env, id: string, facts: Record<string, unk
 }
 
 /** A job photo labelled for the customer report. */
-export interface JobPhoto { id: string; thumb: string; full: string; area: AreaKey | "none"; kind: "problem" | "before" | "after" | "work" | "other"; quality: number; caption: string; takenAt: string | null; chosen: boolean; notice?: string | null }
+export interface JobPhoto { id: string; thumb: string; full: string; area: AreaKey | "none"; kind: "problem" | "before" | "after" | "work" | "other"; quality: number; caption: string; takenAt: string | null; chosen: boolean; notice?: string | null; /** What the crew typed in the photo's description in CompanyCam, if anything. */ crew?: string | null }
 
 /** Reads the agent's photo labels. Pure. */
 export function parseTags(raw: string, photoCount: number): { photo: number; area: AreaKey | "none"; kind: JobPhoto["kind"]; quality: number; caption: string; notice: string | null }[] {
@@ -317,7 +317,7 @@ export async function pickJobPhotos(env: Env, id: string): Promise<ReportCard | 
   // Photos from the same visit: within two days of the date on the card, when there is one.
   const day = rc.card?.date ? Date.parse(rc.card.date + "T12:00:00Z") : NaN;
   const near = Number.isFinite(day) ? all.filter((p) => p.captured_at && Math.abs(Date.parse(p.captured_at) - day) <= 2.5 * 86_400_000) : all;
-  const pool = (near.length ? near : all).slice(0, 24).map((p) => ({ id: p.id, thumb: photoUrl(p, "thumb") ?? "", full: photoUrl(p, "full") ?? photoUrl(p, "view") ?? "", view: photoUrl(p, "view") ?? "", takenAt: p.captured_at ?? null })).filter((p) => p.full);
+  const pool = (near.length ? near : all).slice(0, 24).map((p) => ({ id: p.id, thumb: photoUrl(p, "thumb") ?? "", full: photoUrl(p, "full") ?? photoUrl(p, "view") ?? "", view: photoUrl(p, "view") ?? "", takenAt: p.captured_at ?? null, crew: (p.description?.plain_text_content ?? "").replace(/\s+/g, " ").trim().slice(0, 240) || null })).filter((p) => p.full);
   if (!pool.length) throw new Error("No job photos from around this visit in CompanyCam.");
   const look = (useFull: boolean): Turn["content"] => {
     const content: Exclude<Turn["content"], string> = [];
@@ -328,7 +328,7 @@ export async function pickJobPhotos(env: Env, id: string): Promise<ReportCard | 
   const agent = { name: "report", system: tagSystem(), maxTokens: 4000, model: env.BOT_MODEL };
   const raw = await runAgent(env, agent, [{ role: "user", content: look(false) }]).catch(() => runAgent(env, agent, [{ role: "user", content: look(true) }]));
   const tags = parseTags(raw, pool.length);
-  const labelled = tags.map((t) => ({ id: pool[t.photo - 1].id, thumb: pool[t.photo - 1].thumb, full: pool[t.photo - 1].full, takenAt: pool[t.photo - 1].takenAt, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption, notice: t.notice }));
+  const labelled = tags.map((t) => ({ id: pool[t.photo - 1].id, thumb: pool[t.photo - 1].thumb, full: pool[t.photo - 1].full, takenAt: pool[t.photo - 1].takenAt, area: t.area, kind: t.kind, quality: t.quality, caption: t.caption, notice: t.notice, crew: pool[t.photo - 1].crew }));
   const job_photos = choosePhotos(rc.card, labelled);
   const [saved] = await sb<ReportCard[]>(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { job_photos, updated_at: new Date().toISOString() }, "return=representation");
   return saved ?? null;

@@ -11,10 +11,10 @@ import type { Env } from "./types";
 /**
  * The parts of the report card module that run without anyone pressing a button:
  * reading a card soon after the crew photographs it, and one reminder a day when cards are waiting on a person.
- * Plus the one thing a person does press: texting the approved checkup link to the customer.
- * Nothing here sends anything to a customer by itself.
+ * The one thing that reaches a customer by itself is the checkup link, by text and email, once Jobber says the job is closed
+ * (owner's instruction, 2026-12-02). A person can also send it sooner with the button.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[] }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number> }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -22,7 +22,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [] } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -105,7 +105,7 @@ export function checkupText(firstName: string | null | undefined, link: string):
 }
 
 /**
- * Texts the approved checkup link to the customer on the CompanyCam job. Only ever run by a person pressing the button.
+ * Texts the approved checkup link to the customer on the CompanyCam job. Run by the button, or by itself when the job is closed.
  * Refuses if the link is not approved, they opted out, it is outside 8am to 8pm, or it was already sent.
  */
 export async function sendCheckup(env: Env, id: string, origin: string, dryRun = false): Promise<{ to: string; text: string; sent: boolean }> {
@@ -200,13 +200,14 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}, ${usd(r.plan.total)}`, [
     `A draft quote was made from the crew's report card for ${job} (${cardDate}).`,
-    `Quote #${r.quote.quoteNumber} for ${r.plan.client?.name ?? job}: ${usd(r.plan.total)} with every line ticked. It is a draft. The customer has not been sent anything.`,
+    `Quote #${r.quote.quoteNumber} for ${r.plan.client?.name ?? job}: ${usd(r.plan.total)} if the customer ticks everything. Every line is from the Products and Services list and none is ticked. It is a draft. The customer has not been sent anything.`,
     `Open it in Jobber, read it, and send it: ${r.quote.jobberWebUri}`,
-    ...r.plan.lines.map((l) => `- ${l.name}: ${usd(l.unitPrice)}`),
+    ...r.plan.lines.map((l) => `- ${l.name}: ${l.quantity > 1 ? l.quantity + " x " : ""}${usd(l.unitPrice)}${l.unitPrice === 0 ? " (needs a price)" : ""}`),
+    ...(r.plan.unmatched?.length ? ["Left off the quote because nothing on the Products and Services list matches. Add by hand if wanted:", ...r.plan.unmatched.map((x) => "- " + x)] : []),
     ...(r.plan.notIncluded.length ? ["Not on the quote, needs a price from Clark:", ...r.plan.notIncluded.map((x) => "- " + x)] : []),
     ...missing,
     ...flags,
-    `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} attached to the quote's internal note.`,
+    `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} attached to the note on the quote, with the link to the report card.`,
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
@@ -216,7 +217,70 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOQUOTE === "off") return null;
   const { id, w } = await getWatch(env);
   const next = (w.queue ?? [])[0];
-  if (!next) return null;
+  // No card to quote: see if a closed job's checkup is ready to go to its customer.
+  if (!next) return sendClosedNext(env, w);
   await putWatch(env, id, { ...w, queue: (w.queue ?? []).slice(1) }); // taken off first, so a card is never quoted twice
   return autoQuote(env, next);
+}
+
+// ---------- The checkup goes to the customer when the job is closed (Clark, 2026-12-02) ----------
+const CLOSED_FOR = 36 * 3600_000; // how long a closed job waits for its card (a card photographed late, or a close after 8pm)
+
+/** Jobber says a Dunzo job was closed. Remembered, so the customer's checkup goes out once its draft quote exists. */
+export async function noteJobClosed(env: Env, clientId: string, now = Date.now()): Promise<void> {
+  const { id, w } = await getWatch(env);
+  const closed = Object.fromEntries(Object.entries({ ...(w.closed ?? {}), [clientId]: now }).filter(([, at]) => now - at < CLOSED_FOR));
+  await putWatch(env, id, { ...w, closed });
+}
+
+/** The email that carries the checkup link. House style: no dashes or hyphens, signed by the team. Pure. */
+export function checkupEmailHtml(firstName: string | null | undefined, link: string): string {
+  const hi = firstName?.trim() ? `Hi ${esc(firstName.trim())},` : "Hi,";
+  const p = (x: string) => `<p style="margin:0 0 14px">${x}</p>`;
+  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(hi)}${p("Thanks for having us out. Here is your home checkup from Dunzo Gutters, with photos of what we found.")}${p(`<a href="${link}" style="display:inline-block;background:#0b5cad;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your home checkup</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Dunzo Gutters team")}</div>`;
+}
+
+type SentCard = ReportCard & { shared?: boolean; share_id?: string | null; quote?: { clientId?: string; clientName?: string; quoteNumber?: string; customerSent?: string; customerSentHow?: string[] } | null };
+
+/**
+ * Sends one closed job's checkup to its customer, by text and by email. Runs by itself, once per checkup, and only when:
+ * Jobber closed a job for that client in the last day and a half, the card has its draft quote and approved link, and it
+ * is 8am to 8pm in Sacramento. Opt outs are honoured. Returns null when there is nothing to send.
+ */
+export async function sendClosedNext(env: Env, w: Watch): Promise<Record<string, unknown> | null> {
+  if ((env as unknown as Record<string, string | undefined>).CARD_AUTOSEND === "off") return null;
+  const now = Date.now();
+  const clients = Object.entries(w.closed ?? {}).filter(([, at]) => now - at < CLOSED_FOR).map(([c]) => c);
+  if (!clients.length) return null;
+  if (!inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) return null;
+  const list = clients.map((c) => `"${c}"`).join(",");
+  const since = new Date(now - 7 * 86400_000).toISOString();
+  const [rc] = await sb<SentCard[]>(env, "GET", `report_cards?status=eq.checked&shared=is.true&share_id=not.is.null&quote->>clientId=in.(${encodeURIComponent(list)})&quote->>customerSent=is.null&created_at=gte.${since}&order=created_at.asc&limit=1`);
+  if (!rc?.quote?.clientId || !rc.share_id) return null;
+  // Marked before anything is sent, so a checkup can never go to a customer twice.
+  const mark = (how: string[]) => sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(rc.id)}`, { quote: { ...rc.quote, customerSent: new Date().toISOString(), customerSentHow: how } }, "return=minimal");
+  await mark(["sending"]);
+  const link = `${ORIGIN(env)}/c/${rc.share_id}`;
+  const how: string[] = [];
+  const text = await sendCheckup(env, rc.id, ORIGIN(env)).then((t) => `text: sent to ${t.to}`, (e) => `text: not sent (${(e as Error).message})`);
+  how.push(text);
+  try {
+    const { gql } = await import("./jobber");
+    const { ghlRaw } = await import("./ghl");
+    const jc = (await gql<{ client: { firstName: string; emails: { address: string; primary: boolean }[]; phones: { number: string; primary: boolean }[] } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { firstName emails { address primary } phones { number primary } } }`, { id: rc.quote.clientId })).client;
+    const email = (jc?.emails.find((x) => x.primary)?.address ?? jc?.emails[0]?.address ?? "").trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("no email address for this client in Jobber");
+    const phone = normalizePhone(jc?.phones.find((x) => x.primary)?.number ?? jc?.phones[0]?.number ?? "");
+    const creds = credsFor(env, "dunzo");
+    const up = await ghlRaw<{ contact?: { id: string; dnd?: boolean; dndSettings?: { Email?: { status?: string } } } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, email, ...(phone ? { phone } : {}) });
+    if (!up.contact?.id) throw new Error("could not find the contact in GoHighLevel");
+    if (up.contact.dnd || /active|permanent/i.test(up.contact.dndSettings?.Email?.status ?? "")) throw new Error("this customer has opted out of email");
+    await ghlRaw(creds, "POST", "/conversations/messages", { type: "Email", contactId: up.contact.id, subject: "Your home checkup from Dunzo Gutters", html: checkupEmailHtml(jc?.firstName, link) });
+    how.push(`email: sent to ${email}`);
+  } catch (e) { how.push(`email: not sent (${(e as Error).message.slice(0, 120)})`); }
+  await mark(how);
+  const job = rc.project_name ?? rc.quote.clientName ?? "a job";
+  // The team only hears about it when the customer got nothing.
+  if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The checkup for ${job} could not be sent to the customer`, [`The job was closed in Jobber, but the home checkup could not be texted or emailed to the customer.`, ...how.map((x) => "- " + x), `Send them the link yourself: ${link}`]).catch(() => undefined);
+  return { job, sent: how };
 }

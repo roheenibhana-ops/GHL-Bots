@@ -242,7 +242,7 @@ export const CHECKLIST: Section[] = [
       c("cards-17", "Turn the link off, or mark the card as needs checking, and open the link", "Not available."),
       c("cards-18", "Press Check the draft quote", "It shows the customer, the property, each line and price, and anything blocking it. Nothing is made yet.", N),
       c("cards-19", "Check a card whose customer is not in Jobber, or a name that only nearly matches", "It refuses and says why. It never creates a client.", N, true),
-      c("cards-20", "Press Make the draft quote in Jobber", "A DRAFT quote appears in Jobber with one optional line per part, problems marked recommended, and a team note with the flags and photos.", N),
+      c("cards-20", "Press Make the draft quote in Jobber", "A DRAFT quote appears in Jobber with every line chosen from the Products and Services list, none ticked, and a note with the report card link and photos.", N),
       c("cards-21", "Open the quote in Jobber", "It is still a draft. Nothing was sent to the customer.", N, true),
       c("cards-22", "Read the quote message", "No dashes or hyphens, and the checkup link works.", N),
       c("cards-23", "Press Make the draft quote again", "It is refused: one quote per card.", N),

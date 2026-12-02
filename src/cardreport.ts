@@ -101,7 +101,7 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
   const tel = "+1" + phone.replace(/\D/g, "").slice(-10);
   const did = c.servicedToday.filter((s) => s !== "Other");
   const pics = (rc.job_photos ?? []).filter((x) => x.chosen);
-  const shot = (x: JobPhoto, label?: string) => `<figure class="shot"><a href="${esc(x.full)}" target="_blank" rel="noopener"><img src="${esc(x.full)}" alt="${esc(x.caption)}" loading="lazy"></a>${label ? `<span class="lab">${esc(label)}</span>` : ""}${x.caption ? `<figcaption>${esc(x.caption)}</figcaption>` : ""}</figure>`;
+  const shot = (x: JobPhoto, label?: string) => `<figure class="shot"><a href="${esc(x.full)}" target="_blank" rel="noopener"><img src="${esc(x.full)}" alt="${esc(x.caption)}" loading="lazy"></a>${label ? `<span class="lab">${esc(label)}</span>` : ""}${x.crew || x.caption ? `<figcaption>${esc(clean(x.crew || x.caption))}</figcaption>` : ""}</figure>`;
   const problemPics = (key: string) => pics.filter((x) => x.area === key && x.kind !== "after").slice(0, 3);
   const pairs = PARTS.map((p) => ({ p, before: pics.find((x) => x.area === p.key && x.kind === "before"), after: pics.find((x) => x.area === p.key && x.kind === "after") })).filter((x) => x.after);
   const buckets = c.bucketsRemoved ?? 0;

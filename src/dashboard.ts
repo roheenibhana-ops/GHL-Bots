@@ -469,7 +469,7 @@ function sendEl(rc,redraw){var box=el('div','rprice');box.appendChild(el('b','rp
  var out=el('div');r2.appendChild(out);var chk=el('button','btn sm pri','Check the draft quote');chk.style.marginTop='8px';r2.appendChild(chk);
  chk.onclick=function(){chk.disabled=true;chk.textContent='Checking Jobber...';api('/admin/dash/card-quote',{id:rc.id}).then(function(d){chk.remove();var pl=d.plan;out.textContent='';
   out.appendChild(el('div','sub','Customer: '+(pl.client?pl.client.name:'not found')+(pl.property?' \u00b7 '+pl.property.street:'')+' \u00b7 '+pl.photos+' photo'+(pl.photos===1?'':'s')+' in the team note'));
-  pl.lines.forEach(function(l){out.appendChild(el('div','rpl',null,[el('div','grow',null,[el('div',null,l.name+(l.recommended?' (recommended)':'')+' \u00b7 optional'),el('div','sub',l.description)]),el('div','rpamt',money(l.unitPrice))]))});
+  pl.lines.forEach(function(l){out.appendChild(el('div','rpl',null,[el('div','grow',null,[el('div',null,(l.quantity>1?l.quantity+' x ':'')+l.name+' \u00b7 optional, not ticked'),el('div','sub',l.description)]),el('div','rpamt',money(l.unitPrice*l.quantity))]))});
   out.appendChild(el('div','rptot',null,[el('div','grow','If they pick everything'),el('div',null,money(pl.total))]));
   if(pl.notIncluded.length){var ni=el('div','rpmgr');ni.appendChild(el('b',null,'Not in the quote'));var u0=el('ul');pl.notIncluded.forEach(function(x){u0.appendChild(el('li',null,x))});ni.appendChild(u0);out.appendChild(ni)}
   if(!pl.ok){var pb=el('div','rpmgr');pb.appendChild(el('b',null,'Cannot make it yet'));var u1=el('ul');pl.problems.forEach(function(x){u1.appendChild(el('li',null,x))});pb.appendChild(u1);out.appendChild(pb);return}
