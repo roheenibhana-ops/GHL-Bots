@@ -360,10 +360,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
             return json({ ...r, link: r.shareId ? url.origin + "/c/" + r.shareId : null });
           }
           if (p === "/admin/dash/card-autoread" && req.method === "POST") return json(await (await import("./cardauto")).autoReadCards(env));
-          if (p === "/admin/dash/card-send" && req.method === "POST") {
-            const b = (await req.json()) as { id?: string; dryRun?: boolean };
-            return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, b.dryRun === true));
-          }
+          if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
           if (p === "/admin/dash/card-quote") {
             const CQ = await import("./cardquote");
             return json(await CQ.cardQuote(env, String(b.id ?? ""), (b as { create?: boolean }).create === true, url.origin));
