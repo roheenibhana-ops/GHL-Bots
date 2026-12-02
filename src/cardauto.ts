@@ -110,9 +110,18 @@ export async function sendCheckup(env: Env, id: string, origin: string, dryRun =
   if (!rc) throw new Error("Card not found");
   if (rc.status !== "checked" || !rc.shared || !rc.share_id) throw new Error("Approve the customer link first.");
   const project = await ccProject(env, rc.project_id);
-  const phone = normalizePhone(project.primary_contact?.phone_number ?? "");
-  if (!phone) throw new Error("The CompanyCam job has no mobile number for the customer. Copy the link and send it yourself.");
-  const first = (project.primary_contact?.first_name ?? project.primary_contact?.name ?? "").trim().split(/\s+/)[0] || null;
+  let phone = normalizePhone(project.primary_contact?.phone_number ?? "");
+  let first = (project.primary_contact?.first_name ?? project.primary_contact?.name ?? "").trim().split(/\s+/)[0] || null;
+  if (!phone) {
+    // No mobile on the CompanyCam job: use the Jobber client the quote would go to, found the same careful way.
+    const { cardQuote } = await import("./cardquote");
+    const { gql } = await import("./jobber");
+    const plan = (await cardQuote(env, id, false, origin).catch(() => null))?.plan as { client?: { id: string } | null } | undefined;
+    const jc = plan?.client?.id ? (await gql<{ client: { firstName: string; phones: { number: string; primary: boolean }[] } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { firstName phones { number primary } } }`, { id: plan.client.id }).catch(() => null))?.client : null;
+    phone = normalizePhone(jc?.phones.find((x) => x.primary)?.number ?? jc?.phones[0]?.number ?? "");
+    first = first ?? (jc?.firstName?.trim() || null);
+  }
+  if (!phone) throw new Error("No mobile number for this customer in CompanyCam or Jobber. Copy the link and send it yourself.");
   const text = checkupText(first, `${origin}/c/${rc.share_id}`);
   const creds = credsFor(env, "dunzo");
   const contact = await getContact(creds, (await upsertByPhone(creds, phone)).contact.id);
