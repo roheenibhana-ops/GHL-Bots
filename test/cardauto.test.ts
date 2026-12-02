@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { checkupText, waitingLine, watchStep } from "../src/cardauto";
 
-it("waits for a job to go quiet before reading its new photos, oldest job first", () => {
+it("waits a moment after the last upload before reading a job's new photos, oldest job first", () => {
   const now = 1_000_000_000_000, min = 60_000;
   const w = { since: now - 60 * min, pending: {} };
   const photos = [{ id: "a", project: "J1", at: now - 30 * min, url: "u1" }, { id: "b", project: "J1", at: now - 20 * min, url: "u2" }, { id: "c", project: "J2", at: now - 3 * min, url: "u3" }, { id: "old", project: "J3", at: now - 90 * min, url: "u4" }];

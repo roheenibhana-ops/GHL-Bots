@@ -507,10 +507,8 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   else if (hour === 21 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "lights"));
   else if (day <= 5 && (hour === 11 || hour === 12) && agentMode(env, "ag_rehash") !== "off") await safe("rehash", () => rehashReview(env, hour === 11 ? "dunzo" : "lights"));
   else {
-    // Whenever no bigger job is due: read report cards the crew has just photographed, and at 8am remind once about cards waiting on a person.
-    const C = await import("./cardauto");
-    if (hour === 8) await safe("cardReminder", () => C.cardReminder(env, date));
-    await safe("cards", () => C.autoReadCards(env));
+    // At 8am, one reminder about report cards that are waiting on a person. (Reading new cards has its own run, every minute.)
+    if (hour === 8) await safe("cardReminder", async () => (await import("./cardauto")).cardReminder(env, date));
   }
   return out;
 }

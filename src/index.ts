@@ -938,6 +938,10 @@ export default {
     const env = await applySettings(rawEnv);
     // The flow watcher has its own run. It only reads, and writes down what each flow would have done.
     if (event.cron === "* * * * *") {
+      // CompanyCam is checked every minute too, the same way Jobber and GoHighLevel are. Reading a card takes most of a
+      // run's outside calls, so on the rare minute a card is read, the flows wait for the next minute.
+      const cards = await (await import("./cardauto")).autoReadCards(env).catch(() => ({} as Record<string, unknown>));
+      if (cards.read) return;
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);

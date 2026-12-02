@@ -17,7 +17,7 @@ import type { Env } from "./types";
 interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
-const QUIET = 12 * 60_000; // wait until the crew has stopped uploading to that job
+const QUIET = 90_000; // a short pause after the last upload, so both sides of the card are in before it is read
 
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
