@@ -214,7 +214,7 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
 }
 
 export const listCards = (env: Env, projectId?: string) =>
-  sb<ReportCard[]>(env, "GET", `report_cards?select=*${projectId ? `&project_id=eq.${encodeURIComponent(projectId)}` : ""}&order=created_at.desc&limit=60`).then((r) => r.sort((a, b) => String(b.card?.date ?? "").localeCompare(String(a.card?.date ?? ""))));
+  sb<ReportCard[]>(env, "GET", `report_cards?select=*${projectId ? `&project_id=eq.${encodeURIComponent(projectId)}` : ""}&order=created_at.desc&limit=150`).then((r) => r.sort((a, b) => String(b.card?.date ?? "").localeCompare(String(a.card?.date ?? ""))));
 
 /** Saves a person's corrections, or marks the card as checked. Flags are worked out again from the corrected card. */
 export async function saveCard(env: Env, id: string, card: unknown, status?: "draft" | "checked"): Promise<ReportCard | null> {
