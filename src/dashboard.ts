@@ -408,13 +408,13 @@ function openConv(box){box.textContent='';box.appendChild(el('div','empty','Load
 var RKIND='cards',ROPEN=null;
 function vReports(p){
  if(ROPEN)return reportEditor(p,ROPEN);
- var top=el('div','card');p.appendChild(top);top.appendChild(el('h3',null,RKIND==='cards'?'Report cards from the field':RKIND==='lights'?'Lighting design preview':'Report from photos only'));
+ var top=el('div','card');p.appendChild(top);top.appendChild(el('h3',null,RKIND==='cards'?'Card not showing? Find the job':RKIND==='lights'?'Lighting design preview':'Report from photos only'));
  top.appendChild(el('div','sub','Pick a job from CompanyCam and the photos to use. An agent looks at them and drafts the report. You read it, fix anything, and approve it before the customer can see it.'));
  /* Only report cards for now (owner, 2026-12-03). The lighting preview and the report from photos are still in the code, just not offered. */RKIND='cards';
- top.querySelector('.sub').style.whiteSpace='normal';if(RKIND==='cards')top.querySelector('.sub').textContent='Pick a job from CompanyCam. An agent finds the photos of the paper report card, reads the handwriting and lays each card out here. Anything unclear is flagged for you to check.';
+ top.querySelector('.sub').style.whiteSpace='normal';if(RKIND==='cards')top.querySelector('.sub').textContent='Report cards are read by themselves a minute after the photo goes into CompanyCam. If one is missing, search for the job here and read it by hand.';
  var q=el('input');q.placeholder='Search jobs by name or address';q.style.cssText='width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font:inherit';top.appendChild(q);
  var res=el('div');top.appendChild(res);var tmr=null;
- function projects(){res.textContent='';res.appendChild(el('div','empty','Looking...'));api('/admin/dash/cc-projects?q='+encodeURIComponent(q.value.trim())).then(function(d){res.textContent='';
+ function projects(){res.textContent='';if(RKIND==='cards'&&!q.value.trim())return;res.appendChild(el('div','empty','Looking...'));api('/admin/dash/cc-projects?q='+encodeURIComponent(q.value.trim())).then(function(d){res.textContent='';
    if(!d.connected){res.appendChild(el('div','banner wr',null,[el('div','t','CompanyCam is not connected yet',[el('small',null,'Add the access token in Settings, under Connections.')])]));var g=el('button','btn','Open Settings');g.onclick=function(){go('settings')};res.appendChild(g);return}
    if(!d.projects.length)res.appendChild(el('div','empty','No jobs found.'));
    var plist=RKIND==='cards'&&!q.value.trim()?d.projects.slice(0,5):d.projects;if(plist.length<d.projects.length)res.appendChild(el('div','sub','The 5 newest jobs. Search to find any other job.'));
