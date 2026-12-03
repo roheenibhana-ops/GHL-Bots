@@ -51,7 +51,25 @@ async function ghlPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
   const stageId = await newLeadStage(env, a);
   if (!stageId) return [];
   const d = await ghlRaw<{ opportunities?: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } }[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&limit=50`);
-  return (d.opportunities ?? []).filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since).flatMap((o) => { const ev = { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: o.lastStageChangeAt ?? o.updatedAt ?? since, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }; return [planNewLead(a, ev), planPhotos(a, ev)]; });
+  const plans = (d.opportunities ?? []).filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since).flatMap((o) => { const ev = { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: o.lastStageChangeAt ?? o.updatedAt ?? since, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }; return [planNewLead(a, ev), planPhotos(a, ev)]; });
+  return [...plans, ...(await movedOnPlans(env, a, since))];
+}
+
+type Opp = { id: string; contactId?: string; createdAt?: string; contact?: { id?: string; name?: string; email?: string; phone?: string; tags?: string[] } };
+/** New leads that had already left New Lead when the watcher looked. Keyed by when they were created, so one seen in New Lead first is not done twice. Pure. */
+export function movedOn(a: Account, opps: Opp[], since: string): Plan[] {
+  return opps.filter((o) => (o.createdAt ?? "") > since).map((o) => planNewLead(a, { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: o.createdAt!, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }));
+}
+/**
+ * A lead who sends photos straight away is moved to Photos Received within seconds, before the watcher's next look at New Lead.
+ * The Zap fired the instant they entered New Lead, so they still have to reach Jobber (found 2026-12-03).
+ */
+async function movedOnPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
+  const stageId = (await stageIds(env, a))["photos received"];
+  if (!stageId) return [];
+  const creds = credsFor(env, a);
+  const d = await ghlRaw<{ opportunities?: Opp[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&order=added_desc&limit=20`);
+  return movedOn(a, d.opportunities ?? [], since);
 }
 
 const stageCache = new Map<string, Record<string, string>>();
@@ -238,6 +256,10 @@ export async function catchUp(env: Env, source: string, since: string, cursor?: 
         if (at <= since) continue;
         plans.push({ ...planNewLead(a, { id: o.id, contactId: o.contactId ?? o.contact?.id, changedAt: at, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email }, tags: o.contact?.tags ?? [] }), key: `new_lead:${a}:${o.id}:catchup` });
       }
+      // And the ones that went straight on to Photos Received.
+      const on = await movedOnPlans(env, a, since);
+      read += on.length;
+      plans.push(...on.map((x) => ({ ...x, key: `new_lead:${a}:${(x.data as { id: string }).id}:catchup` })));
     }
   } else throw new Error("Unknown source");
   return { queued: await queuePlans(env, plans), read, next };
