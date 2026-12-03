@@ -84,6 +84,8 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
+  // "off": no checkup link goes to a customer by itself (owner, 2026-12-03: not until Clark has checked them).
+  if (map.CARD_AUTOSEND !== undefined) (o as unknown as Record<string, string>).CARD_AUTOSEND = map.CARD_AUTOSEND;
   if (map.FLOWS_BUDGET !== undefined && map.FLOWS_BUDGET !== "") o.FLOWS_BUDGET = map.FLOWS_BUDGET;
   set("PROMO_OWNER_ID", map.PROMO_OWNER_ID);
   if (map.WINDOW_START !== undefined && map.WINDOW_START !== "") { o.QUIET_END_HOUR = map.WINDOW_START; o.BOT_START_HOUR = map.WINDOW_START; }
