@@ -104,7 +104,7 @@ const checkupHours = (env: Env) => (env as unknown as Record<string, string | un
 /** The text that carries the checkup link. House style: no dashes or hyphens, signed by the team. Pure. */
 export function checkupText(firstName: string | null | undefined, link: string): string {
   const hi = firstName?.trim() ? `Hi ${firstName.trim()}, here` : "Hi, here";
-  return `${hi} is your home report card from Dunzo Gutters, with photos of what we found: ${link} The Dunzo Gutters team`;
+  return `${hi} is your Dunzo Health Report Card, with photos of what we found: ${link} The Dunzo Gutters team`;
 }
 
 /**
@@ -267,7 +267,7 @@ export async function noteJobClosed(env: Env, clientId: string, now = Date.now()
 export function checkupEmailHtml(firstName: string | null | undefined, link: string): string {
   const hi = firstName?.trim() ? `Hi ${esc(firstName.trim())},` : "Hi,";
   const p = (x: string) => `<p style="margin:0 0 14px">${x}</p>`;
-  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(hi)}${p("Thanks for having us out. Here is your home report card from Dunzo Gutters, with photos of what we found.")}${p(`<a href="${link}" style="display:inline-block;background:#0b5cad;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your home report card</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Dunzo Gutters team")}</div>`;
+  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(hi)}${p("Thanks for having us out. Here is your Dunzo Health Report Card, with photos of what we found.")}${p(`<a href="${link}" style="display:inline-block;background:#0b5cad;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your Dunzo Health Report Card</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Dunzo Gutters team")}</div>`;
 }
 
 export interface ClientJob { jobStatus: string; startAt: string | null; completedAt: string | null }
@@ -300,11 +300,11 @@ async function sendToCustomer(env: Env, cardId: string, clientId: string): Promi
     const up = await ghlRaw<{ contact?: { id: string; dnd?: boolean; dndSettings?: { Email?: { status?: string } } } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, email, ...(phone ? { phone } : {}) });
     if (!up.contact?.id) throw new Error("could not find the contact in GoHighLevel");
     if (up.contact.dnd || /active|permanent/i.test(up.contact.dndSettings?.Email?.status ?? "")) throw new Error("this customer has opted out of email");
-    await ghlRaw(creds, "POST", "/conversations/messages", { type: "Email", contactId: up.contact.id, subject: "Your home report card from Dunzo Gutters", html: checkupEmailHtml(jc?.firstName, link) });
+    await ghlRaw(creds, "POST", "/conversations/messages", { type: "Email", contactId: up.contact.id, subject: "Your Dunzo Health Report Card", html: checkupEmailHtml(jc?.firstName, link) });
     how.push(`email: sent to ${email}`);
   } catch (e) { how.push(`email: not sent (${(e as Error).message.slice(0, 120)})`); }
   const job = rc.project_name ?? "a job";
-  if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The report card for ${job} could not be sent to the customer`, ["The home report card could not be texted or emailed to the customer.", ...how.map((x) => "- " + x), `Send them the link yourself: ${link}`]).catch(() => undefined);
+  if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The report card for ${job} could not be sent to the customer`, ["The Dunzo Health Report Card could not be texted or emailed to the customer.", ...how.map((x) => "- " + x), `Send them the link yourself: ${link}`]).catch(() => undefined);
   return { job, sent: how };
 }
 
@@ -339,7 +339,7 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
   if (stale) {
     await drop(stale[0]);
     const [rc] = await sb<(ReportCard & { share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(stale[0])}&limit=1`);
-    await emailTeam(env, `The report card for ${rc?.project_name ?? "a job"} has not been sent to the customer`, ["The app was waiting for the job to be closed in Jobber before sending the customer their home report card. A day and a half has passed and the job is still open.", rc?.share_id ? `Send them the link yourself, or press Text it to the customer on the card: ${ORIGIN(env)}/c/${rc.share_id}` : ""]).catch(() => undefined);
+    await emailTeam(env, `The report card for ${rc?.project_name ?? "a job"} has not been sent to the customer`, ["The app was waiting for the job to be closed in Jobber before sending the customer their Dunzo Health Report Card. A day and a half has passed and the job is still open.", rc?.share_id ? `Send them the link yourself, or press Text it to the customer on the card: ${ORIGIN(env)}/c/${rc.share_id}` : ""]).catch(() => undefined);
     return { card: stale[0], gaveUp: true };
   }
   return null;

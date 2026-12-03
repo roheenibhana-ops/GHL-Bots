@@ -221,7 +221,7 @@ export const CHECKLIST: Section[] = [
   },
   {
     key: "cards", title: "Report cards, customer report card and quote",
-    what: "The crew photographs the paper Gutter Health Report Card, front then back, into CompanyCam. Scout reads it, Lens picks the job photos, Penny prices it from the price book and makes a draft quote in Jobber, and Doc turns it into the customer's home report card. A person checks every step, and nothing is sent to the customer from here.",
+    what: "The crew photographs the paper Gutter Health Report Card, front then back, into CompanyCam. Scout reads it, Lens picks the job photos, Penny prices it from the price book and makes a draft quote in Jobber, and Doc turns it into the customer's Dunzo Health Report Card. A person checks every step, and nothing is sent to the customer from here.",
     cases: [
       c("cards-1", "Open Job reports, Report cards, pick a job and press Read the report cards", "Every card in the newest 20 photos appears with its date, grades, ticks and the tech's handwriting.", N),
       c("cards-2", "Compare each card with the paper", "Every grade, tick, number and note matches. Anything hard to read is flagged.", N, true),

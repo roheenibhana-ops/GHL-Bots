@@ -22,7 +22,7 @@ const clean = (s: string) => s.replace(/\s*[‒-―]\s*/g, ", ").replace(/(\w)-(
 
 /** The customer message on the quote. Text has no dashes or hyphens; the link is left exactly as it is. Pure. */
 export function quoteMessage(when: string, link: string | null): string {
-  return clean(`Here are your options from the home report card on ${when}. Tick the ones you want and approve the quote. Nothing is booked until you say yes.`) + (link ? ` See your full report card with photos: ${link}` : "");
+  return clean(`Here are your options from the Dunzo Health Report Card on ${when}. Tick the ones you want and approve the quote. Nothing is booked until you say yes.`) + (link ? ` See your full Dunzo Health Report Card with photos: ${link}` : "");
 }
 
 /** Spreads access and travel across the priced lines, so they are built into the prices as the price book asks. Pure. */
@@ -200,10 +200,10 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   // The link is added after the clean up: web addresses keep their hyphens.
   const message = quoteMessage(when, link);
   // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
-  const team = link ? `Home report card: ${link}` : "Home report card: the link is not ready yet.";
+  const team = link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
   const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
     `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri lineItems(first: 40) { nodes { id sortOrder } } } userErrors { message } } }`,
-    { a: { clientId: client.id, propertyId: property.id, title: "Home report card options", message, lineItems: lines,
+    { a: { clientId: client.id, propertyId: property.id, title: "Dunzo Health Report Card", message, lineItems: lines,
       notes: [{ message: team, pinned: true, ...(photos.length ? { attachments: photos.slice(0, 10).map((p) => ({ url: p.full })) } : {}) }] } });
   if (!q.quoteCreate.quote) throw new Error("Jobber did not make the quote: " + q.quoteCreate.userErrors.map((e) => e.message).join("; "));
   const { lineItems, ...made } = q.quoteCreate.quote;

@@ -17,7 +17,7 @@ it("waits a moment after the last upload before reading a job's new photos, olde
 it("words the reminder and the checkup text plainly, with no dashes or hyphens", () => {
   expect(waitingLine(["Checked", "Checked", "Priced", null])).toBe("2 to check, 1 to price");
   const t = checkupText("Sam", "https://x.dev/c/abc123");
-  expect(t).toBe("Hi Sam, here is your home report card from Dunzo Gutters, with photos of what we found: https://x.dev/c/abc123 The Dunzo Gutters team");
+  expect(t).toBe("Hi Sam, here is your Dunzo Health Report Card, with photos of what we found: https://x.dev/c/abc123 The Dunzo Gutters team");
   expect(checkupText(null, "https://x.dev/c/abc123").startsWith("Hi, here is")).toBe(true);
   expect(t.replace(/https?:\S+/, "")).not.toMatch(/[\u2013\u2014-]/);
 });

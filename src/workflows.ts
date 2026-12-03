@@ -279,7 +279,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
   ],
   Doc: [
     start("A card is marked checked", undefined, ["You"]),
-    s("Builds the home report card", "Colours, pictures and plain words, worst first, with the customer's own photos. Fixed wording, never written by AI."),
+    s("Builds the Dunzo Health Report Card", "Colours, pictures and plain words, worst first, with the customer's own photos. Fixed wording, never written by AI."),
     s("You preview exactly what the customer sees", undefined, ["You"]),
     check("Do you approve the customer link?", [["Not yet", "The link does not work"]], undefined, ["You"]),
     end("The private link works", "It goes in the Jobber quote message. Nothing is sent to the customer from here."),
