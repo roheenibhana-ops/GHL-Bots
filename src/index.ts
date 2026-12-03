@@ -866,6 +866,21 @@ export default {
       const res = await fetch(`https://api.companycam.com/v2/projects/${b.id}`, { method, headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, ...(method === "PUT" ? { body: JSON.stringify(b.body ?? {}) } : {}) });
       return json({ status: res.status, body: (await res.text()).slice(0, 3000) });
     }
+    // A trial: can a photo already on a quote's note be put on one of its lines? Shows exactly what Jobber answers.
+    if (url.pathname === "/admin/jobber/line-image-try" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { quoteId?: string; image?: Record<string, unknown> };
+      const { gql } = await import("./jobber");
+      try {
+        const q = await gql<{ quote: { lineItems: { nodes: { id: string; name: string }[] }; notes: { nodes: { fileAttachments?: { nodes: { id: string; fileName: string; contentType: string; fileSize: number; url: string }[] } }[] } } }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { lineItems(first: 5) { nodes { id name } } notes(first: 5) { nodes { ... on QuoteNote { fileAttachments(first: 5) { nodes { id fileName contentType fileSize url } } } } } } }`, { id: b.quoteId ?? "" });
+        const file = q.quote.notes.nodes.flatMap((n) => n.fileAttachments?.nodes ?? [])[0];
+        const line = q.quote.lineItems.nodes[0];
+        if (!b.image) return json({ file, line });
+        const image = Object.fromEntries(Object.entries(b.image).map(([k, v]) => [k, v === "$id" ? file?.id : v === "$name" ? file?.fileName : v === "$type" ? file?.contentType : v === "$size" ? file?.fileSize : v]));
+        const r = await gql(env, "dunzo", `mutation($q: EncodedId!, $l: [QuoteEditLineItemAttributes!]!) { quoteEditLineItems(quoteId: $q, lineItems: $l) { userErrors { message path } } }`, { q: b.quoteId, l: [{ lineItemId: line.id, image }] }).catch((e) => ({ threw: (e as Error).message }));
+        return json({ sent: image, answer: r });
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
