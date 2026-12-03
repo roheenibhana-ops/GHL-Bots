@@ -410,7 +410,7 @@ function vReports(p){
  if(ROPEN)return reportEditor(p,ROPEN);
  var top=el('div','card');p.appendChild(top);top.appendChild(el('h3',null,RKIND==='cards'?'Report cards from the field':RKIND==='lights'?'Lighting design preview':'Report from photos only'));
  top.appendChild(el('div','sub','Pick a job from CompanyCam and the photos to use. An agent looks at them and drafts the report. You read it, fix anything, and approve it before the customer can see it.'));
- var kinds=el('div','chips');kinds.style.marginTop='12px';[['cards','Report cards'],['lights','Lighting design preview'],['gutter','Report from photos only']].forEach(function(k){var c=el('button','chip'+(RKIND===k[0]?' on':''),k[1]);c.onclick=function(){RKIND=k[0];render()};kinds.appendChild(c)});top.appendChild(kinds);
+ /* Only report cards for now (owner, 2026-12-03). The lighting preview and the report from photos are still in the code, just not offered. */RKIND='cards';
  top.querySelector('.sub').style.whiteSpace='normal';if(RKIND==='cards')top.querySelector('.sub').textContent='Pick a job from CompanyCam. An agent finds the photos of the paper report card, reads the handwriting and lays each card out here. Anything unclear is flagged for you to check.';
  var q=el('input');q.placeholder='Search jobs by name or address';q.style.cssText='width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font:inherit';top.appendChild(q);
  var res=el('div');top.appendChild(res);var tmr=null;
