@@ -98,6 +98,9 @@ export async function cardReminder(env: Env, today: string): Promise<string> {
   return `reminded: ${stuck.length} waiting`;
 }
 
+/** Whether a checkup may go to a customer right now: 8am to 8pm in Sacramento, or any hour while CARD_SEND_HOURS is "any" (testing before go live). */
+const checkupHours = (env: Env) => (env as unknown as Record<string, string | undefined>).CARD_SEND_HOURS === "any" || inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR));
+
 /** The text that carries the checkup link. House style: no dashes or hyphens, signed by the team. Pure. */
 export function checkupText(firstName: string | null | undefined, link: string): string {
   const hi = firstName?.trim() ? `Hi ${firstName.trim()}, here` : "Hi, here";
@@ -134,7 +137,7 @@ export async function sendCheckup(env: Env, id: string, origin: string, dryRun =
   const before = await sb<{ sent_at: string | null }[]>(env, "GET", `messages?campaign=eq.checkup&contact_id=eq.${encodeURIComponent(contact.id)}&body=like.*${encodeURIComponent(rc.share_id)}*&select=sent_at&limit=1`);
   if (before.length) throw new Error("This checkup was already texted to them" + (before[0].sent_at ? " on " + new Date(before[0].sent_at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }) : "") + ".");
   if (dryRun) return { to: phone, text, sent: false };
-  if (!inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) throw new Error("It is outside 8am to 8pm in Sacramento. Send it during the day.");
+  if (!checkupHours(env)) throw new Error("It is outside 8am to 8pm in Sacramento. Send it during the day.");
   await sendSms(creds, contact.id, text);
   await sb(env, "POST", "messages", { account: "dunzo", contact_id: contact.id, direction: "outbound", body: text, status: "sent", sent_at: new Date().toISOString(), campaign: "checkup", contact_name: project.primary_contact?.name ?? first, phone_e164: phone }, "return=minimal");
   return { to: phone, text, sent: true };
@@ -306,7 +309,7 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
   const now = Date.now();
   const list = Object.entries(w.awaiting ?? {});
   if (!list.length) return null;
-  if (!inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR))) return null;
+  if (!checkupHours(env)) return null;
   const drop = (card: string) => putWatch(env, wid, { ...w, awaiting: Object.fromEntries(list.filter(([c]) => c !== card)) });
   const closedNow = list.find(([, a]) => now - ((w.closed ?? {})[a.client] ?? 0) < CLOSED_FOR);
   if (closedNow) { await drop(closedNow[0]); return { why: "the job was closed", ...(await sendToCustomer(env, closedNow[0], closedNow[1].client)) }; }
