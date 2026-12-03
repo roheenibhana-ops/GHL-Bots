@@ -204,10 +204,18 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
   }
+  // Nobody opens the app, so anything that makes the price wrong has to be said here. Nothing is added for a clean quote.
+  const fix = [
+    ...r.plan.lines.filter((l) => l.unitPrice === 0).map((l) => `${l.name} is on the quote at $0 and needs a price`),
+    ...priced.needs,
+    ...(r.plan.unmatched ?? []).map((x) => `${x} is left off: nothing on the Products and Services list matches`),
+    ...r.plan.notIncluded.map((x) => `${x} is left off and needs a price from Clark`),
+  ];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
+    ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
