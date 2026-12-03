@@ -51,3 +51,13 @@ it("keeps the link exactly as it is in the quote message", () => {
   expect(m).toContain("https://ghl-bots.example-site.dev/c/abc");
   expect(m.replace(/https:\S+/, "")).not.toMatch(/[‒-―]|\w-\w/);
 });
+
+it("gives each line the best photo for its part of the home, and matches Jobber's file to it", async () => {
+  const { pickLinePhotos, fileForUrl } = await import("../src/cardquote");
+  const ph = (id: string, area: string, kind: string, quality: number, chosen = true) => ({ id, thumb: "", full: "https://img.example-site.dev/" + id + ".jpg", area, kind, quality, caption: "", takenAt: null, chosen }) as never;
+  const photos = [ph("g1", "gutters", "after", 9), ph("g2", "gutters", "problem", 5), ph("r1", "roofCleaning", "problem", 7), ph("d1", "downspouts", "problem", 8, false)];
+  const picks = pickLinePhotos(["gutters", "gutters", "downspouts", "roofCleaning", null], photos);
+  expect(picks.map((p) => p?.id ?? null)).toEqual(["g2", "g1", null, "r1", null]);
+  const url = "https://img.example-site.dev/g2.jpg";
+  expect(fileForUrl([{ fileName: btoa("https://img.example-site.dev/other.jpg") + ".jpeg" }, { fileName: btoa(url) + ".jpeg" }], url)?.fileName).toBe(btoa(url) + ".jpeg");
+});

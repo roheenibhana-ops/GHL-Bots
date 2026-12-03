@@ -70,9 +70,9 @@ const cents = (n: number) => Math.round(n * 100) / 100;
  * A minimum, a free item or a discount is folded into the group's first line. Work with no matching product is left off
  * and named in `unmatched`; work with a product but no price goes on at $0 and is named in `unpriced`. Pure.
  */
-export function productLines(priced: PricedCard, card: Pick<CardData, "recommendations">, products: ProductIn[]): { lines: QuoteLineIn[]; unmatched: string[]; unpriced: string[] } {
+export function productLines(priced: PricedCard, card: Pick<CardData, "recommendations">, products: ProductIn[]): { lines: QuoteLineIn[]; areas: (string | null)[]; unmatched: string[]; unpriced: string[] } {
   const find = (name: string) => products.find((p) => same(p.name, name));
-  const out: QuoteLineIn[] = [], unmatched: string[] = [], unpriced: string[] = [];
+  const out: QuoteLineIn[] = [], areas: (string | null)[] = [], unmatched: string[] = [], unpriced: string[] = [];
   const line = (p: ProductIn, quantity: number, unitPrice: number, detail: string): QuoteLineIn => ({ name: p.name, description: [detail, p.description ?? ""].filter(Boolean).join("\n"), quantity, unitPrice, saveToProductsAndServices: false as const, optional: true as const, recommended: false, productOrServiceId: p.id });
   for (const g of priced.groups) {
     if (g.group === "Access" || g.group === "Travel" || g.subtotal <= 0) continue;
@@ -89,6 +89,7 @@ export function productLines(priced: PricedCard, card: Pick<CardData, "recommend
       if (!p) { unmatched.push(`${l.item}: the product "${map.product}" is not on the Jobber list any more`); skipped += l.amount; continue; }
       const whole = !!l.unit && l.unit !== "sq ft" && Number.isInteger(l.qty) && Math.abs(l.qty * l.rate - l.amount) < 0.005;
       out.push(whole ? line(p, l.qty, l.rate, "") : line(p, 1, cents(l.amount), l.unit ? `${l.qty} ${l.unit}.` : ""));
+      areas.push(GROUP_AREA[g.group] ?? null);
       quoted += l.amount;
     }
     // Whatever the group came to beyond its product lines (a minimum, a discount) sits on its first line, as one price.
@@ -106,10 +107,11 @@ export function productLines(priced: PricedCard, card: Pick<CardData, "recommend
       const p = m[a] ? find(m[a]) : undefined;
       if (!p || out.some((l) => l.productOrServiceId === p.id)) continue;
       out.push(line(p, 1, 0, ""));
+      areas.push(r.area === "Pressure Washing" ? "pressureWashing" : r.area === "Wood Fascia" ? "woodFascia" : null);
       unpriced.push(p.name);
     }
   }
-  return { lines: out, unmatched, unpriced };
+  return { lines: out, areas, unmatched, unpriced };
 }
 
 export interface CardQuotePlan {
@@ -187,7 +189,9 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     if (hit) property = { id: hit.id, street: hit.address.street1 };
     else problems.push(`The Jobber client has no property at ${street || "the job address"}. Add it in Jobber first.`);
   }
-  const photos = ((rc as { job_photos?: JobPhoto[] }).job_photos ?? []).filter((p) => p.chosen);
+  // One photo per line, the best one for that part of the home. They ride in on the note and are moved to their lines a minute later.
+  const linePick = pickLinePhotos(built.areas, (rc as { job_photos?: JobPhoto[] }).job_photos ?? []);
+  const photos = [...new Map(linePick.filter((p): p is JobPhoto => !!p).map((p) => [p.id, p])).values()];
   const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length, unmatched: built.unmatched, unpriced: built.unpriced };
   if (!create || !plan.ok || !client || !property) return { plan };
 
@@ -197,13 +201,17 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const message = quoteMessage(when, link);
   // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
   const team = link ? `Home checkup report card: ${link}` : "Home checkup report card: the link is not ready yet.";
-  const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
-    `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri } userErrors { message } } }`,
+  const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
+    `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri lineItems(first: 40) { nodes { id sortOrder } } } userErrors { message } } }`,
     { a: { clientId: client.id, propertyId: property.id, title: "Home checkup options", message, lineItems: lines,
       notes: [{ message: team, pinned: true, ...(photos.length ? { attachments: photos.slice(0, 10).map((p) => ({ url: p.full })) } : {}) }] } });
   if (!q.quoteCreate.quote) throw new Error("Jobber did not make the quote: " + q.quoteCreate.userErrors.map((e) => e.message).join("; "));
-  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...q.quoteCreate.quote, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name } }, "return=minimal");
-  return { plan, quote: q.quoteCreate.quote };
+  const { lineItems, ...made } = q.quoteCreate.quote;
+  const ids = [...(lineItems?.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
+  const linePhotos = ids.length === lines.length ? linePick.map((p, i) => (p ? { lineId: ids[i], url: p.full } : null)).filter((x) => !!x) : [];
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos } }, "return=minimal");
+  if (linePhotos.length) await (await import("./cardauto")).queueLinePhotos(env, id).catch(() => undefined);
+  return { plan, quote: made };
 }
 
 /** Approves (or withdraws) the customer checkup link. Only a checked card can be shared. */
@@ -214,4 +222,54 @@ export async function shareCard(env: Env, id: string, on: boolean): Promise<{ sh
   const shareId = rc.share_id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
   await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { shared: on, share_id: shareId }, "return=minimal");
   return { shared: on, shareId };
+}
+
+// ---------- One photo on each quote line (owner, 2026-12-03) ----------
+// Jobber only takes a photo on a line once the file is in its own storage, and the one way in is a note attachment.
+// So the photos ride in on the note when the quote is made, are put on their lines a minute later, and then come off the note.
+
+/** The best chosen photo for each line's part of the home, or null. A photo is not used twice while another will do. Pure. */
+export function pickLinePhotos(areas: (string | null)[], photos: JobPhoto[]): (JobPhoto | null)[] {
+  const rank = (p: JobPhoto) => (p.kind === "problem" ? 300 : p.kind === "before" ? 200 : p.kind === "work" ? 100 : p.kind === "after" ? 50 : 0) + (p.quality ?? 0);
+  const used = new Set<string>();
+  return areas.map((a) => {
+    const pool = photos.filter((p) => p.chosen && p.full && a && p.area === a).sort((x, y) => rank(y) - rank(x));
+    const pick = pool.find((p) => !used.has(p.id)) ?? pool[0] ?? null;
+    if (pick) used.add(pick.id);
+    return pick;
+  });
+}
+
+/** Which note file is which photo. Jobber names an attached file after the address it was fetched from, in base64. Pure. */
+export function fileForUrl<T extends { fileName: string }>(files: T[], url: string): T | undefined {
+  const b64 = btoa(url);
+  return files.find((f) => f.fileName.replace(/\.[a-z0-9]+$/i, "") === b64 || f.fileName.startsWith(b64.slice(0, 60)));
+}
+
+type QuoteRec = { id: string; quoteNumber: string; linePhotos?: { lineId: string; url: string }[]; linePhotosDone?: string };
+/**
+ * Puts each waiting photo on its quote line, then takes the photos off the note so the note is just the link.
+ * Returns "waiting" while Jobber is still fetching the files.
+ */
+export async function finishLinePhotos(env: Env, cardId: string): Promise<{ state: "done" | "waiting" | "nothing"; detail: string }> {
+  const [rc] = await sb<{ quote?: QuoteRec | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&select=quote&limit=1`);
+  const rec = rc?.quote;
+  if (!rec?.id || !rec.linePhotos?.length || rec.linePhotosDone) return { state: "nothing", detail: "no line photos waiting" };
+  type F = { id: string; fileName: string; contentType: string; fileSize: number; url: string };
+  const q = await gql<{ quote: { notes: { nodes: { id?: string; fileAttachments?: { nodes: F[] } }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { notes(first: 5) { nodes { ... on QuoteNote { id fileAttachments(first: 20) { nodes { id fileName contentType fileSize url } } } } } } }`, { id: rec.id });
+  const notes = (q.quote?.notes.nodes ?? []).filter((n) => n.id && n.fileAttachments?.nodes.length);
+  const files = notes.flatMap((n) => n.fileAttachments!.nodes);
+  const pairs = rec.linePhotos.map((lp) => ({ lp, f: fileForUrl(files, lp.url) }));
+  if (pairs.some((x) => !x.f?.url || !x.f.fileSize)) return { state: "waiting", detail: `${pairs.filter((x) => x.f).length} of ${pairs.length} photos are in Jobber so far` };
+  const items = pairs.map(({ lp, f }) => ({ lineItemId: lp.lineId, image: { fileName: "photo." + (f!.contentType.split("/")[1] || "jpeg"), contentType: f!.contentType, fileSize: f!.fileSize, fileableType: "QuoteLineItem", s3Key: new URL(f!.url).pathname.slice(1) } }));
+  const r = await gql<{ quoteEditLineItems: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($q: EncodedId!, $l: [QuoteEditLineItemAttributes!]!) { quoteEditLineItems(quoteId: $q, lineItems: $l) { userErrors { message } } }`, { q: rec.id, l: items });
+  if (r.quoteEditLineItems.userErrors.length) throw new Error("Jobber did not take the line photos: " + r.quoteEditLineItems.userErrors.map((e) => e.message).join("; "));
+  // The note keeps only the link.
+  let tidy = "the note still holds the photos";
+  if ((env as unknown as Record<string, string | undefined>).CARD_NOTE_PHOTOS !== "keep") {
+    for (const n of notes) await gql(env, "dunzo", `mutation($i: QuoteEditNoteInput!) { quoteEditNote(input: $i) { userErrors { message } } }`, { i: { noteId: n.id, attachmentsToDelete: n.fileAttachments!.nodes.map((f) => f.id) } }).catch(() => undefined);
+    tidy = "photos taken off the note";
+  }
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(cardId)}`, { quote: { ...rec, linePhotosDone: new Date().toISOString() } }, "return=minimal");
+  return { state: "done", detail: `${items.length} line photo${items.length === 1 ? "" : "s"} set on quote ${rec.quoteNumber}, ${tidy}` };
 }

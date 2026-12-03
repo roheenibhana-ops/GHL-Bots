@@ -14,7 +14,7 @@ import type { Env } from "./types";
  * The one thing that reaches a customer by itself is the checkup link, by text and email: once Jobber says their job is
  * closed, or straight away when the visit was only to quote (owner's instruction, 2026-12-02). It goes before the quote.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }> }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number> }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -22,7 +22,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -209,7 +209,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     ...(r.plan.notIncluded.length ? ["Not on the quote, needs a price from Clark:", ...r.plan.notIncluded.map((x) => "- " + x)] : []),
     ...missing,
     ...flags,
-    `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} attached to the note on the quote, with the link to the report card.`,
+    `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} going on the quote's lines, one for each line it fits. The note holds the link to the report card.`,
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
@@ -219,8 +219,16 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOQUOTE === "off") return null;
   const { id, w } = await getWatch(env);
   const next = (w.queue ?? [])[0];
-  // No card to quote: see if a closed job's checkup is ready to go to its customer.
-  if (!next) return sendCheckupNext(env, id, w);
+  if (!next) {
+    // No card to quote. First any photos waiting to go on a quote's lines, then any checkup ready for its customer.
+    const lp = Object.entries(w.linePhotos ?? {})[0];
+    if (lp) {
+      const r = await (await import("./cardquote")).finishLinePhotos(env, lp[0]).catch((e) => ({ state: "done" as const, detail: "failed: " + (e as Error).message }));
+      // Jobber fetches the files itself, which takes a moment. After ten minutes it is left as it is, photos on the note.
+      if (r.state !== "waiting" || Date.now() - lp[1] > 10 * 60_000) { const rest = { ...(w.linePhotos ?? {}) }; delete rest[lp[0]]; await putWatch(env, id, { ...w, linePhotos: rest }); return { card: lp[0], linePhotos: r.detail }; }
+    }
+    return sendCheckupNext(env, id, w);
+  }
   await putWatch(env, id, { ...w, queue: (w.queue ?? []).slice(1) }); // taken off first, so a card is never quoted twice
   return autoQuote(env, next);
 }
@@ -331,3 +339,9 @@ export async function closedLook(env: Env, card?: string): Promise<Record<string
   return { ...out, card, client: client.name, jobs, would: now_state(jobs, w, client.id), text: await sendCheckup(env, card, ORIGIN(env), true).catch((e) => ({ notSent: (e as Error).message })) };
 }
 const now_state = (jobs: ClientJob[], w: Watch, client: string) => (Date.now() - ((w.closed ?? {})[client] ?? 0) < CLOSED_FOR ? "send: the job was closed" : jobState(jobs, Date.now()) === "send" ? "send: no open job, or a job closed recently" : "wait for the job to be closed");
+
+/** A quote was just made with photos for its lines: they are put on the lines on a later minute, once Jobber has the files. */
+export async function queueLinePhotos(env: Env, cardId: string): Promise<void> {
+  const { id, w } = await getWatch(env);
+  await putWatch(env, id, { ...w, linePhotos: { ...(w.linePhotos ?? {}), [cardId]: Date.now() } });
+}
