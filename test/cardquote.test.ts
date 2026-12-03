@@ -59,5 +59,6 @@ it("gives each line the best photo for its part of the home, and matches Jobber'
   const picks = pickLinePhotos(["gutters", "gutters", "downspouts", "roofCleaning", null], photos);
   expect(picks.map((p) => p?.id ?? null)).toEqual(["g2", "g1", null, "r1", null]);
   const url = "https://img.example-site.dev/g2.jpg";
-  expect(fileForUrl([{ fileName: btoa("https://img.example-site.dev/other.jpg") + ".jpeg" }, { fileName: btoa(url) + ".jpeg" }], url)?.fileName).toBe(btoa(url) + ".jpeg");
+  expect(fileForUrl([{ fileName: "other.jpg" }, { fileName: "g2.jpg" }], url + "?d=4032x4032")?.fileName).toBe("g2.jpg");
+  expect(fileForUrl([{ fileName: "other.jpg" }], url)).toBeUndefined();
 });

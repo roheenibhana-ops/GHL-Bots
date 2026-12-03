@@ -240,10 +240,11 @@ export function pickLinePhotos(areas: (string | null)[], photos: JobPhoto[]): (J
   });
 }
 
-/** Which note file is which photo. Jobber names an attached file after the address it was fetched from, in base64. Pure. */
+/** Which note file is which photo. Jobber names an attached file after the last part of the address it was fetched from. Pure. */
 export function fileForUrl<T extends { fileName: string }>(files: T[], url: string): T | undefined {
-  const b64 = btoa(url);
-  return files.find((f) => f.fileName.replace(/\.[a-z0-9]+$/i, "") === b64 || f.fileName.startsWith(b64.slice(0, 60)));
+  const last = (() => { try { return decodeURIComponent(new URL(url).pathname.split("/").pop() ?? ""); } catch { return ""; } })();
+  const stem = (x: string) => x.replace(/\.[a-z0-9]+$/i, "");
+  return last ? files.find((f) => f.fileName === last) ?? files.find((f) => stem(f.fileName) === stem(last)) : undefined;
 }
 
 type QuoteRec = { id: string; quoteNumber: string; linePhotos?: { lineId: string; url: string }[]; linePhotosDone?: string };
