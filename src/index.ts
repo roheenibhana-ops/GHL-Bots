@@ -852,6 +852,16 @@ export default {
       try { return json(await (await import("./quotemail")).quoteMailBatch(env, account, Array.isArray(b.items) ? b.items : [], b.send !== true)); }
       catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Reads or changes one CompanyCam project, and shows exactly what CompanyCam answers. Projects only.
+    if (url.pathname === "/admin/flows/cc-project" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { id?: string; method?: string; body?: unknown };
+      const tok = (await import("./companycam")).ccToken(env);
+      if (!tok || !/^\d+$/.test(String(b.id ?? ""))) return json({ error: "not connected, or no project id" }, 400);
+      const method = b.method === "PUT" ? "PUT" : "GET";
+      const res = await fetch(`https://api.companycam.com/v2/projects/${b.id}`, { method, headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, ...(method === "PUT" ? { body: JSON.stringify(b.body ?? {}) } : {}) });
+      return json({ status: res.status, body: (await res.text()).slice(0, 3000) });
+    }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
