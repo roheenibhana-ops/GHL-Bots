@@ -362,6 +362,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-autoread" && req.method === "POST") return json(await (await import("./cardauto")).autoReadCards(env));
           if (p === "/admin/dash/card-autoquote") return json(await (await import("./cardauto")).autoQuote(env, String(b.id ?? ""), Array.isArray((b as { to?: string[] }).to) ? (b as { to?: string[] }).to : undefined));
           if (p === "/admin/dash/card-closed-look") return json(await (await import("./cardauto")).closedLook(env, (b as { card?: string }).card));
+          if (p === "/admin/dash/card-line-photos-add") return json(await (await import("./cardquote")).addLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
           if (p === "/admin/dash/card-quote") {

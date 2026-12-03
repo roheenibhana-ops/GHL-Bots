@@ -280,3 +280,29 @@ export async function finishLinePhotos(env: Env, cardId: string): Promise<{ stat
   await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(cardId)}`, { quote: { ...rec, linePhotosDone: new Date().toISOString() } }, "return=minimal");
   return { state: "done", detail: `${items.length} line photo${items.length === 1 ? "" : "s"} set on quote ${rec.quoteNumber}, ${tidy}` };
 }
+
+/**
+ * For a quote that was made before its job photos were sorted: picks a photo for each line now and sends them the usual way
+ * (on to the note first, then moved to the lines a minute later by finishLinePhotos).
+ */
+export async function addLinePhotos(env: Env, cardId: string): Promise<{ added: number; detail: string }> {
+  const [rc] = await sb<(ReportCard & { quote?: QuoteRec | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&limit=1`);
+  if (!rc?.quote?.id) throw new Error("No quote on this card yet");
+  if (rc.quote.linePhotos?.length) return { added: 0, detail: "this quote already has its line photos" };
+  const built = productLines(priceCard(rc.card, cleanFacts(rc.quote_facts ?? {})), rc.card, await listProducts(env, "dunzo"));
+  const q = await gql<{ quote: { lineItems: { nodes: { id: string; sortOrder: number | null }[] }; notes: { nodes: { id?: string }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { lineItems(first: 40) { nodes { id sortOrder } } notes(first: 5) { nodes { ... on QuoteNote { id } } } } }`, { id: rc.quote.id });
+  const ids = [...(q.quote?.lineItems.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
+  if (ids.length !== built.lines.length) throw new Error(`The quote has ${ids.length} lines and the card now makes ${built.lines.length}, so the photos cannot be matched to lines`);
+  const noteId = q.quote?.notes.nodes.find((n) => n.id)?.id;
+  if (!noteId) throw new Error("The quote has no note to carry the photos in");
+  const pick = pickLinePhotos(built.areas, (rc as { job_photos?: JobPhoto[] }).job_photos ?? []);
+  const linePhotos = pick.map((x, i) => (x ? { lineId: ids[i], url: x.full } : null)).filter((x): x is { lineId: string; url: string } => !!x);
+  if (!linePhotos.length) return { added: 0, detail: "no job photos to use" };
+  const urls = [...new Set(linePhotos.map((x) => x.url))].slice(0, 10);
+  const e = await gql<{ quoteEditNote: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($i: QuoteEditNoteInput!) { quoteEditNote(input: $i) { userErrors { message } } }`, { i: { noteId, attachmentsToAdd: urls.map((url) => ({ url })) } });
+  if (e.quoteEditNote.userErrors.length) throw new Error("Jobber did not take the photos: " + e.quoteEditNote.userErrors.map((x) => x.message).join("; "));
+  const { linePhotosDone: _done, ...rest } = rc.quote;
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(cardId)}`, { quote: { ...rest, linePhotos } }, "return=minimal");
+  await (await import("./cardauto")).queueLinePhotos(env, cardId);
+  return { added: linePhotos.length, detail: `${linePhotos.length} photos sent to quote ${rc.quote.quoteNumber}; they go on the lines within a few minutes` };
+}
