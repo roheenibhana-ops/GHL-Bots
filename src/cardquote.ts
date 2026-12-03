@@ -229,18 +229,23 @@ export async function shareCard(env: Env, id: string, on: boolean): Promise<{ sh
 // So the photos ride in on the note when the quote is made, are put on their lines a minute later, and then come off the note.
 
 /**
- * A photo for every line (the owner's way of quoting). Best first: a photo the app chose for that part of the home, then any
- * photo of that part, then another photo from the job. A photo is not used twice while a fresh one will do. Photos the app
- * could not place on the home at all are left out, so the paper card itself never lands on a line. Pure.
+ * The photo for each quote line: the best photo of that line's part of the home (ones a person or the app chose first), or
+ * failing that one of the part beside it. A line with no fitting photo gets none. A photo is not used twice while a fresh one
+ * will do. Photos the app could not place on the home at all are left out, so the paper card never lands on a line. Pure.
  */
 export function pickLinePhotos(areas: (string | null)[], photos: JobPhoto[]): (JobPhoto | null)[] {
   const rank = (p: JobPhoto) => (p.chosen ? 1000 : 0) + (p.kind === "problem" ? 300 : p.kind === "before" ? 200 : p.kind === "work" ? 100 : p.kind === "after" ? 50 : 0) + (p.quality ?? 0);
   const ok = photos.filter((p) => p.full && p.area !== "none").sort((x, y) => rank(y) - rank(x));
   const used = new Set<string>();
   const take = (pool: JobPhoto[]) => pool.find((p) => !used.has(p.id));
+  // A line only ever gets a photo of its own part of the home, or of the part right beside it (gutters and downspouts).
+  // With neither, the line has no photo: a roof moss photo on a downspout line is worse than none (owner, 2026-12-03).
+  const NEXT_TO: Record<string, string> = { downspouts: "gutters", gutters: "downspouts" };
   return areas.map((a) => {
-    const mine = ok.filter((p) => a && p.area === a);
-    const pick = take(mine) ?? take(ok) ?? mine[0] ?? ok[0] ?? null;
+    if (!a) return null;
+    const mine = ok.filter((p) => p.area === a);
+    const beside = ok.filter((p) => p.area === NEXT_TO[a]);
+    const pick = take(mine) ?? mine[0] ?? take(beside) ?? beside[0] ?? null;
     if (pick) used.add(pick.id);
     return pick;
   });
