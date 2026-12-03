@@ -14,7 +14,7 @@ import type { Env } from "./types";
  * The one thing that reaches a customer by itself is the checkup link, by text and email: once Jobber says their job is
  * closed, or straight away when the visit was only to quote (owner's instruction, 2026-12-02). It goes before the quote.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number> }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number> }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -22,7 +22,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -188,7 +188,9 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   const cardDate = rc0.card.date ?? "no date";
   const see = `See the card: ${ORIGIN(env)}/dashboard (Job reports).`;
   await RC.saveCard(env, id, undefined, "checked");
-  const withPhotos = await RC.pickJobPhotos(env, id).catch(() => null);
+  // The job photos are normally sorted on the run before this one (see autoQuoteNext). Only sorted here when that has not happened.
+  const has = ((rc0 as { job_photos?: unknown[] }).job_photos ?? []).length > 0;
+  const withPhotos = has ? null : await RC.pickJobPhotos(env, id).catch(() => null);
   const rc = withPhotos ?? rc0;
   const flags = rc.flags?.length ? ["Check before sending:", ...rc.flags.map((f) => "- " + f)] : [];
   const priced = priceCard(rc.card, RC.cleanFacts(rc.quote_facts ?? {}));
@@ -232,7 +234,19 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
     }
     return sendCheckupNext(env, id, w);
   }
-  await putWatch(env, id, { ...w, queue: (w.queue ?? []).slice(1) }); // taken off first, so a card is never quoted twice
+  // Sorting the job photos gets a run to itself first. Done in the same run as the quote it could fail quietly,
+  // and the quote went out with no photos on its lines (Morey Enoki, 2026-12-03). Two tries, then the quote is made anyway.
+  const tries = w.photoTries?.[next] ?? 0;
+  if (tries < 2) {
+    const [c] = await sb<{ job_photos?: unknown[] | null; quote?: unknown }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(next)}&select=job_photos,quote&limit=1`);
+    if (c && !c.quote && !(c.job_photos ?? []).length) {
+      await putWatch(env, id, { ...w, photoTries: { ...(w.photoTries ?? {}), [next]: tries + 1 } });
+      const r = await (await import("./reportcard")).pickJobPhotos(env, next).then((x) => `${((x as { job_photos?: unknown[] } | null)?.job_photos ?? []).length} job photos sorted`, (e) => "photos not sorted: " + (e as Error).message.slice(0, 160));
+      return { card: next, photos: r };
+    }
+  }
+  const rest = { ...(w.photoTries ?? {}) }; delete rest[next];
+  await putWatch(env, id, { ...w, photoTries: rest, queue: (w.queue ?? []).slice(1) }); // taken off first, so a card is never quoted twice
   return autoQuote(env, next);
 }
 
