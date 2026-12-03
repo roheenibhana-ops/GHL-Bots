@@ -224,16 +224,16 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOQUOTE === "off") return null;
   const { id, w } = await getWatch(env);
   const next = (w.queue ?? [])[0];
-  if (!next) {
-    // No card to quote. First any photos waiting to go on a quote's lines, then any checkup ready for its customer.
-    const lp = Object.entries(w.linePhotos ?? {})[0];
-    if (lp) {
+  // Photos waiting to go on a quote's lines come first once Jobber has had a moment to fetch them, even with more cards
+  // queued: with several cards in a row the quotes sat without their photos until the whole queue was done (2026-12-03).
+  const lp = Object.entries(w.linePhotos ?? {}).find(([, at]) => !next || Date.now() - at >= 45_000);
+  if (lp) {
       const r = await (await import("./cardquote")).finishLinePhotos(env, lp[0]).catch((e) => ({ state: "done" as const, detail: "failed: " + (e as Error).message }));
       // Jobber fetches the files itself, which takes a moment. After ten minutes it is left as it is, photos on the note.
       if (r.state !== "waiting" || Date.now() - lp[1] > 10 * 60_000) { const rest = { ...(w.linePhotos ?? {}) }; delete rest[lp[0]]; await putWatch(env, id, { ...w, linePhotos: rest }); return { card: lp[0], linePhotos: r.detail }; }
-    }
-    return sendCheckupNext(env, id, w);
   }
+  // No card to quote and no photos ready: any checkup ready for its customer.
+  if (!next) return sendCheckupNext(env, id, w);
   // Sorting the job photos gets a run to itself first. Done in the same run as the quote it could fail quietly,
   // and the quote went out with no photos on its lines (Morey Enoki, 2026-12-03). Two tries, then the quote is made anyway.
   const tries = w.photoTries?.[next] ?? 0;
