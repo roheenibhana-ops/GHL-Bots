@@ -57,7 +57,9 @@ it("gives each line the best photo for its part of the home, and matches Jobber'
   const ph = (id: string, area: string, kind: string, quality: number, chosen = true) => ({ id, thumb: "", full: "https://img.example-site.dev/" + id + ".jpg", area, kind, quality, caption: "", takenAt: null, chosen }) as never;
   const photos = [ph("g1", "gutters", "after", 9), ph("g2", "gutters", "problem", 5), ph("r1", "roofCleaning", "problem", 7), ph("d1", "downspouts", "problem", 8, false)];
   const picks = pickLinePhotos(["gutters", "gutters", "downspouts", "roofCleaning", null], photos);
-  expect(picks.map((p) => p?.id ?? null)).toEqual(["g2", "g1", null, "r1", null]);
+  // Every line gets a photo: its own part of the home first, then a fresh one from the job, then a repeat.
+  expect(picks.map((p) => p?.id ?? null)).toEqual(["g2", "g1", "d1", "r1", "r1"]);
+  expect(pickLinePhotos(["gutters"], [ph("card", "none", "other", 9)])).toEqual([null]);
   const url = "https://img.example-site.dev/g2.jpg";
   expect(fileForUrl([{ fileName: "other.jpg" }, { fileName: "g2.jpg" }], url + "?d=4032x4032")?.fileName).toBe("g2.jpg");
   expect(fileForUrl([{ fileName: "other.jpg" }], url)).toBeUndefined();

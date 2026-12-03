@@ -228,13 +228,19 @@ export async function shareCard(env: Env, id: string, on: boolean): Promise<{ sh
 // Jobber only takes a photo on a line once the file is in its own storage, and the one way in is a note attachment.
 // So the photos ride in on the note when the quote is made, are put on their lines a minute later, and then come off the note.
 
-/** The best chosen photo for each line's part of the home, or null. A photo is not used twice while another will do. Pure. */
+/**
+ * A photo for every line (the owner's way of quoting). Best first: a photo the app chose for that part of the home, then any
+ * photo of that part, then another photo from the job. A photo is not used twice while a fresh one will do. Photos the app
+ * could not place on the home at all are left out, so the paper card itself never lands on a line. Pure.
+ */
 export function pickLinePhotos(areas: (string | null)[], photos: JobPhoto[]): (JobPhoto | null)[] {
-  const rank = (p: JobPhoto) => (p.kind === "problem" ? 300 : p.kind === "before" ? 200 : p.kind === "work" ? 100 : p.kind === "after" ? 50 : 0) + (p.quality ?? 0);
+  const rank = (p: JobPhoto) => (p.chosen ? 1000 : 0) + (p.kind === "problem" ? 300 : p.kind === "before" ? 200 : p.kind === "work" ? 100 : p.kind === "after" ? 50 : 0) + (p.quality ?? 0);
+  const ok = photos.filter((p) => p.full && p.area !== "none").sort((x, y) => rank(y) - rank(x));
   const used = new Set<string>();
+  const take = (pool: JobPhoto[]) => pool.find((p) => !used.has(p.id));
   return areas.map((a) => {
-    const pool = photos.filter((p) => p.chosen && p.full && a && p.area === a).sort((x, y) => rank(y) - rank(x));
-    const pick = pool.find((p) => !used.has(p.id)) ?? pool[0] ?? null;
+    const mine = ok.filter((p) => a && p.area === a);
+    const pick = take(mine) ?? take(ok) ?? mine[0] ?? ok[0] ?? null;
     if (pick) used.add(pick.id);
     return pick;
   });
