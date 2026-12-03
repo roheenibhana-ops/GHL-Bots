@@ -100,6 +100,14 @@ export function dashMode(dash: string | undefined, autoFrom: string | undefined,
 }
 const mode = (env: Env, today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())) => dashMode(env.DASH_MODE, env.DASH_AUTO_FROM, today);
 
+/**
+ * Whose messages Dash reads. People with a quote come first: with the promo list first, 150 old promo recipients
+ * filled the list and nobody with a new quote was ever followed up (found 2026-12-02). Pure.
+ */
+export function dashContactIds(convs: { contact_id: string; facts: { quoteId?: string } | null }[], promos: { contact_id: string }[], chasePromos: boolean): string[] {
+  return [...new Set([...convs.filter((c) => c.facts?.quoteId).map((c) => c.contact_id), ...(chasePromos ? promos.map((p) => p.contact_id) : [])])].slice(0, 150);
+}
+
 /** Runs from the cron: writes a few new follow ups, and sends the approved ones. Does nothing unless Dash is switched on. */
 export async function runDash(env: Env): Promise<Record<string, unknown>> {
   if (mode(env) === "off") return { skipped: "Dash is off" };
@@ -142,11 +150,11 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
     sb<Promo[]>(env, "GET", `messages?campaign=eq.${enc(campaign)}&status=eq.sent&sent_at=gte.${since}&order=sent_at.asc&limit=200&select=contact_id,account,contact_name,phone_e164,timezone,sent_at`),
     sb<Conv[]>(env, "GET", "conversations?status=eq.active&select=contact_id,account,status,facts&order=updated_at.desc&limit=200"),
   ]);
-  const ids = [...new Set([...promos.map((p) => p.contact_id), ...convs.filter((c) => c.facts?.quoteId).map((c) => c.contact_id)])].slice(0, 150);
-  if (!ids.length) return result;
-  const msgs = await sb<Msg[]>(env, "GET", `messages?contact_id=in.(${ids.map(enc).join(",")})&status=neq.archived&order=created_at.asc&limit=2000&select=contact_id,direction,campaign,status,body,created_at,sent_at`);
   // Silent promo recipients are only chased when the owner switches that on: a second unwanted text is what drives STOPs.
   const chasePromos = env.DASH_PROMO_FOLLOWUPS === "on";
+  const ids = dashContactIds(convs, promos, chasePromos);
+  if (!ids.length) return result;
+  const msgs = await sb<Msg[]>(env, "GET", `messages?contact_id=in.(${ids.map(enc).join(",")})&status=neq.archived&order=created_at.asc&limit=2000&select=contact_id,direction,campaign,status,body,created_at,sent_at`);
   if (!chasePromos) {
     const old = await sb<{ id: string }[]>(env, "GET", `messages?campaign=eq.${DASH_CAMPAIGN}&segment=eq.promo&status=in.(pending_approval,approved)&select=id&limit=200`);
     if (old.length) await sb(env, "PATCH", `messages?id=in.(${old.map((o) => o.id).join(",")})&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal");
