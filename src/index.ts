@@ -853,6 +853,10 @@ export default {
       catch (e) { return json({ error: (e as Error).message }, 502); }
     }
     // Reads or changes one CompanyCam project, and shows exactly what CompanyCam answers. Projects only.
+    if (url.pathname === "/admin/flows/cc-address-backfill" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      try { return json(await (await import("./flowlive")).ccAddressBackfill(env, Number(url.searchParams.get("offset") ?? 0))); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/flows/cc-project" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { id?: string; method?: string; body?: unknown };

@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 3, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -253,6 +253,33 @@ export async function leadFormTags(c: GhlCreds, a: Account, contactId: string, f
 
 // ---------- CompanyCam and the scoreboard ----------
 const CC = "https://api.companycam.com/public_api/v1";
+/** Sets the address on a CompanyCam project. True when CompanyCam shows the street afterwards. */
+async function ccAddress(tok: string, id: string, p: Person): Promise<boolean> {
+  const res = await fetch(`https://api.companycam.com/v2/projects/${id}`, { method: "PUT", headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ address: { street_address_1: p.street ?? "", city: p.city ?? "", state: p.province ?? "", postal_code: p.postalCode ?? "", country: "US" } }) });
+  if (!res.ok) return false;
+  return !!((await res.json().catch(() => null)) as { address?: { street_address_1?: string | null } } | null)?.address?.street_address_1;
+}
+
+/** Puts the address on CompanyCam projects the app made without one. A few at a time; pass the next offset back in. */
+export async function ccAddressBackfill(env: Env, offset = 0, size = 8): Promise<{ results: string[]; next: number | null }> {
+  const tok = ccTok(env);
+  if (!tok) throw new Error("CompanyCam is not connected");
+  const rows = await sb<{ id: number; subject: string; plan: { data?: { person?: Person } } }[]>(env, "GET", `flow_runs?flow=eq.cc_project&mode=eq.done&verdict_note=like.Created*&select=id,subject,plan&order=id.asc&limit=${size}&offset=${offset}`);
+  const results: string[] = [];
+  for (const r of rows) {
+    const p = r.plan.data?.person;
+    const name = [p?.firstName, p?.lastName].filter(Boolean).join(" ") || p?.name || r.subject;
+    if (!p?.street) { results.push(`${name}: Jobber had no address`); continue; }
+    const s = await fetch(`${CC}/projects/search?query=${encodeURIComponent(name)}&limit=20`, { headers: { Authorization: `Bearer ${tok}`, Accept: "application/json" } });
+    const found = s.ok ? ((await s.json()) as { data?: { id: string | number; name?: string; address?: { street_address_1?: string | null } }[] } | { id: string | number; name?: string; address?: { street_address_1?: string | null } }[]) : [];
+    const list = Array.isArray(found) ? found : found.data ?? [];
+    const blank = list.filter((x) => (x.name ?? "").trim().toLowerCase() === name.toLowerCase() && !x.address?.street_address_1);
+    if (!blank.length) { results.push(`${name}: nothing to fix`); continue; }
+    for (const x of blank) results.push(`${name}: ${(await ccAddress(tok, String(x.id), p)) ? "address set, " + p.street : "CompanyCam did not take the address"}`);
+  }
+  return { results, next: rows.length === size ? offset + size : null };
+}
+
 const ccTok = (env: Env) => (env as unknown as Record<string, string | undefined>).COMPANYCAM_TOKEN;
 const SCOREBOARD = "https://pcjzinbwevnjvojoqdrd.supabase.co/functions/v1/ingest";
 
@@ -460,7 +487,10 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (found.some((x) => (x.name ?? "").trim().toLowerCase() === name.toLowerCase() && (!person.street || (x.address?.street_address_1 ?? "").toLowerCase().startsWith(person.street.toLowerCase().slice(0, 8))))) return "A project with this name and address already exists";
       const res = await fetch(`${CC}/projects`, { method: "POST", headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ name, address: { street_address_1: person.street ?? "", city: person.city ?? "", state: person.province ?? "", postal_code: person.postalCode ?? "", country: "US" } }) });
       if (!res.ok) throw new Error(`CompanyCam said ${res.status}: ${(await res.text()).slice(0, 120)}`);
-      return "Created the CompanyCam project";
+      // CompanyCam does not keep the address sent when a project is made, so it is set straight after.
+      const made = (await res.json().catch(() => null)) as { id?: string | number } | null;
+      if (made?.id && person.street) { const ok = await ccAddress(tok, String(made.id), person); return ok ? "Created the CompanyCam project with its address" : "Created the CompanyCam project, but CompanyCam did not take the address"; }
+      return person.street ? "Created the CompanyCam project" : "Created the CompanyCam project. Jobber had no address for this client yet";
     }
     case "sb_lead": { const e = d as unknown as JClientEvent; return scoreboard(env, { stage: "lead", external_id: e.id, client_id: e.id, occurred_at: e.createdAt }); }
     case "sb_quote": { const q = d as unknown as JQuote; return scoreboard(env, { stage: "quote", external_id: q.quoteNumber, client_id: person.jobberId, occurred_at: q.sentAt ?? q.createdAt, value: quoteValue({ total: q.total, items: q.items ?? [] }) }); }
