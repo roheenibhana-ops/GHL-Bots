@@ -204,17 +204,10 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
   }
-  const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}, ${usd(r.plan.total)}`, [
-    `A draft quote was made from the crew's report card for ${job} (${cardDate}).`,
-    `Quote #${r.quote.quoteNumber} for ${r.plan.client?.name ?? job}: ${usd(r.plan.total)} if the customer ticks everything. Every line is from the Products and Services list and none is ticked. It is a draft. The customer has not been sent anything.`,
-    `Open it in Jobber, read it, and send it: ${r.quote.jobberWebUri}`,
-    ...r.plan.lines.map((l) => `- ${l.name}: ${l.quantity > 1 ? l.quantity + " x " : ""}${usd(l.unitPrice)}${l.unitPrice === 0 ? " (needs a price)" : ""}`),
-    ...(r.plan.unmatched?.length ? ["Left off the quote because nothing on the Products and Services list matches. Add by hand if wanted:", ...r.plan.unmatched.map((x) => "- " + x)] : []),
-    ...(r.plan.notIncluded.length ? ["Not on the quote, needs a price from Clark:", ...r.plan.notIncluded.map((x) => "- " + x)] : []),
-    ...missing,
-    ...flags,
-    `${r.plan.photos} job photo${r.plan.photos === 1 ? "" : "s"} going on the quote's lines, one for each line it fits. The note holds the link to the report card.`,
+  // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
+  const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
+    `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
+    `Open it in Jobber: ${r.quote.jobberWebUri}`,
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
