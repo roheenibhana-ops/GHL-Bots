@@ -345,6 +345,15 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
   return null;
 }
 
+/** Sends one held report card to its customer now, by text and email, when the owner asks for that one. Taken off the list first, so it never goes twice. */
+export async function sendHeld(env: Env, cardId: string): Promise<Record<string, unknown>> {
+  const { id, w } = await getWatch(env);
+  const held = (w.awaiting ?? {})[cardId];
+  if (!held) throw new Error("That card is not waiting to be sent.");
+  await putWatch(env, id, { ...w, awaiting: Object.fromEntries(Object.entries(w.awaiting ?? {}).filter(([c]) => c !== cardId)) });
+  return { why: "sent by hand", ...(await sendToCustomer(env, cardId, held.client)) };
+}
+
 /** What is waiting to go to customers, and what would happen to one card right now. Sends nothing. */
 export async function closedLook(env: Env, card?: string): Promise<Record<string, unknown>> {
   const { w } = await getWatch(env);
