@@ -2,7 +2,7 @@ import type { CardData, JobPhoto, ReportCard } from "./reportcard";
 import { DUNZO_LOGO } from "./brand";
 
 /**
- * The customer's version of a report card: a home checkup so simple a child could read it.
+ * The customer's version of a report card: a home report card so simple a child could read it.
  * Plain words, one colour per grade, a picture for every part of the home, worst news first.
  * Wording is fixed here (not written by a model) so every customer gets the same clear explanation.
  * No prices: the options and prices come separately in the quote.
@@ -119,7 +119,7 @@ export function cardReportHtml(rc: Pick<ReportCard, "card" | "project_name" | "a
     </section>`;
 
   const headline = !help.length ? (ups.length ? "Good news. Your home is in good shape." : "Great news. Everything we checked is in good shape.") : `We found ${plural(help.length, "thing", "things")} that ${help.length === 1 ? "needs" : "need"} some help.`;
-  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your home checkup from Dunzo Gutters</title>
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your home report card from Dunzo Gutters</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Nunito,system-ui,sans-serif;background:#f4f7fb;color:#0f172a;font-size:18px;line-height:1.5}
@@ -151,7 +151,7 @@ h2.sec{font-size:22px;font-weight:900;margin:30px 4px 12px}
 .foot{text-align:center;color:#64748b;font-size:14px;margin-top:22px}
 @media(max-width:520px){body{font-size:17px}.top h1{font-size:26px}.grid{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><div class="wrap">
-<header class="top"><img class="logo" src="${DUNZO_LOGO}" alt="Dunzo Gutters"><h1>Hi ${esc(first)}, here is your home checkup</h1><p>${esc(date(c.date))}${rc.address ? ` at ${esc(clean(rc.address))}` : ""}</p><div class="house">\u{1F3E1}</div></header>
+<header class="top"><img class="logo" src="${DUNZO_LOGO}" alt="Dunzo Gutters"><h1>Hi ${esc(first)}, here is your home report card</h1><p>${esc(date(c.date))}${rc.address ? ` at ${esc(clean(rc.address))}` : ""}</p><div class="house">\u{1F3E1}</div></header>
 <div class="big"><div class="f">${worst ? worst.face : TONES.A.face}</div><div><h2>${esc(headline)}</h2><p>${help.length ? "Look for the colours below. Green is good. Yellow, orange and red need help." : ups.length ? `We also have ${plural(ups.length, "upgrade", "upgrades")} that will keep it that way.` : "Thank you for looking after your home."}</p></div></div>
 <h2 class="sec">Your home's report card</h2>
 <div class="grid">${parts.map(tile).join("")}</div>

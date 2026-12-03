@@ -343,7 +343,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     case "job_completed": {
       const id = await upsertContact(c, person, { source: "Jobber" });
       await addTags(c, id, ["job closed"]);
-      // Dunzo: the customer's home checkup goes out by text and email now the job is closed, once its card is quoted.
+      // Dunzo: the customer's home report card goes out by text and email now the job is closed, once its card is quoted.
       if (a === "dunzo" && person.jobberId && !r.plan.catchUp) await (await import("./cardauto")).noteJobClosed(env, person.jobberId);
       return "Tagged the contact job closed";
     }

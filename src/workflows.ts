@@ -267,7 +267,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     s("Picks the clearest shots of each problem", "Up to 3 each, plus before and after pairs. Done in code."),
     s("You add, remove or move any photo", undefined, ["You"]),
     hand("Penny", "Next: pricing"),
-    end("The photos are ready for the checkup and the quote"),
+    end("The photos are ready for the report card and the quote"),
   ],
   Penny: [
     start("You fill in what the card does not say", "Stories, home size, roof size, access and plan.", ["You"]),
@@ -279,7 +279,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
   ],
   Doc: [
     start("A card is marked checked", undefined, ["You"]),
-    s("Builds the home checkup", "Colours, pictures and plain words, worst first, with the customer's own photos. Fixed wording, never written by AI."),
+    s("Builds the home report card", "Colours, pictures and plain words, worst first, with the customer's own photos. Fixed wording, never written by AI."),
     s("You preview exactly what the customer sees", undefined, ["You"]),
     check("Do you approve the customer link?", [["Not yet", "The link does not work"]], undefined, ["You"]),
     end("The private link works", "It goes in the Jobber quote message. Nothing is sent to the customer from here."),

@@ -18,7 +18,7 @@ export function nextStep(c: Card): { step: (typeof STEPS)[number] | null; why: s
   if (c.status !== "checked") return { step: "Checked", why: c.flags?.length ? `${c.flags.length} thing${c.flags.length === 1 ? "" : "s"} to check on the card` : "Waiting for a person to check what was read" };
   if (!((c.job_photos ?? []) as JobPhoto[]).some((p) => p.chosen)) return { step: "Photos", why: "No job photos picked for the customer yet" };
   if (priced.needs.length) return { step: "Priced", why: priced.needs[0].replace(/\.$/, "") };
-  if (!c.shared) return { step: "Link approved", why: "The customer checkup link is not approved" };
+  if (!c.shared) return { step: "Link approved", why: "The customer report card link is not approved" };
   if (!c.quote) return { step: "Draft quote", why: "No draft quote made in Jobber yet" };
   return { step: null, why: "" };
 }
