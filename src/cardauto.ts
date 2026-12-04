@@ -284,6 +284,18 @@ export function jobState(jobs: ClientJob[], now: number): "send" | "wait" {
   return jobs.some((j) => !j.completedAt && j.jobStatus !== "archived" && near(j)) ? "wait" : "send";
 }
 
+/**
+ * Whether a customer has opted out of email. Replying STOP to a text switches off texts only: GoHighLevel then shows
+ * do not disturb on, with SMS listed and Email not, and email is still fine (owner, 2026-12-04). Email is blocked when
+ * its own channel is off, or when do not disturb is on for everything with no channels listed. Pure.
+ */
+export function emailBlocked(c: { dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined> | null }): boolean {
+  const on = (x?: { status?: string }) => /^(active|permanent)$/i.test((x?.status ?? "").trim());
+  const set = c.dndSettings ?? {};
+  if (on(set.Email)) return true;
+  return !!c.dnd && !Object.values(set).some(on);
+}
+
 const SOON = 30 * 60_000;
 /** Under the "soon" rule: the card that has waited longest, once it has waited half an hour. Pure. */
 export function dueSoon(awaiting: Record<string, { at: number }>, now: number): string | null {
@@ -306,9 +318,9 @@ async function sendToCustomer(env: Env, cardId: string, clientId: string): Promi
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("no email address for this client in Jobber");
     const phone = normalizePhone(jc?.phones.find((x) => x.primary)?.number ?? jc?.phones[0]?.number ?? "");
     const creds = credsFor(env, "dunzo");
-    const up = await ghlRaw<{ contact?: { id: string; dnd?: boolean; dndSettings?: { Email?: { status?: string } } } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, email, ...(phone ? { phone } : {}) });
+    const up = await ghlRaw<{ contact?: { id: string; dnd?: boolean; dndSettings?: Record<string, { status?: string } | undefined> } }>(creds, "POST", "/contacts/upsert", { locationId: creds.locationId, email, ...(phone ? { phone } : {}) });
     if (!up.contact?.id) throw new Error("could not find the contact in GoHighLevel");
-    if (up.contact.dnd || /active|permanent/i.test(up.contact.dndSettings?.Email?.status ?? "")) throw new Error("this customer has opted out of email");
+    if (emailBlocked(up.contact)) throw new Error("this customer has opted out of email");
     await ghlRaw(creds, "POST", "/conversations/messages", { type: "Email", contactId: up.contact.id, subject: "Your Dunzo Health Report Card", html: checkupEmailHtml(jc?.firstName, link) });
     how.push(`email: sent to ${email}`);
   } catch (e) { how.push(`email: not sent (${(e as Error).message.slice(0, 120)})`); }
@@ -372,9 +384,9 @@ export function crewNotes(card: unknown): string[] {
 }
 
 /** Sends one held report card to its customer now, by text and email, when the owner asks for that one. Taken off the list first, so it never goes twice. */
-export async function sendHeld(env: Env, cardId: string): Promise<Record<string, unknown>> {
+export async function sendHeld(env: Env, cardId: string, clientId?: string): Promise<Record<string, unknown>> {
   const { id, w } = await getWatch(env);
-  const held = (w.awaiting ?? {})[cardId];
+  const held = (w.awaiting ?? {})[cardId] ?? (clientId ? { client: clientId } : undefined);
   if (!held) throw new Error("That card is not waiting to be sent.");
   await putWatch(env, id, { ...w, awaiting: Object.fromEntries(Object.entries(w.awaiting ?? {}).filter(([c]) => c !== cardId)) });
   return { why: "sent by hand", ...(await sendToCustomer(env, cardId, held.client)) };

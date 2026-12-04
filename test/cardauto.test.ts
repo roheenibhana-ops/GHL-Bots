@@ -57,3 +57,14 @@ it("under the soon rule a report card goes after half an hour, longest wait firs
   expect(dueSoon({ a: { at: now - 31 * min }, b: { at: now - 50 * min }, c: { at: now - 5 * min } }, now)).toBe("b");
   expect(dueSoon({}, now)).toBeNull();
 });
+
+import { emailBlocked } from "../src/cardauto";
+it("a STOP to a text does not block email, but an email opt out or a blanket do not disturb does", () => {
+  expect(emailBlocked({ dnd: true, dndSettings: { SMS: { status: "permanent" }, RCS: { status: "permanent" } } })).toBe(false);
+  expect(emailBlocked({ dnd: true, dndSettings: { SMS: { status: "permanent" }, Email: { status: "active" } } })).toBe(true);
+  expect(emailBlocked({ dnd: false, dndSettings: { Email: { status: "permanent" } } })).toBe(true);
+  expect(emailBlocked({ dnd: true, dndSettings: {} })).toBe(true);
+  expect(emailBlocked({ dnd: true })).toBe(true);
+  expect(emailBlocked({ dnd: false })).toBe(false);
+  expect(emailBlocked({ dnd: true, dndSettings: { SMS: { status: "inactive" } } })).toBe(true);
+});
