@@ -936,11 +936,17 @@ export default {
     }
     // The approval page for a report card made from photo notes. The link is in the team's email and carries its own key.
     if (url.pathname.startsWith("/k/")) {
-      const [cid, key] = url.pathname.slice(3).split("/");
+      const [cid, key, what] = url.pathname.slice(3).split("/");
       const N = await import("./cardnotes");
       const page = (html: string, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
       if (!/^\d+-notes$/.test(cid ?? "") || !key || key !== (await N.approveKey(env, cid))) return page(N.approvePage("This link does not work", null, [], "Open the link from the email again, or approve the card from Job reports in the app."), 404);
       const [rc] = await sb<import("./reportcard").ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cid)}&limit=1`).catch(() => []);
+      // The report as the customer would see it, for the team to look at. It has not been sent, and only this keyed link opens it.
+      if (what === "report" && req.method === "GET") {
+        if (!rc) return page(N.approvePage("Report card", null, [], "This draft is no longer here. The real report card has probably come in and replaced it."), 404);
+        const { cardReportHtml } = await import("./cardreport");
+        return new Response(cardReportHtml(rc), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "content-security-policy": "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com" } });
+      }
       if (req.method === "POST") { const r = await N.approveNotes(env, cid); return page(N.approvePage(rc?.project_name ?? "Report card", rc?.address ?? null, [], r.said)); }
       if (!rc) return page(N.approvePage("Report card", null, [], "This draft is no longer here. The real report card has probably come in and replaced it."));
       if ((rc as { quote?: { quoteNumber: string } }).quote) return page(N.approvePage(rc.project_name ?? "Report card", rc.address, [], `Already done: quote #${(rc as { quote?: { quoteNumber: string } }).quote!.quoteNumber} was made from it.`));

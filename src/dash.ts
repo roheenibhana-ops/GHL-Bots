@@ -354,7 +354,11 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const cards = await RC.listCards(env, url.searchParams.get("project") ?? undefined);
           const noCards = url.searchParams.get("project") ? [] : await (await import("./cardauto")).listNoCards(env, cards).catch(() => []);
           const ro = (await import("./links")).reportOrigin(env);
-          return json({ priceBook: PRICE_BOOK.version, noCards, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; return { ...c, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : null, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
+          // A card made from photo notes is not sent to the customer, but the team can still open its report (owner, 2026-12-04).
+          const previews: Record<string, string> = {};
+          const CN = await import("./cardnotes");
+          for (const c of cards) if (c.card?.fromNotes && !(c as { shared?: boolean }).shared) previews[c.id] = `${url.origin}/k/${c.id}/${await CN.approveKey(env, c.id)}/report`;
+          return json({ priceBook: PRICE_BOOK.version, noCards, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }
