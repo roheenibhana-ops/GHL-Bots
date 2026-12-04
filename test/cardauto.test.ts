@@ -68,3 +68,13 @@ it("a STOP to a text does not block email, but an email opt out or a blanket do 
   expect(emailBlocked({ dnd: false })).toBe(false);
   expect(emailBlocked({ dnd: true, dndSettings: { SMS: { status: "inactive" } } })).toBe(true);
 });
+
+import { stillNoCard } from "../src/cardauto";
+it("a job with no report card stays listed until its card is read", () => {
+  const at = Date.parse("2026-12-04T16:51:00Z");
+  const jobs = [{ project: "120162437", name: "Lawrence Gonzi", address: "1509 17th St", at, photos: 10 }];
+  expect(stillNoCard(jobs, [])).toHaveLength(1);
+  expect(stillNoCard(jobs, [{ project_id: "999", created_at: "2026-12-04T18:00:00Z" }])).toHaveLength(1);
+  expect(stillNoCard(jobs, [{ project_id: 120162437, created_at: "2026-12-04T18:00:00Z" }])).toHaveLength(0);
+  expect(stillNoCard(jobs, [{ project_id: "120162437", created_at: "2026-11-25T18:00:00Z" }])).toHaveLength(1);
+});

@@ -53,6 +53,28 @@ async function anyCard(env: Env, urls: string[]): Promise<boolean> {
   return /^\W*yes/i.test(raw);
 }
 
+export interface NoCard { project: string; name: string; address: string; at: number; photos: number }
+/** A job whose new photos had no report card among them. Kept so the day's list shows the job with "No report card". */
+export async function noteNoCard(env: Env, project: string, photos: number, at: number): Promise<void> {
+  const p = await ccProject(env, project).catch(() => null);
+  const a = p?.address;
+  const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
+  const jobs = { ...(rows[0]?.body.jobs ?? {}) };
+  jobs[project] = { project, name: (p?.name ?? "").trim() || "Job " + project, address: [a?.street_address_1, a?.city].filter(Boolean).join(", "), at, photos: (jobs[project]?.at && at - jobs[project].at < 12 * 3600_000 ? jobs[project].photos : 0) + photos };
+  const keep = Object.fromEntries(Object.entries(jobs).filter(([, j]) => Date.now() - j.at < 60 * 86400_000));
+  if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: keep } }, "return=minimal");
+  else await sb(env, "POST", "library", { company: "all", kind: "nocard", body: { jobs: keep } }, "return=minimal");
+}
+/** Jobs with photos but no report card, leaving out any job whose card has since been read. Pure part: see stillNoCard. */
+export async function listNoCards(env: Env, cards: { project_id?: string | number | null; created_at?: string }[]): Promise<NoCard[]> {
+  const rows = await sb<{ body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=body&order=id.desc&limit=1");
+  return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards);
+}
+/** A job stays on the list until a card for the same job is read on that day or later. Pure. */
+export function stillNoCard(jobs: NoCard[], cards: { project_id?: string | number | null; created_at?: string }[]): NoCard[] {
+  return jobs.filter((j) => !cards.some((c) => String(c.project_id ?? "") === j.project && Date.parse(c.created_at ?? "") > j.at - 18 * 3600_000)).sort((a, b) => b.at - a.at);
+}
+
 /** Looks for jobs with new photos and reads any report card in them. One job a run. Changes nothing in CompanyCam. */
 export async function autoReadCards(env: Env): Promise<Record<string, unknown>> {
   if (!ccToken(env)) return { skipped: "CompanyCam is not connected" };
@@ -72,7 +94,10 @@ export async function autoReadCards(env: Env): Promise<Record<string, unknown>> 
       // Every new card goes on to be quoted by itself, on the next run.
       const fresh = read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote).map((c) => c.id);
       if (fresh.length) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, queue: [...new Set([...(again.w.queue ?? []), ...fresh])].slice(-30) }); }
-    } else out.read = "no report card in the new photos";
+    } else {
+      out.read = "no report card in the new photos";
+      await noteNoCard(env, step.ready, job.photos.length, job.last).catch(() => undefined);
+    }
     return out;
   }
   await putWatch(env, id, step.w);

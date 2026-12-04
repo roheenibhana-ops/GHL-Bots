@@ -339,7 +339,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const RC = await import("./reportcard");
           const { priceCard, PRICE_BOOK } = await import("./pricebook");
           const cards = await RC.listCards(env, url.searchParams.get("project") ?? undefined);
-          return json({ priceBook: PRICE_BOOK.version, cards: cards.map((c) => ({ ...c, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) })) });
+          const noCards = url.searchParams.get("project") ? [] : await (await import("./cardauto")).listNoCards(env, cards).catch(() => []);
+          return json({ priceBook: PRICE_BOOK.version, noCards, cards: cards.map((c) => ({ ...c, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) })) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }
