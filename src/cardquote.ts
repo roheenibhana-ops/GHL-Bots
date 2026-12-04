@@ -210,7 +210,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const { lineItems, ...made } = q.quoteCreate.quote;
   const ids = [...(lineItems?.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
   const linePhotos = ids.length === lines.length ? linePick.map((p, i) => (p ? { lineId: ids[i], url: p.full } : null)).filter((x) => !!x) : [];
-  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos } }, "return=minimal");
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos, draft: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, recommended: l.recommended })) } }, "return=minimal");
   if (linePhotos.length) await (await import("./cardauto")).queueLinePhotos(env, id).catch(() => undefined);
   return { plan, quote: made };
 }

@@ -1002,6 +1002,8 @@ export default {
       if (cards.read) return;
       // A card read on an earlier minute goes straight on to its draft quote and the email to the team. That takes a whole run too.
       if (await (await import("./cardauto")).autoQuoteNext(env).catch(() => null)) return;
+      // Every five minutes one sent quote is read back from Jobber, to learn what a person changed and what the customer bought.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);
