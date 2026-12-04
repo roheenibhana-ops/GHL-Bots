@@ -20,6 +20,7 @@ function system(): string {
     "",
     "RULES:",
     "- Only what the photos and notes clearly show. Fewer details is fine. Never invent a number: no feet, no counts, no sizes unless a note states one.",
+    "- The notes are often spoken into the phone, so expect wrong words that sound like the right ones. Work out what a gutter tech most likely said when it is clear from the photo, and use it. When a note states a number (how many downspouts or filters, feet of gutter, one or two story, square feet of the home or roof, buckets of debris removed), put it in count, feet, home or bucketsRemoved.",
     "- Grade an area only when you can see or read its condition. Leave every other grade null. An area you recommend work for cannot be A.",
     "- Recommend an action only when a photo or note shows the need. Use the exact action labels above.",
     "- why is one short plain sentence a homeowner will read, saying what was seen. Write it yourself in neutral words. Do not copy the crew's wording.",
@@ -27,7 +28,7 @@ function system(): string {
     "- If a note is garbled and you cannot tell what it means, ignore it and say so in unclear.",
     "- No prices, no dates for work, no promises.",
     "",
-    'OUTPUT: one JSON object and nothing else: {"servicedToday": ["Gutter cleaning" if the photos show cleaned gutters, else leave empty], "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F or null"`).join(", ") + '}, "recommendations": [{"area": "exact area name", "actions": ["exact labels"], "why": "one plain sentence"}], "unclear": ["short notes for the office about anything you could not use"]}',
+    'OUTPUT: one JSON object and nothing else: {"servicedToday": ["Gutter cleaning" if the photos show cleaned gutters, else leave empty], "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F or null"`).join(", ") + '}, "recommendations": [{"area": "exact area name", "actions": ["exact labels"], "feet": number or null, "count": number or null, "why": "one plain sentence"}], "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "bucketsRemoved": number or null, "unclear": ["short notes for the office about anything you could not use"]}',
   ].join("\n");
 }
 
