@@ -402,6 +402,8 @@ async function sendToCustomer(env: Env, cardId: string, clientId: string): Promi
     await ghlRaw(creds, "POST", "/conversations/messages", { type: "Email", contactId: up.contact.id, subject: "Your Dunzo Health Report Card", html: checkupEmailHtml(jc?.firstName, link) });
     how.push(`email: sent to ${email}`);
   } catch (e) { how.push(`email: not sent (${(e as Error).message.slice(0, 120)})`); }
+  // Written on the card, so anyone can see whether the customer got it and how.
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(cardId)}`, { sent: { at: new Date().toISOString(), how } }, "return=minimal").catch(() => undefined);
   const job = rc.project_name ?? "a job";
   if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The report card for ${job} could not be sent to the customer`, ["The Dunzo Health Report Card could not be texted or emailed to the customer.", ...how.map((x) => "- " + x), "Jobber can still reach them. Email it to them from Jobber, with this link:", link, ...(inJobber ? [`Open them in Jobber: ${inJobber}`] : [])]).catch(() => undefined);
   return { job, sent: how };
