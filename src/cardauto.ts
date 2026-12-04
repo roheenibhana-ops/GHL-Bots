@@ -53,7 +53,7 @@ async function anyCard(env: Env, urls: string[]): Promise<boolean> {
   return /^\W*yes/i.test(raw);
 }
 
-export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number; offSchedule?: boolean }
+export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number; offSchedule?: boolean; scheduled?: boolean }
 
 /** Whether a CompanyCam project is one of the visits on a day's Jobber schedule: same street, or the same surname. Pure. */
 export function matchesVisit(name: string, street: string, visits: { client: string; street: string }[], key: (s: string) => string): boolean {
@@ -101,16 +101,20 @@ export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
 export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<string, unknown> | null> {
   const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
   const jobs = rows[0]?.body.jobs ?? {};
+  // First, any new project is checked against today's Jobber schedule, so a lead or an estimate visit drops off the day's
+  // list within minutes and is never chased for a card. One a run. When Jobber cannot be read, it is tried again next run.
+  const fresh = Object.values(jobs).find((j) => !j.offSchedule && !j.scheduled && !j.emailed && now - j.at < 86400_000);
+  if (fresh && rows[0]) {
+    const on = await onSchedule(env, fresh.name, fresh.address.split(",")[0] ?? "", now);
+    if (on !== null) {
+      await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [fresh.project]: { ...fresh, ...(on ? { scheduled: true } : { offSchedule: true }) } } } }, "return=minimal");
+      return { job: fresh.name, onSchedule: on };
+    }
+  }
   if (!noCardDue(Object.values(jobs), now)) return null;
   const cards = await sb<{ project_id: string; created_at: string }[]>(env, "GET", "report_cards?select=project_id,created_at&order=created_at.desc&limit=100");
   const j = noCardDue(stillNoCard(Object.values(jobs), cards), now);
   if (!j) return null;
-  // Photos in CompanyCam are not always a job: leads and estimate visits get photos too. Only a visit on today's Jobber
-  // schedule is chased for a card. When Jobber cannot be read, it is treated as a job.
-  if ((await onSchedule(env, j.name, j.address.split(",")[0] ?? "", now)) === false) {
-    await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, offSchedule: true } } } }, "return=minimal");
-    return { job: j.name, skipped: "not on today's Jobber schedule" };
-  }
   await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, emailed: now } } } }, "return=minimal"); // marked first, so it is never sent twice
   const when = new Date(j.at).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
   const first = `The crew uploaded ${j.photos} photo${j.photos === 1 ? "" : "s"} for ${j.name}${j.address ? ` (${j.address})` : ""}, the last at ${when}, but none of them is the paper report card.`;
