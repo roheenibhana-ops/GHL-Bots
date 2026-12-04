@@ -1,3 +1,4 @@
+import { reportOrigin } from "./links";
 import { ccProject } from "./companycam";
 import { findClientsByPhones, gql, listProducts } from "./jobber";
 import { addressKey, pickClient } from "./quote";
@@ -195,7 +196,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length, unmatched: built.unmatched, unpriced: built.unpriced };
   if (!create || !plan.ok || !client || !property) return { plan };
 
-  const link = rc.shared && rc.share_id ? `${origin}/c/${rc.share_id}` : null;
+  const link = rc.shared && rc.share_id ? `${reportOrigin(env)}/c/${rc.share_id}` : null;
   const when = rc.card.date ? new Date(rc.card.date + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }) : "your visit";
   // The link is added after the clean up: web addresses keep their hyphens.
   const message = quoteMessage(when, link);

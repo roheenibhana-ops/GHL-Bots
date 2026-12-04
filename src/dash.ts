@@ -1,3 +1,4 @@
+import { reportOrigin } from "./links";
 import { CLARK_PHOTO } from "./brand";
 import { lastDeadline } from "./deadline";
 import { pacificMsSinceMidnight } from "./batch";
@@ -357,7 +358,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-share") {
             const CQ = await import("./cardquote");
             const r = await CQ.shareCard(env, String(b.id ?? ""), (b as { on?: boolean }).on === true);
-            return json({ ...r, link: r.shareId ? url.origin + "/c/" + r.shareId : null });
+            return json({ ...r, link: r.shareId ? reportOrigin(env) + "/c/" + r.shareId : null });
           }
           if (p === "/admin/dash/card-autoread" && req.method === "POST") return json(await (await import("./cardauto")).autoReadCards(env));
           if (p === "/admin/dash/card-autoquote") return json(await (await import("./cardauto")).autoQuote(env, String(b.id ?? ""), Array.isArray((b as { to?: string[] }).to) ? (b as { to?: string[] }).to : undefined));

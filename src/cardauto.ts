@@ -1,3 +1,4 @@
+import { reportOrigin } from "./links";
 import { runAgent, type Turn } from "./agents";
 import { ccGet, ccProject, ccToken, photoUrl, type CcPhoto } from "./companycam";
 import { alertTeam } from "./convo";
@@ -128,7 +129,7 @@ export async function sendCheckup(env: Env, id: string, origin: string, dryRun =
     first = first ?? (jc?.firstName?.trim() || null);
   }
   if (!phone) throw new Error("No mobile number for this customer in CompanyCam or Jobber. Copy the link and send it yourself.");
-  const text = checkupText(first, `${origin}/c/${rc.share_id}`);
+  const text = checkupText(first, `${reportOrigin(env)}/c/${rc.share_id}`);
   const creds = credsFor(env, "dunzo");
   const contact = await getContact(creds, (await upsertByPhone(creds, phone)).contact.id);
   const tags = (contact.tags ?? []).map((t) => t.toLowerCase());
@@ -286,7 +287,7 @@ export function jobState(jobs: ClientJob[], now: number): "send" | "wait" {
 async function sendToCustomer(env: Env, cardId: string, clientId: string): Promise<Record<string, unknown>> {
   const [rc] = await sb<(ReportCard & { share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&limit=1`);
   if (!rc?.share_id) return { skipped: "the card or its link is gone" };
-  const link = `${ORIGIN(env)}/c/${rc.share_id}`;
+  const link = `${reportOrigin(env)}/c/${rc.share_id}`;
   const how: string[] = [];
   how.push(await sendCheckup(env, cardId, ORIGIN(env)).then((t) => `text: sent to ${t.to}`, (e) => `text: not sent (${(e as Error).message})`));
   try {
@@ -339,7 +340,7 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
   if (stale) {
     await drop(stale[0]);
     const [rc] = await sb<(ReportCard & { share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(stale[0])}&limit=1`);
-    await emailTeam(env, `The report card for ${rc?.project_name ?? "a job"} has not been sent to the customer`, ["The app was waiting for the job to be closed in Jobber before sending the customer their Dunzo Health Report Card. A day and a half has passed and the job is still open.", rc?.share_id ? `Send them the link yourself, or press Text it to the customer on the card: ${ORIGIN(env)}/c/${rc.share_id}` : ""]).catch(() => undefined);
+    await emailTeam(env, `The report card for ${rc?.project_name ?? "a job"} has not been sent to the customer`, ["The app was waiting for the job to be closed in Jobber before sending the customer their Dunzo Health Report Card. A day and a half has passed and the job is still open.", rc?.share_id ? `Send them the link yourself, or press Text it to the customer on the card: ${reportOrigin(env)}/c/${rc.share_id}` : ""]).catch(() => undefined);
     return { card: stale[0], gaveUp: true };
   }
   return null;

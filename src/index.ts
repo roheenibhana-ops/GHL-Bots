@@ -1,3 +1,4 @@
+import { offLimits } from "./links";
 import { APP_HTML } from "./app";
 import { DASH_HTML } from "./dashboard";
 import { handleDash } from "./dash";
@@ -42,6 +43,8 @@ function isAdmin(req: Request, env: Env): boolean {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    // The customer report address shows report pages and nothing else.
+    if (offLimits(url.hostname, url.pathname)) return new Response("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     // The control panel page is static. Everything else sees the settings you changed on the dashboard.
     if (url.pathname === "/dashboard") return new Response(DASH_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     const rawEnv = env;

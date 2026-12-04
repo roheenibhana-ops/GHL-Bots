@@ -478,7 +478,7 @@ function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
  w.appendChild(sendEl(rc,function(nc){w.replaceWith(cardEl(nc,withJob))}));return w}
 function sendEl(rc,redraw){var box=el('div','rprice');box.appendChild(el('b','rpt','For the customer'));
  if(rc.status!=='checked'){box.appendChild(el('div','sub','Mark the card as checked first. Then you can approve the customer link and make the draft quote.'));return box}
- var link=rc.share_id?location.origin+'/c/'+rc.share_id:'';
+ var link=rc.share_id?'https://report.dunzogutters.com/c/'+rc.share_id:'';
  var r1=el('div','rpg');r1.appendChild(el('div','rpgh',null,[el('div','grow','Customer report card link'),el('span','tag '+(rc.shared?'g':'o'),rc.shared?'Live':'Not approved')]));
  r1.appendChild(el('div','sub',rc.shared?'Anyone with this link can see the report card. Nothing has been sent to the customer.':'The link only works once you approve it. Approving does not send anything.'));
  if(rc.shared&&link){var li=el('input');li.className='w';li.readOnly=true;li.value=link;li.style.marginTop='8px';r1.appendChild(li);var cp=el('button','btn sm','Copy link');cp.onclick=function(){try{navigator.clipboard.writeText(link);toast('Copied')}catch(e){li.select();toast('Select and copy it')}};var op=el('a','btn sm','Open');op.href=link;op.target='_blank';r1.appendChild(el('div','set',null,[cp,document.createTextNode(' '),op]))}
