@@ -1017,6 +1017,8 @@ export default {
       if (await (await import("./cardauto")).autoQuoteNext(env).catch(() => null)) return;
       // Every five minutes one sent quote is read back from Jobber, to learn what a person changed and what the customer bought.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
+      // And one job that has photos but still no report card after an hour is told to the team.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);

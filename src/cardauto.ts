@@ -53,7 +53,7 @@ async function anyCard(env: Env, urls: string[]): Promise<boolean> {
   return /^\W*yes/i.test(raw);
 }
 
-export interface NoCard { project: string; name: string; address: string; at: number; photos: number }
+export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number }
 /** A job whose new photos had no report card among them. Kept so the day's list shows the job with "No report card". */
 export async function noteNoCard(env: Env, project: string, photos: number, at: number): Promise<void> {
   const p = await ccProject(env, project).catch(() => null);
@@ -70,6 +70,28 @@ export async function listNoCards(env: Env, cards: { project_id?: string | numbe
   const rows = await sb<{ body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=body&order=id.desc&limit=1");
   return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards);
 }
+/** Which job the team should be told about now: no card an hour after its photos, not told yet, and not older than a day. Pure. */
+export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
+  return jobs.filter((j) => !j.emailed && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
+}
+/** Emails the team about one job that has photos but still no report card after an hour. One job a run, each job once. */
+export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<string, unknown> | null> {
+  const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
+  const jobs = rows[0]?.body.jobs ?? {};
+  if (!noCardDue(Object.values(jobs), now)) return null;
+  const cards = await sb<{ project_id: string; created_at: string }[]>(env, "GET", "report_cards?select=project_id,created_at&order=created_at.desc&limit=100");
+  const j = noCardDue(stillNoCard(Object.values(jobs), cards), now);
+  if (!j) return null;
+  await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, emailed: now } } } }, "return=minimal"); // marked first, so it is never sent twice
+  const when = new Date(j.at).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
+  const sent = await emailTeam(env, `No report card for ${j.name}`, [
+    `The crew uploaded ${j.photos} photo${j.photos === 1 ? "" : "s"} for ${j.name}${j.address ? ` (${j.address})` : ""}, the last at ${when}, but none of them is the paper report card.`,
+    "Without the card the customer gets no report and no draft quote is made.",
+    "Ask the crew to photograph the card, front then back, into the same CompanyCam job. The app picks it up by itself.",
+  ]);
+  return { job: j.name, email: sent };
+}
+
 /** A job stays on the list until a card for the same job is read on that day or later. Pure. */
 export function stillNoCard(jobs: NoCard[], cards: { project_id?: string | number | null; created_at?: string }[]): NoCard[] {
   return jobs.filter((j) => !cards.some((c) => String(c.project_id ?? "") === j.project && Date.parse(c.created_at ?? "") > j.at - 18 * 3600_000)).sort((a, b) => b.at - a.at);
