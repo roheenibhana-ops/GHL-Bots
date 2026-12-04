@@ -6,4 +6,4 @@ export const reportOrigin = (env: Env): string =>
 
 /** True when a request came in on the customer report address and asks for anything but a report page. Pure. */
 export const offLimits = (hostname: string, pathname: string): boolean =>
-  hostname.startsWith("report.") && !pathname.startsWith("/c/") && !pathname.startsWith("/r/");
+  hostname.startsWith("report.") && !(pathname.startsWith("/r/") || (pathname.startsWith("/c/") && !hostname.includes("santaslights"))); // report cards are Dunzo's
