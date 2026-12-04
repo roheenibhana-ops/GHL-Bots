@@ -309,11 +309,13 @@ async function sendToCustomer(env: Env, cardId: string, clientId: string): Promi
   if (!rc?.share_id) return { skipped: "the card or its link is gone" };
   const link = `${reportOrigin(env)}/c/${rc.share_id}`;
   const how: string[] = [];
+  let inJobber = "";
   how.push(await sendCheckup(env, cardId, ORIGIN(env)).then((t) => `text: sent to ${t.to}`, (e) => `text: not sent (${(e as Error).message})`));
   try {
     const { gql } = await import("./jobber");
     const { ghlRaw } = await import("./ghl");
-    const jc = (await gql<{ client: { firstName: string; emails: { address: string; primary: boolean }[]; phones: { number: string; primary: boolean }[] } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { firstName emails { address primary } phones { number primary } } }`, { id: clientId })).client;
+    const jc = (await gql<{ client: { firstName: string; jobberWebUri?: string; emails: { address: string; primary: boolean }[]; phones: { number: string; primary: boolean }[] } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { firstName jobberWebUri emails { address primary } phones { number primary } } }`, { id: clientId })).client;
+    inJobber = jc?.jobberWebUri ?? "";
     const email = (jc?.emails.find((x) => x.primary)?.address ?? jc?.emails[0]?.address ?? "").trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("no email address for this client in Jobber");
     const phone = normalizePhone(jc?.phones.find((x) => x.primary)?.number ?? jc?.phones[0]?.number ?? "");
@@ -325,7 +327,7 @@ async function sendToCustomer(env: Env, cardId: string, clientId: string): Promi
     how.push(`email: sent to ${email}`);
   } catch (e) { how.push(`email: not sent (${(e as Error).message.slice(0, 120)})`); }
   const job = rc.project_name ?? "a job";
-  if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The report card for ${job} could not be sent to the customer`, ["The Dunzo Health Report Card could not be texted or emailed to the customer.", ...how.map((x) => "- " + x), `Send them the link yourself: ${link}`]).catch(() => undefined);
+  if (how.every((x) => /not sent/.test(x))) await emailTeam(env, `The report card for ${job} could not be sent to the customer`, ["The Dunzo Health Report Card could not be texted or emailed to the customer.", ...how.map((x) => "- " + x), "Jobber can still reach them. Email it to them from Jobber, with this link:", link, ...(inJobber ? [`Open them in Jobber: ${inJobber}`] : [])]).catch(() => undefined);
   return { job, sent: how };
 }
 
