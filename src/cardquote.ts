@@ -132,7 +132,7 @@ export interface CardQuotePlan {
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
-export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean; pick?: { clientId: string; propertyId: string } } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
+export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean; pick?: { clientId: string; propertyId: string }; into?: { id: string; quoteNumber: string; jobberWebUri: string } } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc) throw new Error("Card not found");
   const problems: string[] = [];
@@ -207,12 +207,35 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const message = quoteMessage(when, link);
   // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
   const team = rc.card.fromNotes ? "Made from the crew's photos and notes. No paper report card was photographed, and no report has gone to the customer." : link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
-  const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
-    `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri lineItems(first: 40) { nodes { id sortOrder } } } userErrors { message } } }`,
-    { a: { clientId: client.id, propertyId: property.id, title: "Dunzo Health Report Card", message, lineItems: lines,
-      notes: [{ message: team, pinned: true, ...(photos.length ? { attachments: photos.slice(0, 10).map((p) => ({ url: p.full })) } : {}) }] } });
-  if (!q.quoteCreate.quote) throw new Error("Jobber did not make the quote: " + q.quoteCreate.userErrors.map((e) => e.message).join("; "));
-  const { lineItems, ...made } = q.quoteCreate.quote;
+  const noteFiles = photos.slice(0, 10).map((p) => ({ url: p.full }));
+  let made: { id: string; quoteNumber: string; jobberWebUri: string };
+  let lineItems: { nodes: { id: string; sortOrder: number | null }[] } | undefined;
+  if (opts.into) {
+    // Rewriting a draft quote that is already in Jobber (made earlier from photo notes): same quote number, new contents.
+    const E = (r: { userErrors: { message: string }[] }, what: string) => { if (r.userErrors.length) throw new Error(`Jobber did not ${what}: ` + r.userErrors.map((e) => e.message).join("; ")); };
+    const cur = await gql<{ quote: { quoteStatus: string; lineItems: { nodes: { id: string }[] }; notes: { nodes: { id?: string; fileAttachments?: { nodes: { id: string }[] } }[] } } | null }>(env, "dunzo",
+      `query($id: EncodedId!) { quote(id: $id) { quoteStatus lineItems(first: 60) { nodes { id } } notes(first: 5) { nodes { ... on QuoteNote { id fileAttachments(first: 20) { nodes { id } } } } } } }`, { id: opts.into.id });
+    if (cur.quote?.quoteStatus !== "draft") throw new Error("The quote is no longer a draft in Jobber, so it was not changed.");
+    // New lines go on before the old ones come off, so the quote is never empty.
+    const add = await gql<{ quoteCreateLineItems: { createdLineItems: { id: string }[] | null; userErrors: { message: string }[] } }>(env, "dunzo",
+      `mutation($q: EncodedId!, $l: [QuoteCreateLineItemAttributes!]!) { quoteCreateLineItems(quoteId: $q, lineItems: $l) { createdLineItems { id } userErrors { message } } }`, { q: opts.into.id, l: lines });
+    E(add.quoteCreateLineItems, "add the new lines");
+    const old = cur.quote.lineItems.nodes.map((n) => n.id);
+    if (old.length) E((await gql<{ quoteDeleteLineItems: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($q: EncodedId!, $l: [EncodedId!]!) { quoteDeleteLineItems(quoteId: $q, lineItemIds: $l) { userErrors { message } } }`, { q: opts.into.id, l: old })).quoteDeleteLineItems, "take the old lines off");
+    E((await gql<{ quoteEdit: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($id: EncodedId!, $a: QuoteEditAttributes!) { quoteEdit(quoteId: $id, attributes: $a) { userErrors { message } } }`, { id: opts.into.id, a: { message } })).quoteEdit, "change the message");
+    const note = cur.quote.notes.nodes.find((n) => n.id);
+    if (note) E((await gql<{ quoteEditNote: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($i: QuoteEditNoteInput!) { quoteEditNote(input: $i) { userErrors { message } } }`, { i: { noteId: note.id, message: team, pinned: true, attachmentsToDelete: (note.fileAttachments?.nodes ?? []).map((f) => f.id), ...(noteFiles.length ? { attachmentsToAdd: noteFiles } : {}) } })).quoteEditNote, "change the note");
+    else E((await gql<{ quoteCreateNote: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($q: EncodedId!, $i: QuoteCreateNoteInput!) { quoteCreateNote(quoteId: $q, input: $i) { userErrors { message } } }`, { q: opts.into.id, i: { message: team, pinned: true, ...(noteFiles.length ? { attachments: noteFiles } : {}) } })).quoteCreateNote, "add the note");
+    made = opts.into;
+    lineItems = { nodes: (add.quoteCreateLineItems.createdLineItems ?? []).map((n, i) => ({ id: n.id, sortOrder: i })) };
+  } else {
+    const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
+      `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri lineItems(first: 40) { nodes { id sortOrder } } } userErrors { message } } }`,
+      { a: { clientId: client.id, propertyId: property.id, title: "Dunzo Health Report Card", message, lineItems: lines,
+        notes: [{ message: team, pinned: true, ...(noteFiles.length ? { attachments: noteFiles } : {}) }] } });
+    if (!q.quoteCreate.quote) throw new Error("Jobber did not make the quote: " + q.quoteCreate.userErrors.map((e) => e.message).join("; "));
+    ({ lineItems, ...made } = q.quoteCreate.quote);
+  }
   const ids = [...(lineItems?.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
   const linePhotos = ids.length === lines.length ? linePick.map((p, i) => (p ? { lineId: ids[i], url: p.full } : null)).filter((x) => !!x) : [];
   await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos, draft: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, recommended: l.recommended })) } }, "return=minimal");

@@ -267,13 +267,15 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   const handPick = pick;
   if (was?.pick && !pick) pick = was.pick;
   if (!notes) await CQ.shareCard(env, id, true);
-  const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
+  const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick, into: was?.into }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
   if (r.plan.client?.id && !notes) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
   if (!r.quote) {
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
   }
+  // The stand in card made from photo notes has done its job: the real card now holds the quote.
+  if (was) await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(rc.project_id + "-notes")}`, undefined, "return=minimal").catch(() => undefined);
   // Nobody opens the app, so anything that makes the price wrong has to be said here. Nothing is added for a clean quote.
   const fix = [
     ...r.plan.lines.filter((l) => l.unitPrice === 0).map((l) => `${l.name} is on the quote at $0 and needs a price`),
@@ -290,7 +292,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
     ...fromNotes,
-    ...(was?.archived ? [`This replaces quote #${was.number}, which the app made from the crew's photo notes before the paper card came in. That one has been archived in Jobber.`] : []),
+    ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...(handPick && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
@@ -460,20 +462,18 @@ export function crewNotes(card: unknown): string[] {
 }
 
 /**
- * When the real card comes in for a job already quoted from photo notes. While that quote is still a draft in Jobber it is
- * archived and the stand in card removed, so the real card gets a fresh quote for the same client and property. Once a
- * person has sent it, it is left alone (kept).
+ * When the real card comes in for a job already quoted from photo notes. While that quote is still a draft in Jobber, the
+ * real card's quote is written into it (same quote number). Once a person has sent it, it is left alone (kept).
  */
-export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ number: string; kept?: boolean; archived?: boolean; pick?: { clientId: string; propertyId: string } } | null> {
-  const standIn = `${projectId}-notes`;
-  const [old] = await sb<{ quote: { id: string; quoteNumber: string } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(standIn)}&select=quote&limit=1`);
+export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ number: string; kept?: boolean; into?: { id: string; quoteNumber: string; jobberWebUri: string }; pick?: { clientId: string; propertyId: string } } | null> {
+  const [old] = await sb<{ quote: { id: string; quoteNumber: string; jobberWebUri: string } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(projectId + "-notes")}&select=quote&limit=1`);
   if (!old?.quote) return null;
   const { gql } = await import("./jobber");
   const q = (await gql<{ quote: { quoteStatus: string; client: { id: string } | null; property: { id: string } | null } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteStatus client { id } property { id } } }`, { id: old.quote.id })).quote;
-  if (q && q.quoteStatus !== "draft" && q.quoteStatus !== "archived") return { number: old.quote.quoteNumber, kept: true };
-  if (q?.quoteStatus === "draft") await gql(env, "dunzo", `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: old.quote.id });
-  await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}`, undefined, "return=minimal");
-  return { number: old.quote.quoteNumber, archived: q?.quoteStatus === "draft", pick: q?.client && q.property ? { clientId: q.client.id, propertyId: q.property.id } : undefined };
+  const pick = q?.client && q.property ? { clientId: q.client.id, propertyId: q.property.id } : undefined;
+  if (!q || q.quoteStatus === "archived") return { number: old.quote.quoteNumber, pick }; // gone or archived: a new quote is made
+  if (q.quoteStatus !== "draft") return { number: old.quote.quoteNumber, kept: true };
+  return { number: old.quote.quoteNumber, pick, into: { id: old.quote.id, quoteNumber: old.quote.quoteNumber, jobberWebUri: old.quote.jobberWebUri } };
 }
 
 /** Puts a card in line to go to its customer, under the usual rules and hours. */
