@@ -333,8 +333,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           return json({ photos: list.map((x) => ({ id: x.id, thumb: CC.photoUrl(x, "thumb"), sizes: (x.uris ?? []).map((u) => u.type), note: x.description?.plain_text_content ?? "", taken: x.captured_at ?? null })).filter((x) => x.thumb) });
         }
         if (p === "/admin/dash/reports") return json({ reports: await R.listReports(env) });
-        if (p === "/admin/dash/quote-learn") return json(await (await import("./quotelearn")).learnSummary(env));
-        if (p === "/admin/dash/quote-learn-run") return json((await (await import("./quotelearn")).learnNext(env, url.searchParams.get("id") ?? undefined)) ?? { nothing: "no quote is due a look" });
+        if (p === "/admin/dash/card-learn") return json(await (await import("./quotelearn")).learnSummary(env));
+        if (p === "/admin/dash/card-learn-run") return json((await (await import("./quotelearn")).learnNext(env, url.searchParams.get("id") ?? undefined)) ?? { nothing: "no quote is due a look" });
         if (p === "/admin/dash/cards") {
           const RC = await import("./reportcard");
           const { priceCard, PRICE_BOOK } = await import("./pricebook");
