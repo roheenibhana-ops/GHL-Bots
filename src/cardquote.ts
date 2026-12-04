@@ -112,6 +112,15 @@ export function productLines(priced: PricedCard, card: Pick<CardData, "recommend
       unpriced.push(p.name);
     }
   }
+  // Broken roof tiles the crew wrote about go on at $0 for a person to price, one per tile counted (Kozue Shimabukuro, 2026-12-04).
+  for (const r of card.recommendations) {
+    if (r.area !== "Roof Cleaning" || !/\btiles?\b/i.test(r.why ?? "") || !/brok|crack|replac|missing|damag/i.test(r.why ?? "")) continue;
+    const p = find("Roof tile replacement");
+    if (!p || out.some((l) => l.productOrServiceId === p.id)) continue;
+    out.push(line(p, r.count && r.count > 0 && r.count <= 200 ? Math.round(r.count) : 1, 0, ""));
+    areas.push("roofCleaning");
+    unpriced.push(p.name);
+  }
   return { lines: out, areas, unmatched, unpriced };
 }
 
@@ -139,7 +148,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc) throw new Error("Card not found");
   const problems: string[] = [];
-  if (rc.quote?.id) problems.push(`A draft quote was already made from this card (#${rc.quote.quoteNumber}).`);
+  if (rc.quote?.id && !opts.into) problems.push(`A draft quote was already made from this card (#${rc.quote.quoteNumber}).`);
   if (rc.status !== "checked") problems.push("Mark the card as checked first, so a person has looked over what was read.");
   const priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
   // partial: quote what can be priced and leave the rest off, named in the team note (used when no person is in the loop).

@@ -386,6 +386,13 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-notes-make") { const d = await (await import("./cardnotes")).draftFromNotes(env, String((b as { project?: string }).project ?? "")); return json(d ? { made: d.id, card: d.card, flags: d.flags } : { made: null }); }
           if (p === "/admin/dash/card-send-held") return json(await (await import("./cardauto")).sendHeld(env, String(b.id ?? ""), (b as { client?: string }).client || undefined));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
+          if (p === "/admin/dash/card-requote") {
+            // Rewrites the card's own draft quote in Jobber from the card as it now stands: same quote number, new lines.
+            const CQ = await import("./cardquote");
+            const [q] = await sb<{ quote?: { id: string; quoteNumber: string; jobberWebUri: string } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(String(b.id ?? ""))}&select=quote&limit=1`);
+            if (!q?.quote?.id) return json({ error: "That card has no quote yet." }, 400);
+            return json(await CQ.cardQuote(env, String(b.id ?? ""), true, url.origin, { partial: true, into: q.quote }));
+          }
           if (p === "/admin/dash/card-quote") {
             const CQ = await import("./cardquote");
             return json(await CQ.cardQuote(env, String(b.id ?? ""), (b as { create?: boolean }).create === true, url.origin, { partial: (b as { partial?: boolean }).partial === true }));

@@ -75,3 +75,10 @@ it("takes the person's name from a job title that also says the work", async () 
   expect(personName("Mary Smith-Jones")).toBe("Mary Smith-Jones");
   expect(personName("Lawrence Gonzi")).toBe("Lawrence Gonzi");
 });
+
+it("puts broken roof tiles on the quote at $0, one per tile", () => {
+  const products: ProductIn[] = [{ id: "t1", name: "Roof tile replacement", description: null }];
+  const r = productLines({ groups: [], total: 0, needs: [], management: [], notes: [] } as never, { recommendations: [{ area: "Roof Cleaning", actions: [], count: 7, why: "There was 7 tiles broken that I temporarily sealed and need replaced" }, { area: "Roof Cleaning", actions: ["Half roof"], why: "Moss build up" }] }, products);
+  expect(r.lines.map((l) => [l.name, l.quantity, l.unitPrice])).toEqual([["Roof tile replacement", 7, 0]]);
+  expect(r.unpriced).toEqual(["Roof tile replacement"]);
+});
