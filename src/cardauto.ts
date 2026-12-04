@@ -62,6 +62,15 @@ export function matchesVisit(name: string, street: string, visits: { client: str
   const want = street.trim() ? key(street) : "";
   return visits.some((v) => (!!want && key(v.street) === want) || (!!last && words(v.client).includes(last)));
 }
+/** The Dunzo visits on today's Jobber schedule (Pacific day): who and where. */
+export async function daySchedule(env: Env, now = Date.now()): Promise<{ client: string; street: string }[]> {
+  const { gql } = await import("./jobber");
+  const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const from = new Date(Date.parse(day + "T00:00:00Z") + 6 * 3600_000).toISOString(), to = new Date(Date.parse(day + "T00:00:00Z") + 33 * 3600_000).toISOString();
+  const d = await gql<{ visits: { nodes: { client: { name: string }; property: { address: { street1: string | null } | null } | null }[] } }>(env, "dunzo",
+    `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } } } }`, { a: from, b: to });
+  return d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "" }));
+}
 /** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
 export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
   try {
