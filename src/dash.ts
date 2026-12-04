@@ -368,6 +368,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-closed-look") return json(await (await import("./cardauto")).closedLook(env, (b as { card?: string }).card));
           if (p === "/admin/dash/card-line-photos-add") return json(await (await import("./cardquote")).addLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
+          if (p === "/admin/dash/card-notes-approve") return json(await (await import("./cardnotes")).approveNotes(env, String(b.id ?? "")));
+          if (p === "/admin/dash/card-notes-make") { const d = await (await import("./cardnotes")).draftFromNotes(env, String((b as { project?: string }).project ?? "")); return json(d ? { made: d.id, card: d.card, flags: d.flags } : { made: null }); }
           if (p === "/admin/dash/card-send-held") return json(await (await import("./cardauto")).sendHeld(env, String(b.id ?? ""), (b as { client?: string }).client || undefined));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
           if (p === "/admin/dash/card-quote") {

@@ -36,6 +36,8 @@ export interface CardData {
   unclear: string[];
   /** The home's size, when the tech wrote it on the card. The price needs it. */
   home?: { stories: 1 | 2 | null; homeSqft: number | null; roofSqft: number | null };
+  /** Made from the crew's photo notes because no paper card was photographed. Held until the real card comes in or a person approves it. */
+  fromNotes?: boolean;
 }
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
@@ -72,6 +74,7 @@ export function cleanCard(x: Record<string, unknown>): CardData {
     photoOfBothSidesTaken: typeof x.photoOfBothSidesTaken === "boolean" ? x.photoOfBothSidesTaken : null,
     unclear: (Array.isArray(x.unclear) ? x.unclear : []).map(str).filter((s): s is string => !!s).slice(0, 8),
     home: cleanHome(x.home ?? x),
+    ...(x.fromNotes === true ? { fromNotes: true } : {}),
   };
 }
 
@@ -85,6 +88,7 @@ export function cleanHome(v: unknown): NonNullable<CardData["home"]> {
 
 /** Things a person should look at before the card is used: grades and recommendations that disagree, and gaps. Pure. */
 export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): string[] {
+  if (c.fromNotes) return ["Made from the crew's photos and notes: no paper card was photographed. Held until the real card comes in or a person approves it.", ...(!c.home?.stories && !c.home?.homeSqft ? ["No home size, so prices that depend on it are at the minimum."] : [])];
   const out: string[] = [];
   if (!hasFront) out.push("No photo of the front of the card, so there are no grades.");
   if (!hasBack) out.push("No photo of the back of the card, so there are no recommendations.");

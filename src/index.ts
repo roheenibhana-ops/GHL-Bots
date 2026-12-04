@@ -931,6 +931,18 @@ export default {
       if (!r || r.status === "draft") return new Response("This report is not available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       return new Response(reportHtml(r), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "content-security-policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'" } });
     }
+    // The approval page for a report card made from photo notes. The link is in the team's email and carries its own key.
+    if (url.pathname.startsWith("/k/")) {
+      const [cid, key] = url.pathname.slice(3).split("/");
+      const N = await import("./cardnotes");
+      const page = (html: string, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+      if (!/^\d+-notes$/.test(cid ?? "") || !key || key !== (await N.approveKey(env, cid))) return page(N.approvePage("This link does not work", null, [], "Open the link from the email again, or approve the card from Job reports in the app."), 404);
+      const [rc] = await sb<import("./reportcard").ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cid)}&limit=1`).catch(() => []);
+      if (req.method === "POST") { const r = await N.approveNotes(env, cid); return page(N.approvePage(rc?.project_name ?? "Report card", rc?.address ?? null, [], r.said)); }
+      if (!rc) return page(N.approvePage("Report card", null, [], "This draft is no longer here. The real report card has probably come in and replaced it."));
+      if ((rc as { quote?: { quoteNumber: string } }).quote) return page(N.approvePage(rc.project_name ?? "Report card", rc.address, [], `Already done: quote #${(rc as { quote?: { quoteNumber: string } }).quote!.quoteNumber} was made from it.`));
+      return page(N.approvePage(rc.project_name ?? "Report card", rc.address, N.notesLines(rc.card)));
+    }
     // The customer's Dunzo Health Report Card. Only works once a person has approved it; the address is random.
     if (url.pathname.startsWith("/c/")) {
       const sid = url.pathname.slice(3);

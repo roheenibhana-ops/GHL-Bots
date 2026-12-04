@@ -1,0 +1,98 @@
+import { runAgent, type Turn } from "./agents";
+import { sb } from "./db";
+import { addressLine, ccProject, ccProjectPhotos, photoUrl } from "./companycam";
+import { AREAS, cardFlags, cleanCard, type CardData, type ReportCard } from "./reportcard";
+import type { Env } from "./types";
+
+/**
+ * A report card made from the crew's job photos and the notes they typed on them, for a job where nobody photographed
+ * the paper card. It is a stand in, and it is held: no quote is made and nothing goes to the customer until the real
+ * card is photographed (which replaces it) or a person says it is good (owner, 2026-12-04).
+ */
+export const notesId = (projectId: string) => `${projectId}-notes`;
+
+function system(): string {
+  return [
+    "You work for Dunzo Gutters. A crew finished a job and took photos, some with a short note typed on them, but did not fill in the paper Gutter Health Report Card. From the photos and notes, fill in the card the way a careful office person would, so the customer can still get a report.",
+    "",
+    "THE CARD has six areas, each with a grade (A best, then B, C, D, F worst) and things Dunzo can recommend:",
+    ...AREAS.map((a) => `- ${a.name}: ${a.actions.join(", ")}`),
+    "",
+    "RULES:",
+    "- Only what the photos and notes clearly show. Fewer details is fine. Never invent a number: no feet, no counts, no sizes unless a note states one.",
+    "- Grade an area only when you can see or read its condition. Leave every other grade null. An area you recommend work for cannot be A.",
+    "- Recommend an action only when a photo or note shows the need. Use the exact action labels above.",
+    "- why is one short plain sentence a homeowner will read, saying what was seen. Write it yourself in neutral words. Do not copy the crew's wording.",
+    "- Leave out anything about people: tenants, owners, neighbours, who is to blame, how anyone lives. Leave out complaints, jokes, slang and anything about the crew's own difficulty or safety. If a note is only that, ignore it.",
+    "- If a note is garbled and you cannot tell what it means, ignore it and say so in unclear.",
+    "- No prices, no dates for work, no promises.",
+    "",
+    'OUTPUT: one JSON object and nothing else: {"servicedToday": ["Gutter cleaning" if the photos show cleaned gutters, else leave empty], "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F or null"`).join(", ") + '}, "recommendations": [{"area": "exact area name", "actions": ["exact labels"], "why": "one plain sentence"}], "unclear": ["short notes for the office about anything you could not use"]}',
+  ].join("\n");
+}
+
+/** The JSON object in the agent's answer, or null. Pure. */
+export function parseNotesCard(raw: string): Record<string, unknown> | null {
+  const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { const x = JSON.parse(raw.slice(a, b + 1)); return x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null; } catch { return null; }
+}
+
+/** Whether there is enough to make a stand in card from: a typed note, or a few photos. Pure. */
+export const enoughForNotes = (photos: number, notes: number) => notes >= 1 || photos >= 3;
+
+/** Makes the stand in card for a job and saves it as a draft. Null when there is too little to go on, or a real card already exists. */
+export async function draftFromNotes(env: Env, projectId: string): Promise<ReportCard | null> {
+  const id = notesId(projectId);
+  const have = await sb<{ id: string; status: string; quote?: unknown; created_at: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,quote,created_at`);
+  if (have.some((c) => c.id !== id && Date.now() - Date.parse(c.created_at) < 18 * 3600_000)) return null; // the real card came in
+  if (have.some((c) => c.id === id && (c.status === "checked" || c.quote))) return null; // already approved: left alone
+  const project = await ccProject(env, projectId);
+  const all = (await ccProjectPhotos(env, projectId, 60)).slice(0, 20);
+  const photos = all.map((p) => ({ url: photoUrl(p, "view") ?? photoUrl(p, "full") ?? "", note: (p.description?.plain_text_content ?? "").trim() })).filter((p) => p.url);
+  if (!enoughForNotes(photos.length, photos.filter((p) => p.note).length)) return null;
+  const content: Exclude<Turn["content"], string> = [];
+  photos.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}${p.note ? `. The crew's note: "${p.note.slice(0, 300)}"` : ". No note."}` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
+  content.push({ type: "text", text: "That is every photo. Fill in the card." });
+  const out = parseNotesCard(await runAgent(env, { name: "report", system: system(), maxTokens: 3000, model: env.BOT_MODEL }, [{ role: "user", content }]));
+  if (!out) return null;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const card: CardData = cleanCard({ ...out, date: today, tech: null, fromNotes: true });
+  if (!card.recommendations.length && !Object.values(card.grades).some(Boolean)) return null;
+  const now = new Date().toISOString();
+  await sb(env, "POST", "report_cards?on_conflict=id", [{ id, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front: null, back: null, card, flags: cardFlags(card, false, false), status: "draft", updated_at: now }], "resolution=merge-duplicates,return=minimal");
+  const [saved] = await sb<ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
+  return saved ?? null;
+}
+
+/** What the stand in card says, as lines for the team's email or the approval page. Pure. */
+export function notesLines(card: CardData): string[] {
+  const key = (name: string) => AREAS.find((a) => a.name === name)?.key;
+  const recs = card.recommendations.map((r) => { const k = key(r.area); const g = k ? card.grades[k] : null; return `- ${r.area}${g ? ` (grade ${g})` : ""}: ${r.actions.join(", ") || "noted"}${r.why ? `. ${r.why}` : ""}`; });
+  return recs.length ? recs : ["- Nothing to recommend could be told from the photos."];
+}
+
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+/** The key in the approval link, so only someone with the email can approve. */
+export async function approveKey(env: Env, id: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_TOKEN.trim()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("notes-card:" + id))).slice(0, 32);
+}
+
+/** A person says the stand in card is good: it goes on to be quoted and sent like any other card. */
+export async function approveNotes(env: Env, id: string): Promise<{ ok: boolean; said: string }> {
+  const [rc] = await sb<(ReportCard & { quote?: { quoteNumber: string } | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
+  if (!rc || !rc.card.fromNotes) return { ok: false, said: "This draft is no longer here. The real report card has probably come in and replaced it." };
+  if (rc.quote) return { ok: true, said: `Already done: quote #${rc.quote.quoteNumber} was made from it.` };
+  await (await import("./cardauto")).queueCard(env, id);
+  return { ok: true, said: "Approved. The draft quote will be in Jobber in a few minutes, and the report goes to the customer the usual way." };
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+/** The small page the approval link opens: what the draft says, and one button. Pure. */
+export function approvePage(job: string, address: string | null, lines: string[], done?: string): string {
+  const body = done
+    ? `<p class="done">${esc(done)}</p>`
+    : `<p>There was no paper report card for this job, so the app made this one from the crew's photos and notes. Nothing has gone to the customer and no quote has been made.</p><ul>${lines.map((l) => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("")}</ul><form method="post"><button>All good, make the quote and send the report</button></form><p class="sub">If the crew photographs the real card, it replaces this one and nothing here is needed.</p>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Report card from photo notes</title><style>body{font:16px/1.5 Arial,Helvetica,sans-serif;color:#14171c;max-width:560px;margin:0 auto;padding:28px 18px}h1{font-size:21px;margin:0 0 2px}.sub{color:#6a7280;font-size:14px}li{margin:0 0 8px}button{font:inherit;font-weight:700;background:#0b7a4b;color:#fff;border:0;border-radius:8px;padding:13px 18px;cursor:pointer}.done{background:#e8f5ee;color:#0b7a4b;font-weight:700;padding:14px;border-radius:8px}</style></head><body><h1>${esc(job)}</h1><p class="sub">${esc(address ?? "")}</p>${body}</body></html>`;
+}

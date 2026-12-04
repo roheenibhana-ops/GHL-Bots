@@ -84,12 +84,24 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   if (!j) return null;
   await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, emailed: now } } } }, "return=minimal"); // marked first, so it is never sent twice
   const when = new Date(j.at).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
-  const sent = await emailTeam(env, `No report card for ${j.name}`, [
-    `The crew uploaded ${j.photos} photo${j.photos === 1 ? "" : "s"} for ${j.name}${j.address ? ` (${j.address})` : ""}, the last at ${when}, but none of them is the paper report card.`,
-    "Without the card the customer gets no report and no draft quote is made.",
-    "Ask the crew to photograph the card, front then back, into the same CompanyCam job. The app picks it up by itself.",
+  const first = `The crew uploaded ${j.photos} photo${j.photos === 1 ? "" : "s"} for ${j.name}${j.address ? ` (${j.address})` : ""}, the last at ${when}, but none of them is the paper report card.`;
+  const fix = "If the crew photographs the card, front then back, into the same CompanyCam job, the app picks it up by itself.";
+  // With no card, the app makes a stand in from the crew's photos and notes, and holds it for a person (owner, 2026-12-04).
+  const N = await import("./cardnotes");
+  const draft = await N.draftFromNotes(env, j.project).catch(() => null);
+  if (!draft) {
+    const sent = await emailTeam(env, `No report card for ${j.name}`, [first, "There was too little in the photos to make one from. The customer gets no report and no draft quote is made.", fix]);
+    return { job: j.name, email: sent };
+  }
+  const link = `${ORIGIN(env)}/k/${draft.id}/${await N.approveKey(env, draft.id)}`;
+  const sent = await emailTeam(env, `No report card for ${j.name}: a draft is waiting for you`, [
+    first,
+    "So the app made a report card from the crew's photos and notes. It is on hold: nothing has gone to the customer and no quote has been made. This is what it says:",
+    ...N.notesLines(draft.card),
+    `If that is right, approve it here and the quote and the customer's report follow as usual: ${link}`,
+    fix + " The real card then replaces this draft.",
   ]);
-  return { job: j.name, email: sent };
+  return { job: j.name, draft: draft.id, email: sent };
 }
 
 /** A job stays on the list until a card for the same job is read on that day or later. Pure. */
@@ -114,7 +126,10 @@ export async function autoReadCards(env: Env): Promise<Record<string, unknown>> 
       const read = await readCards(env, step.ready);
       out.read = { job: read.cards[0]?.project_name ?? step.ready, cards: read.cards.length };
       // Every new card goes on to be quoted by itself, on the next run.
-      const fresh = read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote).map((c) => c.id);
+      // The real card replaces a stand in made from photo notes, unless a quote was already made from that one.
+      const standIn = step.ready + "-notes";
+      if (read.cards.some((c) => c.id !== standIn)) await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}&quote=is.null`, undefined, "return=minimal").catch(() => undefined);
+      const fresh = read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote && c.id !== standIn).map((c) => c.id);
       if (fresh.length) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, queue: [...new Set([...(again.w.queue ?? []), ...fresh])].slice(-30) }); }
     } else {
       out.read = "no report card in the new photos";
@@ -430,6 +445,12 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
 export function crewNotes(card: unknown): string[] {
   const recs = (card as { recommendations?: { why?: string | null; area?: string | null }[] } | null)?.recommendations ?? [];
   return recs.filter((r) => /[a-z]{3,}/i.test(r.why ?? "")).map((r) => `The crew wrote "${String(r.why).trim()}"${r.area ? ` under ${r.area}` : ""}. It is not on the quote: add a line if it needs one`);
+}
+
+/** Puts a card in line to be quoted. Used when a person approves a card that was being held. */
+export async function queueCard(env: Env, cardId: string): Promise<void> {
+  const { id, w } = await getWatch(env);
+  await putWatch(env, id, { ...w, queue: [...new Set([...(w.queue ?? []), cardId])].slice(-30) });
 }
 
 /** Sends one held report card to its customer now, by text and email, when the owner asks for that one. Taken off the list first, so it never goes twice. */
