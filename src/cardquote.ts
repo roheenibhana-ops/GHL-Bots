@@ -238,7 +238,8 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     const note = cur.quote.notes.nodes.find((n) => n.id);
     if (note) E((await gql<{ quoteEditNote: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($i: QuoteEditNoteInput!) { quoteEditNote(input: $i) { userErrors { message } } }`, { i: { noteId: note.id, message: team, pinned: true, attachmentsToDelete: (note.fileAttachments?.nodes ?? []).map((f) => f.id), ...(noteFiles.length ? { attachmentsToAdd: noteFiles } : {}) } })).quoteEditNote, "change the note");
     else E((await gql<{ quoteCreateNote: { userErrors: { message: string }[] } }>(env, "dunzo", `mutation($q: EncodedId!, $i: QuoteCreateNoteInput!) { quoteCreateNote(quoteId: $q, input: $i) { userErrors { message } } }`, { q: opts.into.id, i: { message: team, pinned: true, ...(noteFiles.length ? { attachments: noteFiles } : {}) } })).quoteCreateNote, "add the note");
-    made = opts.into;
+    // Only the quote itself is carried over: the old record also says its line photos are done, which is no longer true.
+    made = { id: opts.into.id, quoteNumber: opts.into.quoteNumber, jobberWebUri: opts.into.jobberWebUri };
     lineItems = { nodes: (add.quoteCreateLineItems.createdLineItems ?? []).map((n, i) => ({ id: n.id, sortOrder: i })) };
   } else {
     const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
