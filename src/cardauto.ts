@@ -90,7 +90,8 @@ export async function noteNoCard(env: Env, project: string, photos: number, at: 
 /** Jobs with photos but no report card, leaving out any job whose card has since been read. Pure part: see stillNoCard. */
 export async function listNoCards(env: Env, cards: { project_id?: string | number | null; created_at?: string }[]): Promise<NoCard[]> {
   const rows = await sb<{ body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=body&order=id.desc&limit=1");
-  return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards);
+  // Projects that are not on the day's Jobber schedule (leads, estimate visits) are not jobs and are not listed.
+  return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards).filter((j) => !j.offSchedule);
 }
 /** Which job the team should be told about now: no card an hour after its photos, not told yet, and not older than a day. Pure. */
 export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
