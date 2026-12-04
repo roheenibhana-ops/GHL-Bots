@@ -201,7 +201,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   // The link is added after the clean up: web addresses keep their hyphens.
   const message = quoteMessage(when, link);
   // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
-  const team = link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
+  const team = rc.card.fromNotes ? "Made from the crew's photos and notes. No paper report card was photographed, and no report has gone to the customer." : link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
   const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; lineItems?: { nodes: { id: string; sortOrder: number | null }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
     `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri lineItems(first: 40) { nodes { id sortOrder } } } userErrors { message } } }`,
     { a: { clientId: client.id, propertyId: property.id, title: "Dunzo Health Report Card", message, lineItems: lines,

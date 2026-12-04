@@ -80,13 +80,15 @@ export async function approveKey(env: Env, id: string): Promise<string> {
   return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("notes-card:" + id))).slice(0, 32);
 }
 
-/** A person says the stand in card is good: it goes on to be quoted and sent like any other card. */
+/** A person says the customer should get the report made from photos: it goes out the usual way, by text and email. */
 export async function approveNotes(env: Env, id: string): Promise<{ ok: boolean; said: string }> {
-  const [rc] = await sb<(ReportCard & { quote?: { quoteNumber: string } | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
+  const [rc] = await sb<(ReportCard & { shared?: boolean; quote?: { quoteNumber: string; clientId?: string } | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc || !rc.card.fromNotes) return { ok: false, said: "This draft is no longer here. The real report card has probably come in and replaced it." };
-  if (rc.quote) return { ok: true, said: `Already done: quote #${rc.quote.quoteNumber} was made from it.` };
-  await (await import("./cardauto")).queueCard(env, id);
-  return { ok: true, said: "Approved. The draft quote will be in Jobber in a few minutes, and the report goes to the customer the usual way." };
+  if (!rc.quote?.clientId) return { ok: false, said: "The quote for this job is not made yet, so the app does not know which customer this is. Try again in a few minutes." };
+  if (rc.shared) return { ok: true, said: "Already done: this report is on its way to the customer, or has gone." };
+  await (await import("./cardquote")).shareCard(env, id, true);
+  await (await import("./cardauto")).awaitCard(env, id, rc.quote.clientId);
+  return { ok: true, said: "Done. The report goes to the customer by text and email, between 8am and 8pm." };
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -94,6 +96,6 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function approvePage(job: string, address: string | null, lines: string[], done?: string): string {
   const body = done
     ? `<p class="done">${esc(done)}</p>`
-    : `<p>There was no paper report card for this job, so the app made this one from the crew's photos and notes. Nothing has gone to the customer and no quote has been made.</p><ul>${lines.map((l) => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("")}</ul><form method="post"><button>All good, make the quote and send the report</button></form><p class="sub">If the crew photographs the real card, it replaces this one and nothing here is needed.</p>`;
+    : `<p>There was no paper report card for this job, so the app made this one from the crew's photos and notes. The draft quote is in Jobber. The customer has not been sent a report.</p><ul>${lines.map((l) => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("")}</ul><form method="post"><button>Send this report to the customer</button></form><p class="sub">Only press this if what is written above is right. It goes by text and email.</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Report card from photo notes</title><style>body{font:16px/1.5 Arial,Helvetica,sans-serif;color:#14171c;max-width:560px;margin:0 auto;padding:28px 18px}h1{font-size:21px;margin:0 0 2px}.sub{color:#6a7280;font-size:14px}li{margin:0 0 8px}button{font:inherit;font-weight:700;background:#0b7a4b;color:#fff;border:0;border-radius:8px;padding:13px 18px;cursor:pointer}.done{background:#e8f5ee;color:#0b7a4b;font-weight:700;padding:14px;border-radius:8px}</style></head><body><h1>${esc(job)}</h1><p class="sub">${esc(address ?? "")}</p>${body}</body></html>`;
 }

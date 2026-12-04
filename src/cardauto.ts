@@ -93,15 +93,9 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
     const sent = await emailTeam(env, `No report card for ${j.name}`, [first, "There was too little in the photos to make one from. The customer gets no report and no draft quote is made.", fix]);
     return { job: j.name, email: sent };
   }
-  const link = `${ORIGIN(env)}/k/${draft.id}/${await N.approveKey(env, draft.id)}`;
-  const sent = await emailTeam(env, `No report card for ${j.name}: a draft is waiting for you`, [
-    first,
-    "So the app made a report card from the crew's photos and notes. It is on hold: nothing has gone to the customer and no quote has been made. This is what it says:",
-    ...N.notesLines(draft.card),
-    `If that is right, approve it here and the quote and the customer's report follow as usual: ${link}`,
-    fix + " The real card then replaces this draft.",
-  ]);
-  return { job: j.name, draft: draft.id, email: sent };
+  // Straight on to its draft quote. The email about the quote says it came from photo notes, so one email, not two.
+  await queueCard(env, draft.id);
+  return { job: j.name, draft: draft.id, queued: true };
 }
 
 /** A job stays on the list until a card for the same job is read on that day or later. Pure. */
@@ -128,8 +122,12 @@ export async function autoReadCards(env: Env): Promise<Record<string, unknown>> 
       // Every new card goes on to be quoted by itself, on the next run.
       // The real card replaces a stand in made from photo notes, unless a quote was already made from that one.
       const standIn = step.ready + "-notes";
-      if (read.cards.some((c) => c.id !== standIn)) await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}&quote=is.null`, undefined, "return=minimal").catch(() => undefined);
-      const fresh = read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote && c.id !== standIn).map((c) => c.id);
+      const real = read.cards.some((c) => c.id !== standIn);
+      if (real) await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}&quote=is.null`, undefined, "return=minimal").catch(() => undefined);
+      // When a quote was already made from the photo notes, the real card is read but not quoted again: one job, one quote.
+      const quotedFromNotes = real ? (read.cards.find((c) => c.id === standIn) as { quote?: { quoteNumber?: string } } | undefined)?.quote : undefined;
+      if (quotedFromNotes) await emailTeam(env, `The paper report card for ${read.cards[0]?.project_name ?? "a job"} has now come in`, [`Quote #${quotedFromNotes.quoteNumber ?? ""} was already made for this job from the crew's photo notes, so no second quote was made.`, "The real card is in Job reports in the app. Check the quote against it."]).catch(() => undefined);
+      const fresh = quotedFromNotes ? [] : read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote && c.id !== standIn).map((c) => c.id);
       if (fresh.length) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, queue: [...new Set([...(again.w.queue ?? []), ...fresh])].slice(-30) }); }
     } else {
       out.read = "no report card in the new photos";
@@ -259,10 +257,13 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   const priced = priceCard(rc.card, RC.cleanFacts(rc.quote_facts ?? {}));
   // A missing number does not stop the quote: what can be priced is quoted, and the email says what was left off.
   const missing = priced.needs.length ? ["A number is missing, so these are left off the quote or shown at the minimum price. Fix them by hand before sending:", ...priced.needs.map((n) => "- " + n)] : [];
-  await CQ.shareCard(env, id, true);
+  // A card made from photo notes gets its quote, but its report does not go to the customer and its link is not put on the
+  // quote (Clark, 2026-12-04). A person can send the report afterwards.
+  const notes = rc.card.fromNotes === true;
+  if (!notes) await CQ.shareCard(env, id, true);
   const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
-  if (r.plan.client?.id) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
+  if (r.plan.client?.id && !notes) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
   if (!r.quote) {
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
@@ -275,11 +276,14 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     ...r.plan.notIncluded.map((x) => `${x} is left off and needs a price from Clark`),
     ...crewNotes(rc.card),
   ];
+  const N = notes ? await import("./cardnotes") : null;
+  const fromNotes = N ? ["There was no paper report card for this job. The app made the quote from the crew's photos and notes, so check it with extra care:", ...N.notesLines(rc.card), "The customer has NOT been sent a report card. To send them one made from these photos, use this link: " + `${ORIGIN(env)}/k/${id}/${await N.approveKey(env, id)}`] : [];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
+    ...fromNotes,
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
@@ -445,6 +449,12 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
 export function crewNotes(card: unknown): string[] {
   const recs = (card as { recommendations?: { why?: string | null; area?: string | null }[] } | null)?.recommendations ?? [];
   return recs.filter((r) => /[a-z]{3,}/i.test(r.why ?? "")).map((r) => `The crew wrote "${String(r.why).trim()}"${r.area ? ` under ${r.area}` : ""}. It is not on the quote: add a line if it needs one`);
+}
+
+/** Puts a card in line to go to its customer, under the usual rules and hours. */
+export async function awaitCard(env: Env, cardId: string, clientId: string): Promise<void> {
+  const { id, w } = await getWatch(env);
+  await putWatch(env, id, { ...w, awaiting: { ...(w.awaiting ?? {}), [cardId]: { client: clientId, at: Date.now() } } });
 }
 
 /** Puts a card in line to be quoted. Used when a person approves a card that was being held. */
