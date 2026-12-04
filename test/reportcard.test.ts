@@ -73,3 +73,13 @@ it("reads the home size the tech wrote on the card, and asks for it when it is m
   expect(cf2(withSize, true, true).some((f) => /home size/i.test(f))).toBe(false);
   expect(cf2(cc2({ date: "2026-12-01", nextVisit: "Spring" }), true, true).some((f) => /home size/i.test(f))).toBe(true);
 });
+
+it("grades a row A when no grade is circled but All good is ticked on the back", () => {
+  const front = { photo: 1, side: "front" as const, data: { grades: { gutters: "C", downspouts: null, pressureWashing: null, woodFascia: null } } };
+  const back = { photo: 2, side: "back" as const, data: { allGood: ["Pressure Washing", "Gutters", "Wood Fascia"], recommendations: [{ area: "Wood Fascia", actions: ["Repair"], why: "rot" }] } };
+  const c = joinSides(front, back);
+  expect(c.grades.pressureWashing).toBe("A"); // blank row, All good ticked
+  expect(c.grades.gutters).toBe("C"); // a circled grade is never changed
+  expect(c.grades.downspouts).toBeNull(); // All good not ticked
+  expect(c.grades.woodFascia).toBeNull(); // work recommended, so a person decides
+});

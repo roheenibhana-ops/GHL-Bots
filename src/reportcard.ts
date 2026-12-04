@@ -150,7 +150,13 @@ export function pairSides(sides: Side[], takenAt: (photo: number) => number, win
 export function joinSides(front: Side | null, back: Side | null): CardData {
   const f = front?.data ?? {}, b = back?.data ?? {};
   const fh = cleanHome(f.home ?? f), bh = cleanHome(b.home ?? b);
-  return cleanCard({ ...f, home: { stories: fh.stories ?? bh.stories, homeSqft: fh.homeSqft ?? bh.homeSqft, roofSqft: fh.roofSqft ?? bh.roofSqft }, recommendations: b.recommendations, photoOfBothSidesTaken: b.photoOfBothSidesTaken, unclear: [...(Array.isArray(f.unclear) ? f.unclear : []), ...(Array.isArray(b.unclear) ? b.unclear : [])] });
+  const card = cleanCard({ ...f, home: { stories: fh.stories ?? bh.stories, homeSqft: fh.homeSqft ?? bh.homeSqft, roofSqft: fh.roofSqft ?? bh.roofSqft }, recommendations: b.recommendations, photoOfBothSidesTaken: b.photoOfBothSidesTaken, unclear: [...(Array.isArray(f.unclear) ? f.unclear : []), ...(Array.isArray(b.unclear) ? b.unclear : [])] });
+  // A row with no grade circled on the front, All good ticked on the back and nothing recommended is an A (owner, 2026-12-04).
+  const good = (Array.isArray(b.allGood) ? b.allGood : []).map((x) => String(x).toLowerCase().trim());
+  for (const a of AREAS) {
+    if (card.grades[a.key] == null && (good.includes(a.name.toLowerCase()) || good.includes(a.key.toLowerCase())) && !card.recommendations.some((r) => r.area === a.name)) card.grades[a.key] = "A";
+  }
+  return card;
 }
 
 function system(): string {
@@ -158,7 +164,7 @@ function system(): string {
     "You read photos of a paper form called the Dunzo Gutters Gutter Health Report Card, filled in by hand by a technician, and turn each card into data.",
     "",
     "THE FORM. The front has: Serviced Today checkboxes (" + SERVICES.join(", ") + ", with a line after Other), a Date, 'We removed __ five gallon buckets of gunk', Your Home's Grades with one letter circled per row (A, B, C, D, F or N/A) for " + AREAS.map((a) => a.name).join(", ") + ", Your tech (a signature), and Next visit with Spring and Fall boxes.",
-    "The back is titled What Dunzo Recommends. For each area there are checkboxes and a handwritten WHY line: " + AREAS.map((a) => `${a.name} (${a.actions.join(", ")})`).join("; ") + ". Gutters also has a Feet blank. At the bottom: a 'Photo of both sides taken' checkbox.",
+    "The back is titled What Dunzo Recommends. For each area there is an All good box (nothing needed), then checkboxes and a handwritten WHY line: " + AREAS.map((a) => `${a.name} (${a.actions.join(", ")})`).join("; ") + ". Gutters also has a Feet blank. At the bottom: a 'Photo of both sides taken' checkbox.",
     "",
     "HOW TO READ:",
     "- The photos may be sideways or upside down. Read them in whatever direction the text runs.",
@@ -172,7 +178,7 @@ function system(): string {
     "",
     'OUTPUT: one JSON object and nothing else: {"sides":[ one entry per photo that shows a report card ]}.',
     'A front: {"photo": <number>, "side": "front", "date": "YYYY-MM-DD or null", "tech": "name or null", "servicedToday": ["exact Serviced Today labels that are ticked"], "other": "text after Other or null", "bucketsRemoved": number or null, "grades": {' + AREAS.map((a) => `"${a.key}": "A|B|C|D|F|NA or null"`).join(", ") + '}, "nextVisit": "Spring|Fall|Both|null", "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "unclear": ["short notes"]}',
-    'A back: {"photo": <number>, "side": "back", "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "unclear": ["short notes"]}',
+    'A back: {"photo": <number>, "side": "back", "allGood": ["exact names of the areas whose All good box is ticked"], "recommendations": [{"area": "exact area name", "actions": ["exact ticked labels"], "feet": number or null, "count": number or null, "why": "the handwriting or null"}], "photoOfBothSidesTaken": true|false|null, "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "unclear": ["short notes"]}',
     "Only list an area in recommendations if something is ticked or written for it. In unclear, only note things that are hard to read: do not point out grades that disagree with recommendations, or blank lines, because the app checks those itself. If no photo is a report card, answer {\"sides\":[]}.",
   ].join("\n");
 }
