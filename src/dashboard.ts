@@ -457,7 +457,7 @@ function learnBox(box,d){var q=d.quotes||[];var read=q.filter(function(x){return
   var tag=l.prices.length||l.added.length||l.removed?el('span','tag o','Edited by hand'):l.bought?el('span','tag g','Selling'):null;
   var nm=el('div',null,l.line);nm.style.fontWeight='700';var r=el('div','row',null,[el('div','grow',null,[nm,el('div','sub',bits.join('. ')+'.')]),tag]);r.style.cursor='default';box.appendChild(r)})}
 function cardDays(box,cards){var by={};cards.forEach(function(rc){var k=cardDay(rc);if(!k)return;(by[k]=by[k]||[]).push(rc)});
- var keys=Object.keys(by).sort();var today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});var sel=by[today]?today:(keys[keys.length-1]||today);
+ var keys=Object.keys(by).sort();var today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});var sel=today;
  var ym=sel.slice(0,7);var lay=el('div','ccal');var side=el('div','ccside');var main=el('div','ccmain');lay.appendChild(side);lay.appendChild(main);box.appendChild(lay);
  function pad(n){return n<10?'0'+n:''+n}
  function shift(n){var y=+ym.slice(0,4),m=+ym.slice(5,7)-1+n;var d=new Date(Date.UTC(y,m,1));ym=d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1);cal()}
@@ -467,7 +467,7 @@ function cardDays(box,cards){var by={};cards.forEach(function(rc){var k=cardDay(
   var first=new Date(Date.UTC(y,m,1)).getUTCDay(),n=new Date(Date.UTC(y,m+1,0)).getUTCDate();for(var i=0;i<first;i++)g.appendChild(el('div'));
   for(var d=1;d<=n;d++){(function(d){var k=ym+'-'+pad(d);var has=(by[k]||[]).length;var b=el('button','ccd'+(has?' has':'')+(k===sel?' on':'')+(k===today?' today':''),null,[el('span',null,''+d)]);b.onclick=function(){sel=k;cal();list()};g.appendChild(b)})(d)}
   side.appendChild(g);var td=el('button','btn sm','Today');td.style.marginTop='10px';td.onclick=function(){sel=today;ym=today.slice(0,7);cal();list()};side.appendChild(td)}
- function list(){main.textContent='';var l=by[sel]||[];var dt=new Date(sel+'T12:00:00Z');main.appendChild(el('div','cday',null,[el('span','grow',dt.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})+(sel===today?' (today)':'')),el('span','sub',l.length+' customer'+(l.length===1?'':'s'))]));
+ function list(){main.textContent='';var l=by[sel]||[];var dt=new Date(sel+'T12:00:00Z');main.appendChild(el('div','cday',null,[el('span','grow',dt.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})+(sel===today?' (today)':'')),el('span','sub',l.length+' customer'+(l.length===1?'':'s'))]));if(!l.length)main.appendChild(el('div','empty',sel===today?'No report cards yet today. They show here as the crew sends them in.':'No report cards for this day.'));
   if(!l.length){main.appendChild(el('div','empty','No report cards came in on this day.'));return}l.forEach(function(rc){main.appendChild(cardRow(rc))})}
  cal();list()}
 function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
