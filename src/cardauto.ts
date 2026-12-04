@@ -71,6 +71,30 @@ export async function daySchedule(env: Env, now = Date.now()): Promise<{ client:
     `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { startAt client { name } property { address { street1 } } } } }`, { a: from, b: to });
   return d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "", at: v.startAt ? Date.parse(v.startAt) || null : null })).sort((x, y) => (x.at ?? Infinity) - (y.at ?? Infinity));
 }
+export type DayVisit = { client: string; street: string; at: number | null; removed?: true };
+/**
+ * The day's schedule as first seen, joined with the schedule as it is now. A visit that was on the schedule earlier in the day
+ * and has since been taken off Jobber stays on the list, marked removed, so someone can ask why (owner, 2026-12-04). Pure.
+ */
+export function mergeSchedule(stored: DayVisit[], live: DayVisit[]): DayVisit[] {
+  const same = (a: DayVisit, b: DayVisit) => a.client.trim().toLowerCase() === b.client.trim().toLowerCase() && a.street.trim().toLowerCase() === b.street.trim().toLowerCase();
+  const out: DayVisit[] = live.map((v) => ({ client: v.client, street: v.street, at: v.at }));
+  for (const s of stored) if (!live.some((v) => same(v, s))) out.push({ client: s.client, street: s.street, at: s.at, removed: true });
+  return out.sort((x, y) => (x.at ?? Infinity) - (y.at ?? Infinity));
+}
+/** Today's schedule with the visits taken off Jobber during the day still on it, marked removed. Remembers what it saw. */
+export async function daySeen(env: Env, now = Date.now()): Promise<DayVisit[]> {
+  const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const live = await daySchedule(env, now);
+  const rows = await sb<{ id: number; body: { day?: string; visits?: DayVisit[] } }[]>(env, "GET", "library?kind=eq.dayschedule&select=id,body&order=id.desc&limit=1");
+  const stored = rows[0]?.body.day === day ? rows[0].body.visits ?? [] : [];
+  const merged = mergeSchedule(stored, live);
+  if (JSON.stringify(merged) !== JSON.stringify(stored)) {
+    if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { day, visits: merged } }, "return=minimal");
+    else await sb(env, "POST", "library", { company: "all", kind: "dayschedule", body: { day, visits: merged } }, "return=minimal");
+  }
+  return merged;
+}
 /**
  * Today's scheduled visits that nothing has come in for yet: no card and no photos. Shown on the day's list from the morning,
  * so a job the crew has not photographed stands out (owner, 2026-12-04). Pure.

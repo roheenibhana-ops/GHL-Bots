@@ -359,7 +359,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const CN = await import("./cardnotes");
           for (const c of cards) if (c.card?.fromNotes && !(c as { shared?: boolean }).shared) previews[c.id] = `${url.origin}/k/${c.id}/${await CN.approveKey(env, c.id)}/report`;
           // Jobs on today's Dunzo schedule that nothing has come in for yet. Left out quietly when Jobber cannot be read.
-          let waiting: { client: string; street: string; at: number | null }[] = [];
+          let waiting: { client: string; street: string; at: number | null; removed?: true }[] = [];
           const visitAt: Record<string, number | null> = {};
           let noCardsOut: unknown[] = noCards;
           if (!url.searchParams.get("project")) {
@@ -372,7 +372,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
                 ...cards.filter((c) => day(c.created_at) === today).map((c) => ({ name: c.project_name ?? "", street: (c.address ?? "").split(",")[0] })),
                 ...(noCards as { name: string; address: string; at: number }[]).filter((j) => day(j.at) === today).map((j) => ({ name: j.name, street: (j.address ?? "").split(",")[0] })),
               ];
-              const visits = await CA.daySchedule(env);
+              const visits = await CA.daySeen(env);
               const key = (x: string) => addressKey(x, "").split("|")[0];
               waiting = CA.stillWaiting(visits, seen, key);
               // Each of today's jobs carries the time its visit starts, so the day's list runs in the order of the schedule.

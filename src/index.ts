@@ -1039,6 +1039,8 @@ export default {
       // Every five minutes one sent quote is read back from Jobber, to learn what a person changed and what the customer bought.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
       // And one job that has photos but still no report card after an hour is told to the team.
+      // The day's Jobber schedule is noted through the day, so a visit taken off it later still shows on the day's list, flagged.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 3) { const h = Number(new Date(event.scheduledTime).toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hour12: false })); if (h >= 6 && h < 20) await (await import("./cardauto")).daySeen(env).catch(() => null); }
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;

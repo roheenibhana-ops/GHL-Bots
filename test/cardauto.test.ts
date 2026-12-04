@@ -110,3 +110,12 @@ it("lists scheduled jobs that nothing has come in for yet", async () => {
   expect(stillWaiting(visits, seen, key)).toEqual([{ client: "Al Ahlm", street: "7317 Santa Juanita Avenue" }]);
   expect(stillWaiting(visits, [], key).length).toBe(3);
 });
+
+it("keeps a visit that was taken off Jobber during the day, marked removed", async () => {
+  const { mergeSchedule } = await import("../src/cardauto");
+  const stored = [{ client: "Joel Joyce", street: "1625 53rd St.", at: 1 }, { client: "Al Ahlm", street: "7317 Santa Juanita Avenue", at: 2 }];
+  const live = [{ client: "Joel Joyce", street: "1625 53rd St.", at: 1 }, { client: "Nadene Uys", street: "107 Kerwin Way", at: 3 }];
+  expect(mergeSchedule(stored, live)).toEqual([{ client: "Joel Joyce", street: "1625 53rd St.", at: 1 }, { client: "Al Ahlm", street: "7317 Santa Juanita Avenue", at: 2, removed: true }, { client: "Nadene Uys", street: "107 Kerwin Way", at: 3 }]);
+  // Put back on the schedule: the flag goes.
+  expect(mergeSchedule(mergeSchedule(stored, live), [...live, stored[1]]).some((v) => v.removed)).toBe(false);
+});
