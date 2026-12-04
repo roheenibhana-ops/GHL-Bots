@@ -67,3 +67,11 @@ it("gives each line the best photo for its part of the home, and matches Jobber'
   expect(fileForUrl([{ fileName: "other.jpg" }, { fileName: "g2.jpg" }], url + "?d=4032x4032")?.fileName).toBe("g2.jpg");
   expect(fileForUrl([{ fileName: "other.jpg" }], url)).toBeUndefined();
 });
+
+it("takes the person's name from a job title that also says the work", async () => {
+  const { personName } = await import("../src/cardquote");
+  expect(personName("Kozue Shimabukuro / gutter clean and gutter inspection ")).toBe("Kozue Shimabukuro");
+  expect(personName("Joel Joyce - gutter clean")).toBe("Joel Joyce");
+  expect(personName("Mary Smith-Jones")).toBe("Mary Smith-Jones");
+  expect(personName("Lawrence Gonzi")).toBe("Lawrence Gonzi");
+});

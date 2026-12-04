@@ -132,6 +132,9 @@ export interface CardQuotePlan {
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
+/** The person's name from a job title: crews add the work after a slash or dash ("Kozue Shimabukuro / gutter clean"). Pure. */
+export const personName = (s: string) => s.split(/\s*[\/|]\s*|\s+[-\u2013]\s+/)[0].trim();
+
 export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean; pick?: { clientId: string; propertyId: string }; into?: { id: string; quoteNumber: string; jobberWebUri: string } } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc) throw new Error("Card not found");
@@ -149,7 +152,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   // The customer: the CompanyCam job's contact, matched to an existing Jobber client by phone and name.
   const project = await ccProject(env, rc.project_id);
   const phone = normalizePhone(project.primary_contact?.phone_number ?? "");
-  const fullName = project.primary_contact?.name ?? rc.project_name ?? "";
+  const fullName = personName(project.primary_contact?.name ?? rc.project_name ?? "");
   let client: CardQuotePlan["client"] = null, matches: CardQuotePlan["matches"] = [];
   const street = project.address?.street_address_1 ?? (rc.address ?? "").split(",")[0] ?? "";
   if (opts.pick) {
@@ -159,7 +162,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     else problems.push("The Jobber client that was picked could not be found.");
   } else if (!phone) {
     // No phone on the job: search Jobber by name, and accept only one client whose name fits and who has a property at this street.
-    const name = (project.primary_contact?.name ?? rc.project_name ?? "").trim();
+    const name = fullName;
     if (!name || !street) problems.push("The CompanyCam job has no contact phone, name or street, so the Jobber client cannot be found safely.");
     else {
       type C = { id: string; name: string; clientProperties: { nodes: { address: { street1: string } }[] } };
