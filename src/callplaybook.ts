@@ -165,4 +165,13 @@ export const PLAYBOOK: PlayCard[] = [
   },
 ];
 
-export const cardById = (id: string | null | undefined) => PLAYBOOK.find((c) => c.id === id) ?? null;
+/**
+ * Santa's Lights has no playbook of its own yet. Its sales calls are marked only on the parts of the playbook that apply
+ * to every call: the basics, giving options, and finishing strong.
+ */
+export const LIGHTS_GENERAL: PlayCard = {
+  id: "SL", title: "Santa's Lights (general steps only)", goal: "No Santa's Lights playbook yet: marked on the steps every call shares.",
+  ask: [], listen: [], recommend: ["Give options. Let them choose."], offer: null, say: "", never: "", photos: null, next: "",
+};
+
+export const cardById = (id: string | null | undefined) => (id === "SL" ? LIGHTS_GENERAL : PLAYBOOK.find((c) => c.id === id) ?? null);

@@ -22,8 +22,8 @@ it("marks part credit, and leaves a part out when it does not apply", () => {
   expect(ask.label).toBe("Questions 3/5"); expect(ask.result).toBe("partial"); expect(ask.points).toBe(18);
   expect(s.steps.find((x) => x.key === "listen")!.of).toBe(0);
   expect(s.score).toBe(Math.round((78 / 90) * 100));
-  // A card with nothing to always offer does not lose points for it.
-  expect(scoreCall(PLAYBOOK[2], perfect(4)).steps.find((x) => x.key === "offer")!.result).toBe("na");
+  // A card with nothing to always offer has no such step, and loses nothing for it.
+  expect(scoreCall(PLAYBOOK[2], perfect(4)).steps.find((x) => x.key === "offer")).toBeUndefined();
 });
 
 it("a broken promise costs its ten points", () => {
@@ -51,4 +51,11 @@ it("finds the call back for a missed call", () => {
   ];
   expect(returnedCall(missed, later)).toEqual({ at: "2026-12-04T18:40:00Z", minutes: 40, how: "Team rang back", who: "Sam" });
   expect(returnedCall(missed, later.slice(0, 1))).toBeNull();
+});
+
+it("a Santa's Lights call is marked only on the steps every call shares", async () => {
+  const { LIGHTS_GENERAL } = await import("../src/callplaybook");
+  const s2 = scoreCall(LIGHTS_GENERAL, perfect(0));
+  expect(s2.steps.map((x) => x.key)).toEqual(["basics", "recommend", "finish"]);
+  expect(s2.score).toBe(100);
 });

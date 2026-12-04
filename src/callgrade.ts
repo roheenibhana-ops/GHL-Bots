@@ -1,6 +1,6 @@
 import { runAgent } from "./agents";
 import { sb, sbAll } from "./db";
-import { BASICS, DIFFERENCE, FINISH, PLAYBOOK, cardById, type PlayCard } from "./callplaybook";
+import { BASICS, DIFFERENCE, FINISH, LIGHTS_GENERAL, PLAYBOOK, cardById, type PlayCard } from "./callplaybook";
 import { quoCalls, quoKey, quoNumbers, quoTranscript, quoUsers, type QuoCall, type QuoTranscript } from "./quo";
 import type { Env } from "./types";
 
@@ -36,12 +36,12 @@ export function scoreCall(card: PlayCard, m: Marks): { score: number; grade: str
   add("basics", "Name, address, phone", BASICS, got.length === 3 ? "Got all three." : got.length ? `Got ${got.join(" and ")}. Missed ${["name", "address", "phone"].filter((_, i) => !b[i]).join(" and ")}.` : "None of the three were taken.", frac(got.length, 3), 10, got.length / 3);
   const asked = card.ask.map((_, i) => !!m.asked[i]);
   const n = asked.filter(Boolean).length;
-  add("ask", `Questions ${n}/${card.ask.length}`, card.ask.map((q, i) => `${i + 1}. ${q}`).join("\n"), card.ask.map((q, i) => `${asked[i] ? "✓" : "✗"} ${q}`).join("\n"), frac(n, card.ask.length), 30, card.ask.length ? n / card.ask.length : 0);
-  add("listen", "Listened and followed up", card.listen.map((l) => `If they say "${l.say}": ask "${l.ask}" Then: ${l.then}`).join("\n"), m.listen.note || (m.listen.rating === "na" ? "Nothing came up that needed a follow up." : ""), m.listen.rating, 10);
+  if (card.ask.length) add("ask", `Questions ${n}/${card.ask.length}`, card.ask.map((q, i) => `${i + 1}. ${q}`).join("\n"), card.ask.map((q, i) => `${asked[i] ? "✓" : "✗"} ${q}`).join("\n"), frac(n, card.ask.length), 30, card.ask.length ? n / card.ask.length : 0);
+  if (card.listen.length) add("listen", "Listened and followed up", card.listen.map((l) => `If they say "${l.say}": ask "${l.ask}" Then: ${l.then}`).join("\n"), m.listen.note || (m.listen.rating === "na" ? "Nothing came up that needed a follow up." : ""), m.listen.rating, 10);
   add("recommend", "Gave options, let them choose", card.recommend.join("\n"), m.recommend.note || "", m.recommend.rating, 15);
-  add("offer", "Always offer", card.offer ?? "Nothing extra to offer on this service.", card.offer ? m.offer.note || "" : "", card.offer ? m.offer.rating : "na", 5);
-  add("difference", "Report Card line", DIFFERENCE, m.difference ? "Said it." : "Not said.", m.difference ? "hit" : "miss", 10);
-  add("never", "No bad promises", "Never promise: " + card.never, m.never.broken ? "Promised something the playbook says never to: " + (m.never.what || "see the call") : "Nothing promised that should not be.", m.never.broken ? "miss" : "hit", 10);
+  if (card.offer) add("offer", "Always offer", card.offer, m.offer.note || "", m.offer.rating === "na" ? "miss" : m.offer.rating, 5);
+  if (card.id !== "SL") add("difference", "Report Card line", DIFFERENCE, m.difference ? "Said it." : "Not said.", m.difference ? "hit" : "miss", 10);
+  if (card.never) add("never", "No bad promises", "Never promise: " + card.never, m.never.broken ? "Promised something the playbook says never to: " + (m.never.what || "see the call") : "Nothing promised that should not be.", m.never.broken ? "miss" : "hit", 10);
   const f = FINISH.map((x) => !!m.finish[x.key]);
   add("finish", "Finished strong", FINISH.map((x) => x.text).join("\n"), FINISH.map((x, i) => `${f[i] ? "✓" : "✗"} ${x.text}`).join("\n"), frac(f.filter(Boolean).length, 3), 10, f.filter(Boolean).length / 3);
   const of = steps.reduce((t, s) => t + s.of, 0), pts = steps.reduce((t, s) => t + s.points, 0);
@@ -59,7 +59,7 @@ function system(): string {
     '- "sales": someone is asking about, or being called back about, a service they might buy (a new enquiry, a quote, a lead being followed up). Only these are marked against the playbook.',
     '- "customer": an existing job or customer matter: scheduling, access, payment, a complaint, a crew question.',
     '- "other": a vendor, a wrong number, spam, staff talking to each other, a personal call, or a voicemail greeting with nobody talking.',
-    'Also say which company it is about: "dunzo" (gutters, roof, solar panels, windows, pressure washing, bird proofing), "lights" (Santa\'s Lights: Christmas and holiday lighting) or "unknown". A Santa\'s Lights sales call is still kind "sales" but has no playbook card: give card null.',
+    'Also say which company it is about: "dunzo" (gutters, roof, solar panels, windows, pressure washing, bird proofing), "lights" (Santa\'s Lights: Christmas and holiday lighting) or "unknown". Santa\'s Lights has no playbook card yet: for a Santa\'s Lights sales call give card "SL" and fill in only basics, recommend and finish.',
     "",
     "THE PLAYBOOK. For a Dunzo sales call pick the one card that fits the main service discussed.",
     ...PLAYBOOK.map((c) => [`CARD ${c.id}: ${c.title}`, `Questions: ${c.ask.map((q, i) => `(${i + 1}) ${q}`).join(" ")}`, `Listen: ${c.listen.map((l) => `if "${l.say}" ask "${l.ask}" then ${l.then}`).join("; ")}`, `Recommend, giving options and letting them choose: ${c.recommend.join(" / ")}`, `Always offer: ${c.offer ?? "nothing extra"}`, `Never promise: ${c.never}`].join("\n")),
@@ -80,8 +80,8 @@ function system(): string {
     `- outcome is one of: ${OUTCOMES.join(", ")}.`,
     "- The transcript is machine made and may have wrong words. Do not mark someone down for a transcription error.",
     "",
-    'OUTPUT one JSON object and nothing else: {"kind": "sales|customer|other", "about": "dunzo|lights|unknown", "card": "01".."09" or null, "customer": "the customer\'s name if said, else null", "basics": {"name": bool, "address": bool, "phone": bool}, "asked": [one bool per question on the chosen card, in order], "listen": {"rating": "hit|partial|miss|na", "note": ""}, "recommend": {"rating": "hit|partial|miss", "note": ""}, "offer": {"rating": "hit|miss|na", "note": ""}, "difference": bool, "never": {"broken": bool, "what": ""}, "finish": {"important": bool, "when": bool, "nextStep": bool}, "outcome": "", "outcomeNote": "one sentence: how the call ended and what happens next", "summary": "two sentences: what the customer wanted and what happened", "best": "the one thing done well, one sentence", "fix": "the one thing to do differently next time, one sentence", "moment": "a short quote from the call where it went wrong, or empty"}',
-    'For kind "customer" or "other", or a Santa\'s Lights call, fill kind, about, customer, outcome, outcomeNote and summary, and leave the rest out.',
+    'OUTPUT one JSON object and nothing else: {"kind": "sales|customer|other", "about": "dunzo|lights|unknown", "card": "01".."09", "SL" or null, "customer": "the customer\'s name if said, else null", "basics": {"name": bool, "address": bool, "phone": bool}, "asked": [one bool per question on the chosen card, in order], "listen": {"rating": "hit|partial|miss|na", "note": ""}, "recommend": {"rating": "hit|partial|miss", "note": ""}, "offer": {"rating": "hit|miss|na", "note": ""}, "difference": bool, "never": {"broken": bool, "what": ""}, "finish": {"important": bool, "when": bool, "nextStep": bool}, "outcome": "", "outcomeNote": "one sentence: how the call ended and what happens next", "summary": "two sentences: what the customer wanted and what happened", "best": "the one thing done well, one sentence", "fix": "the one thing to do differently next time, one sentence", "moment": "a short quote from the call where it went wrong, or empty"}',
+    'For kind "customer" or "other", fill kind, about, customer, outcome, outcomeNote and summary, and leave the rest out.',
   ].join("\n");
 }
 
@@ -141,11 +141,11 @@ function baseRow(c: QuoCall, s: State): CallRow {
   const ours = new Set(Object.values(s.numbers).map((n) => digits(n.phone)));
   const parts = (c.participants ?? []).map((p) => (typeof p === "string" ? p : p.phoneNumber)).filter(Boolean) as string[];
   const phone = parts.find((p) => !ours.has(digits(p))) ?? null;
-  const user = c.direction === "incoming" ? c.answeredBy : c.initiatedBy;
+  const user = c.direction === "incoming" ? c.answeredBy : c.initiatedBy ?? (c as unknown as { actorId?: string }).actorId;
   const lineId = (c as unknown as { phoneNumberId?: string }).phoneNumberId ?? "";
   return {
     id: c.id, at: c.createdAt, day: pacificDay(c.createdAt), direction: c.direction, status: callStatus(c), duration: Math.round(c.duration ?? 0), phone,
-    who: (user && s.users[user]) || null, line: s.numbers[lineId]?.name ?? null, graded: false, score: null, grade: null, card: null, about: null,
+    who: (user && s.users[user]) || null, line: s.numbers[lineId] ? [s.numbers[lineId].name, s.numbers[lineId].phone].filter(Boolean).join(" ") : null, graded: false, score: null, grade: null, card: null, about: null,
     body: { ...(c.voicemail?.transcript ? { voicemail: c.voicemail.transcript.slice(0, 600) } : {}), ...(c.summary?.summary?.length ? { quoSummary: c.summary.summary.join(" ").slice(0, 600) } : {}) },
   };
 }
@@ -156,13 +156,13 @@ function transcriptText(parts: QuoTranscript[], users: Record<string, string>, m
 
 /** Reads one call's words and marks it. Returns the row to save. */
 export async function gradeOne(env: Env, row: CallRow, text: string): Promise<CallRow> {
-  const raw = await runAgent(env, { name: "coach", system: system(), maxTokens: 2500, model: env.BOT_MODEL }, [{ role: "user", content: `PHONE CALL (${row.direction === "incoming" ? "the customer called in" : "the team called out"}, ${Math.max(1, Math.round(row.duration / 60))} min)\n\n${text}` }]);
+  const raw = await runAgent(env, { name: "coach", system: system(), maxTokens: 2500, model: env.BOT_MODEL }, [{ role: "user", content: `PHONE CALL (${row.direction === "incoming" ? "the customer called in" : "the team called out"}, ${Math.max(1, Math.round(row.duration / 60))} min${row.line ? `, on the company line "${row.line}"` : ""})\n\n${text}` }]);
   const o = parseJson(raw);
   if (!o) return { ...row, body: { ...row.body, note: "The call could not be marked: the reviewer's answer was not readable." } };
   const kind = o.kind === "sales" || o.kind === "customer" || o.kind === "other" ? o.kind : "other";
   const about = o.about === "dunzo" || o.about === "lights" ? o.about : "unknown";
   const common = { kind, customer: str(o.customer, 80) || null, outcome: (OUTCOMES as readonly string[]).includes(String(o.outcome)) ? String(o.outcome) : "Other", outcomeNote: str(o.outcomeNote), summary: str(o.summary, 600) };
-  const card = kind === "sales" ? cardById(typeof o.card === "string" ? o.card.replace(/\D/g, "").padStart(2, "0") : null) : null;
+  const card = kind !== "sales" ? null : about === "lights" ? LIGHTS_GENERAL : cardById(typeof o.card === "string" ? o.card.replace(/\D/g, "").padStart(2, "0") : null);
   if (!card) return { ...row, about, body: { ...row.body, ...common } };
   const sc = scoreCall(card, cleanMarks(o));
   return { ...row, about, graded: true, score: sc.score, grade: sc.grade, card: card.id, body: { ...row.body, ...common, cardTitle: card.title, steps: sc.steps, best: str(o.best), fix: str(o.fix), moment: str(o.moment, 300) } };
@@ -219,9 +219,11 @@ export async function callDay(env: Env, day?: string, now = Date.now()): Promise
   const rows = await sbAll<CallRow>(env, `call_grades?day=eq.${d}&select=*&order=at.asc`);
   const from = rows[0]?.at;
   const later = from ? await sbAll<CallRow>(env, `call_grades?at=gte.${encodeURIComponent(from)}&select=at,phone,direction,status,who&order=at.asc`) : [];
-  const calls = rows.filter((r) => r.status !== "ai").map((r) => ({ ...r, returned: r.direction === "incoming" && (r.status === "missed" || r.status === "voicemail") ? returnedCall(r, later) : undefined }));
+  // A call Quo's AI answered was not answered by a person, so it is tracked for a call back like a missed one.
+  const unanswered = (r: CallRow) => r.direction === "incoming" && (r.status === "missed" || r.status === "voicemail" || r.status === "ai");
+  const calls = rows.map((r) => ({ ...r, returned: unanswered(r) ? returnedCall(r, later) : undefined }));
   const graded = calls.filter((c) => c.graded);
-  const missed = calls.filter((c) => c.direction === "incoming" && (c.status === "missed" || c.status === "voicemail"));
+  const missed = calls.filter(unanswered);
   const avg = graded.length ? Math.round(graded.reduce((t, c) => t + (c.score ?? 0), 0) / graded.length) : null;
   // The last seven days: who is doing what, and the part of the playbook that is skipped most.
   const weekFrom = new Date(Date.parse(d + "T12:00:00Z") - 6 * 86400_000).toISOString().slice(0, 10);
