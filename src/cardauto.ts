@@ -98,11 +98,13 @@ export async function listNoCards(env: Env, cards: { project_id?: string | numbe
   // Projects that are not on the day's Jobber schedule (leads, estimate visits) are not jobs and are not listed.
   return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards).filter((j) => j.scheduled === true);
 }
-/** Which job the team should be told about now: no card an hour after its photos, not told yet, and not older than a day. Pure. */
+/** How long after the crew's last photo a job with no card waits before its quote is made from the photos and notes (owner, 2026-12-04: 30 minutes, was an hour). */
+const NO_CARD_WAIT = 30 * 60_000;
+/** Which job is due now: no card half an hour after its last photo, not done yet, and not older than a day. Pure. */
 export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
-  return jobs.filter((j) => !j.emailed && j.scheduled === true && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
+  return jobs.filter((j) => !j.emailed && j.scheduled === true && now - j.at >= NO_CARD_WAIT && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
 }
-/** Emails the team about one job that has photos but still no report card after an hour. One job a run, each job once. */
+/** Emails the team about one job that has photos but still no report card after half an hour. One job a run, each job once. */
 export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<string, unknown> | null> {
   const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
   const jobs = rows[0]?.body.jobs ?? {};

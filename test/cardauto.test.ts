@@ -80,13 +80,14 @@ it("a job with no report card stays listed until its card is read", () => {
 });
 
 import { noCardDue } from "../src/cardauto";
-it("the team is told about a job with no card after an hour, once, oldest first", () => {
+it("a job with no card is due half an hour after its last photo, once, oldest first", () => {
   const now = 1_800_000_000_000, min = 60_000;
   const j = (project: string, ago: number, emailed?: number) => ({ project, name: project, address: "", at: now - ago * min, photos: 3, emailed, scheduled: true });
   // A project that is not confirmed on the day's Jobber schedule is never chased.
   expect(noCardDue([{ ...j("x", 90), scheduled: undefined }], now)).toBeNull();
-  expect(noCardDue([j("a", 30)], now)).toBeNull();
-  expect(noCardDue([j("a", 61), j("b", 90)], now)?.project).toBe("b");
+  expect(noCardDue([j("a", 29)], now)).toBeNull();
+  expect(noCardDue([j("a", 31)], now)?.project).toBe("a");
+  expect(noCardDue([j("a", 31), j("b", 90)], now)?.project).toBe("b");
   expect(noCardDue([j("a", 61, now - min)], now)).toBeNull();
   expect(noCardDue([j("a", 25 * 60)], now)).toBeNull();
 });
