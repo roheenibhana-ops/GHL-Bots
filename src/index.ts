@@ -860,6 +860,19 @@ export default {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       try { return json(await (await import("./flowlive")).ccAddressBackfill(env, Number(url.searchParams.get("offset") ?? 0))); } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Stops texts and calls from one contact arriving in GoHighLevel. For a team phone that auto replies to every alert,
+    // so the reply never lands and no agent answers it. Outbound alerts to that contact still go.
+    if (url.pathname === "/admin/ghl/inbound-block" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { contactId?: string; on?: boolean; account?: string };
+      if (!/^[A-Za-z0-9]{10,40}$/.test(String(b.contactId ?? ""))) return json({ error: "contactId needed" }, 400);
+      const { ghlRaw } = await import("./ghl");
+      const creds = credsFor(env, b.account === "lights" ? "lights" : "dunzo");
+      try {
+        const r = await ghlRaw<{ contact?: { inboundDndSettings?: unknown; dnd?: boolean } }>(creds, "PUT", `/contacts/${b.contactId}`, { inboundDndSettings: { all: { status: b.on === false ? "inactive" : "active", message: "Team phone: its auto reply is not wanted here" } } });
+        return json({ ok: true, inboundDndSettings: r.contact?.inboundDndSettings, dnd: r.contact?.dnd });
+      } catch (e) { return json({ ok: false, error: (e as Error).message.slice(0, 400) }); }
+    }
     if (url.pathname === "/admin/flows/cc-project" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { id?: string; method?: string; body?: unknown };
