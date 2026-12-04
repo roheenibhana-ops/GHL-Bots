@@ -30,10 +30,11 @@ const writer = (what: string, where: string): FlowStep[] => [
   end("Drafts are ready for you to copy", "You post them to " + where + " yourself. Nothing is published automatically.", ["You"]),
 ];
 
-const external = (what: string): FlowStep[] => [
-  start("Your own Claude setup runs on its schedule", "This work is done outside this app, by the Claude setup you already have.", ["You"]),
-  s("It writes and publishes the " + what, "On its own timetable, in your own project."),
-  end("Nothing for this agent to do today", "It is kept on the chart so the whole department is visible. Later it can report on results here."),
+/** Work that is live, and done by the owner's own Claude setup, outside this app. */
+const yours = (what: string, how: string): FlowStep[] => [
+  start("Your own Claude runs on its schedule", "This work is live. It is done in your own Claude, not in this app.", ["You"]),
+  s("It looks after " + what, how),
+  end("Nothing to set up or approve here", "It is on the chart so the whole department is visible in one place."),
 ];
 
 export const WORKFLOWS: Record<string, FlowStep[]> = {
@@ -148,10 +149,19 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
   Vixen: writer("Facebook and Instagram posts", "Facebook and Instagram"),
   Pin: writer("Google Business posts", "your Google Business Profile"),
   North: writer("Google Business posts", "your Google Business Profile"),
-  Scoop: external("weekly Dunzo Gutters newsletter"),
-  Comet: external("weekly Santa's Lights newsletter"),
-  Quill: [...external("Dunzo blog posts").slice(0, 2), s("Planned: reads Google Search Console", "Which pages and searches are bringing people in."), end("Planned: tells you where SEO is at when you ask", "A plain report, with what to write next.")],
-  Holly: [...external("Santa's Lights blog posts").slice(0, 2), s("Planned: reads Google Search Console", "Which pages and searches are bringing people in."), end("Planned: tells you where SEO is at when you ask", "A plain report, with what to write next.")],
+  Scoop: yours("the weekly Dunzo Gutters newsletter", "Writes and schedules the issue every week."),
+  Comet: yours("the weekly Santa's Lights newsletter", "Writes and schedules the issue every week."),
+  Quill: yours("the Dunzo Gutters website and its SEO", "Its SEO team looks after the site, the search results and the blog posts."),
+  Holly: yours("the Santa's Lights website and its SEO", "Its SEO team looks after the site, the search results and the blog posts."),
+  Viper: [
+    start("A phone call ends", "Checked every five minutes, in and out, both companies.", ["Quo"]),
+    check("Did a person talk to the customer?", [["No", "Written down as not picked up, and watched until someone rings back"]], undefined, ["Quo"]),
+    s("Reads the transcript", "A few minutes after the call, once Quo has written it.", ["Quo"]),
+    check("Is it a sales call?", [["No", "Listed with a short summary, not marked"]], undefined, ["Claude"]),
+    s("Picks the playbook card for the service", "One of the nine Dunzo cards. Santa's Lights calls are marked on the shared steps only, until it has a playbook.", ["Claude"]),
+    s("Marks each step: expected against actual", "Name, address and phone, the card's questions, listening, options, the always offer, the Report Card line, no bad promises, finishing strong.", ["Claude"]),
+    end("The grade is on the Call grades page", "With how the call ended, the one thing done well and the one thing to fix. Only Clark's dashboard shows it.", ["You"]),
+  ],
 
   // ---------- Planned agents: how each will work once it is built ----------
   Cal: [
