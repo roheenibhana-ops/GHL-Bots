@@ -359,7 +359,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const CN = await import("./cardnotes");
           for (const c of cards) if (c.card?.fromNotes && !(c as { shared?: boolean }).shared) previews[c.id] = `${url.origin}/k/${c.id}/${await CN.approveKey(env, c.id)}/report`;
           // Jobs on today's Dunzo schedule that nothing has come in for yet. Left out quietly when Jobber cannot be read.
-          let waiting: { client: string; street: string }[] = [];
+          let waiting: { client: string; street: string; at: number | null }[] = [];
+          const visitAt: Record<string, number | null> = {};
+          let noCardsOut: unknown[] = noCards;
           if (!url.searchParams.get("project")) {
             try {
               const CA = await import("./cardauto");
@@ -370,10 +372,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
                 ...cards.filter((c) => day(c.created_at) === today).map((c) => ({ name: c.project_name ?? "", street: (c.address ?? "").split(",")[0] })),
                 ...(noCards as { name: string; address: string; at: number }[]).filter((j) => day(j.at) === today).map((j) => ({ name: j.name, street: (j.address ?? "").split(",")[0] })),
               ];
-              waiting = CA.stillWaiting(await CA.daySchedule(env), seen, (x) => addressKey(x, "").split("|")[0]);
+              const visits = await CA.daySchedule(env);
+              const key = (x: string) => addressKey(x, "").split("|")[0];
+              waiting = CA.stillWaiting(visits, seen, key);
+              // Each of today's jobs carries the time its visit starts, so the day's list runs in the order of the schedule.
+              for (const c of cards) if (day(c.created_at) === today) visitAt[c.id] = CA.visitTime(c.project_name ?? "", (c.address ?? "").split(",")[0], visits, key);
+              noCardsOut = (noCards as { name: string; address: string; at: number }[]).map((j) => (day(j.at) === today ? { ...j, visitAt: CA.visitTime(j.name, (j.address ?? "").split(",")[0], visits, key) } : j));
             } catch { waiting = []; }
           }
-          return json({ priceBook: PRICE_BOOK.version, noCards, waiting, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
+          return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, visitAt: visitAt[c.id] ?? null, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }

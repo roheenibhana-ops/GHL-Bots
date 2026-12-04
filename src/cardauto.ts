@@ -63,25 +63,29 @@ export function matchesVisit(name: string, street: string, visits: { client: str
   return visits.some((v) => (!!want && key(v.street) === want) || (!!last && words(v.client).includes(last)));
 }
 /** The Dunzo visits on today's Jobber schedule (Pacific day): who and where. */
-export async function daySchedule(env: Env, now = Date.now()): Promise<{ client: string; street: string }[]> {
+export async function daySchedule(env: Env, now = Date.now()): Promise<{ client: string; street: string; at: number | null }[]> {
   const { gql } = await import("./jobber");
   const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const from = new Date(Date.parse(day + "T00:00:00Z") + 6 * 3600_000).toISOString(), to = new Date(Date.parse(day + "T00:00:00Z") + 33 * 3600_000).toISOString();
-  const d = await gql<{ visits: { nodes: { client: { name: string }; property: { address: { street1: string | null } | null } | null }[] } }>(env, "dunzo",
-    `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } } } }`, { a: from, b: to });
-  return d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "" }));
+  const d = await gql<{ visits: { nodes: { startAt?: string | null; client: { name: string }; property: { address: { street1: string | null } | null } | null }[] } }>(env, "dunzo",
+    `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { startAt client { name } property { address { street1 } } } } }`, { a: from, b: to });
+  return d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "", at: v.startAt ? Date.parse(v.startAt) || null : null })).sort((x, y) => (x.at ?? Infinity) - (y.at ?? Infinity));
 }
 /**
  * Today's scheduled visits that nothing has come in for yet: no card and no photos. Shown on the day's list from the morning,
  * so a job the crew has not photographed stands out (owner, 2026-12-04). Pure.
  */
-export function stillWaiting(visits: { client: string; street: string }[], seen: { name: string; street: string }[], key: (s: string) => string): { client: string; street: string }[] {
-  const out: { client: string; street: string }[] = [];
+export function stillWaiting<V extends { client: string; street: string }>(visits: V[], seen: { name: string; street: string }[], key: (s: string) => string): V[] {
+  const out: V[] = [];
   for (const v of visits) {
     if (out.some((o) => o.client === v.client && o.street === v.street)) continue; // two visits to one home are one job
     if (!seen.some((s) => matchesVisit(s.name, s.street, [v], key))) out.push(v);
   }
   return out;
+}
+/** When the visit for this job starts on today's schedule, or null when no visit matches. Pure. */
+export function visitTime(name: string, street: string, visits: { client: string; street: string; at: number | null }[], key: (s: string) => string): number | null {
+  return visits.find((v) => matchesVisit(name, street, [v], key))?.at ?? null;
 }
 /** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
 export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
