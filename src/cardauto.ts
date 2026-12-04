@@ -284,6 +284,13 @@ export function jobState(jobs: ClientJob[], now: number): "send" | "wait" {
   return jobs.some((j) => !j.completedAt && j.jobStatus !== "archived" && near(j)) ? "wait" : "send";
 }
 
+const SOON = 30 * 60_000;
+/** Under the "soon" rule: the card that has waited longest, once it has waited half an hour. Pure. */
+export function dueSoon(awaiting: Record<string, { at: number }>, now: number): string | null {
+  const due = Object.entries(awaiting).filter(([, a]) => now - a.at >= SOON).sort((x, y) => x[1].at - y[1].at);
+  return due[0]?.[0] ?? null;
+}
+
 /** Sends one checkup to its customer, by text and by email. The team only hears about it when the customer got nothing. */
 async function sendToCustomer(env: Env, cardId: string, clientId: string): Promise<Record<string, unknown>> {
   const [rc] = await sb<(ReportCard & { share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&limit=1`);
@@ -330,6 +337,14 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
   const drop = (card: string) => putWatch(env, wid, { ...w, awaiting: Object.fromEntries(list.filter(([c]) => c !== card)) });
   const closedNow = list.find(([, a]) => now - ((w.closed ?? {})[a.client] ?? 0) < CLOSED_FOR);
   if (closedNow) { await drop(closedNow[0]); return { why: "the job was closed", ...(await sendToCustomer(env, closedNow[0], closedNow[1].client)) }; }
+  // CARD_SEND_RULE "soon": no wait for the job to be closed. The report goes half an hour after the card was read, so the
+  // crew has left, and well inside the hour. Off unless the owner switches it on.
+  if ((env as unknown as Record<string, string | undefined>).CARD_SEND_RULE === "soon") {
+    const due = dueSoon(Object.fromEntries(list), now);
+    if (!due) return null;
+    await drop(due);
+    return { why: "half an hour after the card was read", ...(await sendToCustomer(env, due, (w.awaiting ?? {})[due].client)) };
+  }
   const fresh = list.find(([, a]) => !a.wait);
   if (fresh) {
     const state = jobState(await clientJobs(env, fresh[1].client), now);

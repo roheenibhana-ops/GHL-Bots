@@ -49,3 +49,11 @@ it("passes on what the crew wrote by hand and skips plain counts", () => {
   expect(crewNotes(card)).toEqual(['The crew wrote "Missing 1 tile" under Roof Cleaning. It is not on the quote: add a line if it needs one']);
   expect(crewNotes(null)).toEqual([]);
 });
+
+import { dueSoon } from "../src/cardauto";
+it("under the soon rule a report card goes after half an hour, longest wait first", () => {
+  const now = 1_800_000_000_000, min = 60_000;
+  expect(dueSoon({ a: { at: now - 10 * min } }, now)).toBeNull();
+  expect(dueSoon({ a: { at: now - 31 * min }, b: { at: now - 50 * min }, c: { at: now - 5 * min } }, now)).toBe("b");
+  expect(dueSoon({}, now)).toBeNull();
+});
