@@ -238,7 +238,7 @@ export async function emailTeam(env: Env, subject: string, lines: string[], to =
  * photos picked, priced from the price book, the customer checkup link made, the draft quote created, and the team emailed.
  * The draft in Jobber is where a person looks it over. Nothing here reaches the customer: a person sends the quote from Jobber.
  */
-export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Record<string, unknown>> {
+export async function autoQuote(env: Env, id: string, to?: string[], pick?: { clientId: string; propertyId: string }): Promise<Record<string, unknown>> {
   const RC = await import("./reportcard");
   const { priceCard } = await import("./pricebook");
   const CQ = await import("./cardquote");
@@ -261,7 +261,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
   // quote (Clark, 2026-12-04). A person can send the report afterwards.
   const notes = rc.card.fromNotes === true;
   if (!notes) await CQ.shareCard(env, id, true);
-  const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
+  const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
   if (r.plan.client?.id && !notes) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
   if (!r.quote) {
@@ -284,6 +284,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
     ...fromNotes,
+    ...(pick && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }

@@ -132,7 +132,7 @@ export interface CardQuotePlan {
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
-export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
+export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean; pick?: { clientId: string; propertyId: string } } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   if (!rc) throw new Error("Card not found");
   const problems: string[] = [];
@@ -152,7 +152,12 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const fullName = project.primary_contact?.name ?? rc.project_name ?? "";
   let client: CardQuotePlan["client"] = null, matches: CardQuotePlan["matches"] = [];
   const street = project.address?.street_address_1 ?? (rc.address ?? "").split(",")[0] ?? "";
-  if (!phone) {
+  if (opts.pick) {
+    // A person named the Jobber client and property, for a job the app could not match by itself.
+    const d = await gql<{ client: { id: string; name: string } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { id name } }`, { id: opts.pick.clientId });
+    if (d.client) client = { id: d.client.id, name: d.client.name };
+    else problems.push("The Jobber client that was picked could not be found.");
+  } else if (!phone) {
     // No phone on the job: search Jobber by name, and accept only one client whose name fits and who has a property at this street.
     const name = (project.primary_contact?.name ?? rc.project_name ?? "").trim();
     if (!name || !street) problems.push("The CompanyCam job has no contact phone, name or street, so the Jobber client cannot be found safely.");
@@ -186,7 +191,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     const props = d.client.clientProperties.nodes;
     const zip = project.address?.postal_code ?? "";
     const want = addressKey(street, zip).split("|")[0];
-    const hit = props.find((p) => addressKey(p.address.street1, p.address.postalCode).split("|")[0] === want && (!zip || p.address.postalCode.slice(0, 5) === zip.slice(0, 5))) ?? (props.length === 1 && !street ? props[0] : undefined);
+    const hit = (opts.pick ? props.find((p) => p.id === opts.pick?.propertyId) : undefined) ?? props.find((p) => addressKey(p.address.street1, p.address.postalCode).split("|")[0] === want && (!zip || p.address.postalCode.slice(0, 5) === zip.slice(0, 5))) ?? (props.length === 1 && !street ? props[0] : undefined);
     if (hit) property = { id: hit.id, street: hit.address.street1 };
     else problems.push(`The Jobber client has no property at ${street || "the job address"}. Add it in Jobber first.`);
   }
