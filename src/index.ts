@@ -828,9 +828,12 @@ export default {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
       const phone = normalizePhone(url.searchParams.get("phone") ?? "");
-      if (!account || !phone) return json({ error: "add ?account= and ?phone=" }, 400);
+      const term = (url.searchParams.get("q") ?? "").trim();
+      if (!account || (!phone && !term)) return json({ error: "add ?account= and ?phone= or ?q=" }, 400);
       try {
-        const hits = (await findClientsByPhones(env, account, [phone])).get(phone) ?? [];
+        // By name or street, read only: who Jobber has under these words, and their properties.
+        if (term) return json(await gql(env, account, `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name companyName clientProperties(first: 10) { nodes { address { street1 city } } } } } }`, { q: term }));
+        const hits = (await findClientsByPhones(env, account, [phone as string])).get(phone as string) ?? [];
         const out = [];
         for (const h of hits.slice(0, 3)) out.push(await gql(env, account, `query($id: EncodedId!) { client(id: $id) { id name billingAddress { street1 city province postalCode } clientProperties(first: 5) { nodes { id address { street1 street2 city province postalCode country } } } } }`, { id: h.id }));
         return json({ hits: hits.length, clients: out });
