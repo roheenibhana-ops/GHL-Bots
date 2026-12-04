@@ -467,8 +467,8 @@ function cardDays(box,cards){var by={};cards.forEach(function(rc){var k=cardDay(
   var first=new Date(Date.UTC(y,m,1)).getUTCDay(),n=new Date(Date.UTC(y,m+1,0)).getUTCDate();for(var i=0;i<first;i++)g.appendChild(el('div'));
   for(var d=1;d<=n;d++){(function(d){var k=ym+'-'+pad(d);var has=(by[k]||[]).length;var b=el('button','ccd'+(has?' has':'')+(k===sel?' on':'')+(k===today?' today':''),null,[el('span',null,''+d)]);b.onclick=function(){sel=k;cal();list()};g.appendChild(b)})(d)}
   side.appendChild(g);var td=el('button','btn sm','Today');td.style.marginTop='10px';td.onclick=function(){sel=today;ym=today.slice(0,7);cal();list()};side.appendChild(td)}
- function list(){main.textContent='';var l=by[sel]||[];var dt=new Date(sel+'T12:00:00Z');main.appendChild(el('div','cday',null,[el('span','grow',dt.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})+(sel===today?' (today)':'')),el('span','sub',l.length+' customer'+(l.length===1?'':'s'))]));if(!l.length)main.appendChild(el('div','empty',sel===today?'No report cards yet today. They show here as the crew sends them in.':'No report cards for this day.'));
-  if(!l.length){main.appendChild(el('div','empty','No report cards came in on this day.'));return}l.forEach(function(rc){main.appendChild(cardRow(rc))})}
+ function list(){main.textContent='';var l=by[sel]||[];var dt=new Date(sel+'T12:00:00Z');main.appendChild(el('div','cday',null,[el('span','grow',dt.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})+(sel===today?' (today)':'')),el('span','sub',l.length+' customer'+(l.length===1?'':'s'))]));
+  if(!l.length){main.appendChild(el('div','empty',sel===today?'No report cards yet today. They show here as the crew sends them in.':'No report cards came in on this day.'));return}l.forEach(function(rc){main.appendChild(cardRow(rc))})}
  cal();list()}
 function cardEl(rc,withJob){var c=rc.card||{},w=el('div','rcard');
  var meta=[c.tech?'Tech '+c.tech:'',c.bucketsRemoved!=null?c.bucketsRemoved+' bucket'+(c.bucketsRemoved===1?'':'s')+' removed':'',c.nextVisit?'Next visit '+c.nextVisit:''].filter(Boolean).join(' \u00b7 ');
