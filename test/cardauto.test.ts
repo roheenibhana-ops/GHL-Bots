@@ -88,3 +88,13 @@ it("the team is told about a job with no card after an hour, once, oldest first"
   expect(noCardDue([j("a", 61, now - min)], now)).toBeNull();
   expect(noCardDue([j("a", 25 * 60)], now)).toBeNull();
 });
+
+it("matches a CompanyCam project to the day's Jobber visits by street or by surname", async () => {
+  const { matchesVisit } = await import("../src/cardauto");
+  const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const visits = [{ client: "Lawrence Gonzi", street: "1507 17th Street" }, { client: "Jackie Turrubia", street: "1140 35th Street" }];
+  expect(matchesVisit("Lawerence Gonzi ", "1509 17th St", visits, key)).toBe(true); // surname, though the street differs
+  expect(matchesVisit("J Smith", "1140 35th Street", visits, key)).toBe(true); // street
+  expect(matchesVisit("Tony Lead", "", visits, key)).toBe(false);
+  expect(matchesVisit("Ken Ez", "9857 Wexford Cir", visits, key)).toBe(false); // a two letter surname never matches by name
+});

@@ -53,7 +53,29 @@ async function anyCard(env: Env, urls: string[]): Promise<boolean> {
   return /^\W*yes/i.test(raw);
 }
 
-export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number }
+export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number; offSchedule?: boolean }
+
+/** Whether a CompanyCam project is one of the visits on a day's Jobber schedule: same street, or the same surname. Pure. */
+export function matchesVisit(name: string, street: string, visits: { client: string; street: string }[], key: (s: string) => string): boolean {
+  const words = (x: string) => x.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+  const last = words(name).slice(-1)[0] ?? "";
+  const want = street.trim() ? key(street) : "";
+  return visits.some((v) => (!!want && key(v.street) === want) || (!!last && words(v.client).includes(last)));
+}
+/** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
+export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
+  try {
+    const { gql } = await import("./jobber");
+    const { addressKey } = await import("./quote");
+    const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+    // The Pacific day, with room either side so the clock change never cuts a visit off.
+    const from = new Date(Date.parse(day + "T00:00:00Z") + 6 * 3600_000).toISOString(), to = new Date(Date.parse(day + "T00:00:00Z") + 33 * 3600_000).toISOString();
+    const d = await gql<{ visits: { nodes: { client: { name: string }; property: { address: { street1: string | null } | null } | null }[] } }>(env, "dunzo",
+      `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } } } }`, { a: from, b: to });
+    const visits = d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "" }));
+    return matchesVisit(name, street, visits, (x) => addressKey(x, "").split("|")[0]);
+  } catch { return null; }
+}
 /** A job whose new photos had no report card among them. Kept so the day's list shows the job with "No report card". */
 export async function noteNoCard(env: Env, project: string, photos: number, at: number): Promise<void> {
   const p = await ccProject(env, project).catch(() => null);
@@ -72,7 +94,7 @@ export async function listNoCards(env: Env, cards: { project_id?: string | numbe
 }
 /** Which job the team should be told about now: no card an hour after its photos, not told yet, and not older than a day. Pure. */
 export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
-  return jobs.filter((j) => !j.emailed && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
+  return jobs.filter((j) => !j.emailed && !j.offSchedule && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
 }
 /** Emails the team about one job that has photos but still no report card after an hour. One job a run, each job once. */
 export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<string, unknown> | null> {
@@ -82,6 +104,12 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   const cards = await sb<{ project_id: string; created_at: string }[]>(env, "GET", "report_cards?select=project_id,created_at&order=created_at.desc&limit=100");
   const j = noCardDue(stillNoCard(Object.values(jobs), cards), now);
   if (!j) return null;
+  // Photos in CompanyCam are not always a job: leads and estimate visits get photos too. Only a visit on today's Jobber
+  // schedule is chased for a card. When Jobber cannot be read, it is treated as a job.
+  if ((await onSchedule(env, j.name, j.address.split(",")[0] ?? "", now)) === false) {
+    await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, offSchedule: true } } } }, "return=minimal");
+    return { job: j.name, skipped: "not on today's Jobber schedule" };
+  }
   await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [j.project]: { ...j, emailed: now } } } }, "return=minimal"); // marked first, so it is never sent twice
   const when = new Date(j.at).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
   const first = `The crew uploaded ${j.photos} photo${j.photos === 1 ? "" : "s"} for ${j.name}${j.address ? ` (${j.address})` : ""}, the last at ${when}, but none of them is the paper report card.`;

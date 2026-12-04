@@ -365,6 +365,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           }
           if (p === "/admin/dash/card-autoread" && req.method === "POST") return json(await (await import("./cardauto")).autoReadCards(env));
           if (p === "/admin/dash/card-autoquote") return json(await (await import("./cardauto")).autoQuote(env, String(b.id ?? ""), Array.isArray((b as { to?: string[] }).to) ? (b as { to?: string[] }).to : undefined, (b as { pick?: { clientId: string; propertyId: string } }).pick));
+          if (p === "/admin/dash/card-on-schedule") return json({ onSchedule: await (await import("./cardauto")).onSchedule(env, String((b as { name?: string }).name ?? ""), String((b as { street?: string }).street ?? "")) });
           if (p === "/admin/dash/card-closed-look") return json(await (await import("./cardauto")).closedLook(env, (b as { card?: string }).card));
           if (p === "/admin/dash/card-line-photos-add") return json(await (await import("./cardquote")).addLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
