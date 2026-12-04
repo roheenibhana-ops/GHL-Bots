@@ -324,6 +324,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try {
         if (p === "/admin/dash/calls") return json(await CG.callDay(env, url.searchParams.get("day") ?? undefined));
         if (p === "/admin/dash/calls-run" && req.method === "POST") return json({ did: await CG.gradeCallsNext(env) });
+        if (p === "/admin/dash/calls-peek") { const Q = await import("./quo"); const cs = await Q.quoCalls(env, { sinceIso: new Date(Date.now() - 6 * 3600_000).toISOString(), maxPages: 1 }); return json({ users: await Q.quoUsers(env), calls: cs.slice(0, 12).map((c) => ({ ...c, participants: (c.participants ?? []).length, summary: undefined, voicemail: c.voicemail ? { status: c.voicemail.status } : undefined })) }); }
         if (p === "/admin/dash/calls-playbook") return json({ cards: (await import("./callplaybook")).PLAYBOOK });
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
