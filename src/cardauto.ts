@@ -318,7 +318,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   const fix = [
     ...r.plan.lines.filter((l) => l.unitPrice === 0).map((l) => `${l.name} is on the quote at $0 and needs a price`),
     ...priced.needs,
-    ...(r.plan.unmatched ?? []).map((x) => `${x} is left off: nothing on the Products and Services list matches`),
+    ...(r.plan.unmatched ?? []).map((x) => `${x} is on the quote at the price book price, with no Jobber item behind it: nothing on the Products and Services list matches`),
     ...r.plan.notIncluded.map((x) => `${x} is left off and needs a price from Clark`),
     ...crewNotes(rc.card),
   ];

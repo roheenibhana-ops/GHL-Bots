@@ -68,13 +68,17 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /**
  * The quote lines, every one chosen from the Jobber Products and Services list, so the name and wording on the quote are
  * the company's own. One line per priced piece of work, none ticked: the customer ticks what they want.
- * A minimum, a free item or a discount is folded into the group's first line. Work with no matching product is left off
- * and named in `unmatched`; work with a product but no price goes on at $0 and is named in `unpriced`. Pure.
+ * A minimum, a free item or a discount is folded into the group's first line. Work with no matching product goes on as a plain
+ * line at the price book price and is named in `unmatched`; work with a product but no price goes on at $0 and is named in `unpriced`. Pure.
  */
 export function productLines(priced: PricedCard, card: Pick<CardData, "recommendations">, products: ProductIn[]): { lines: QuoteLineIn[]; areas: (string | null)[]; unmatched: string[]; unpriced: string[] } {
   const find = (name: string) => products.find((p) => same(p.name, name));
   const out: QuoteLineIn[] = [], areas: (string | null)[] = [], unmatched: string[] = [], unpriced: string[] = [];
   const line = (p: ProductIn, quantity: number, unitPrice: number, detail: string): QuoteLineIn => ({ name: p.name, description: [detail, p.description ?? ""].filter(Boolean).join("\n"), quantity, unitPrice, saveToProductsAndServices: false as const, optional: true as const, recommended: false, productOrServiceId: p.id });
+  // Work with no item on the Jobber list still goes on the draft, named and priced from the price book (owner, 2026-12-05).
+  // No hyphens or dashes: the customer reads it.
+  const tidy = (s: string) => s.replace(/\s*[\u2013\u2014]\s*/g, ", ").replace(/-/g, " ").replace(/\s+/g, " ").trim();
+  const plain = (group: string, l: { item: string; qty: number; unit?: string; amount: number }): QuoteLineIn => ({ name: tidy(group), description: tidy(l.item) + (l.unit && l.qty ? `\n${l.qty} ${l.unit}.` : ""), quantity: 1, unitPrice: cents(l.amount), saveToProductsAndServices: false as const, optional: true as const, recommended: false });
   for (const g of priced.groups) {
     if (g.group === "Access" || g.group === "Travel" || g.subtotal <= 0) continue;
     const first = out.length;
@@ -83,11 +87,15 @@ export function productLines(priced: PricedCard, card: Pick<CardData, "recommend
       const map = PRODUCT_FOR.find((m) => m.test.test(l.item));
       if (!map) {
         // A minimum, a free item or a discount is not work: it is folded into the first line below.
-        if (!/minimum|free|plan, 10%/i.test(l.item) && l.amount > 0) { unmatched.push(`${l.item} (${g.group}), $${l.amount}`); skipped += l.amount; }
+        if (/minimum|free|plan, 10%/i.test(l.item) || l.amount <= 0) continue;
+        // An item Clark has since added to the Jobber list under the same name as the work ("Gutter Repair") is used as soon as it is there.
+        const own = find(g.group);
+        if (own) { out.push(line(own, 1, cents(l.amount), l.unit && l.qty ? `${l.qty} ${l.unit}.` : "")); areas.push(GROUP_AREA[g.group] ?? null); quoted += l.amount; continue; }
+        { unmatched.push(`${l.item} (${g.group}), $${l.amount}`); out.push(plain(g.group, l)); areas.push(GROUP_AREA[g.group] ?? null); quoted += l.amount; }
         continue;
       }
       const p = find(map.product);
-      if (!p) { unmatched.push(`${l.item}: the product "${map.product}" is not on the Jobber list any more`); skipped += l.amount; continue; }
+      if (!p) { unmatched.push(`${l.item} (${g.group}), $${l.amount}: the product "${map.product}" is not on the Jobber list any more`); out.push(plain(g.group, l)); areas.push(GROUP_AREA[g.group] ?? null); quoted += l.amount; continue; }
       const whole = !!l.unit && l.unit !== "sq ft" && Number.isInteger(l.qty) && Math.abs(l.qty * l.rate - l.amount) < 0.005;
       out.push(whole ? line(p, l.qty, l.rate, "") : line(p, 1, cents(l.amount), l.unit ? `${l.qty} ${l.unit}.` : ""));
       areas.push(GROUP_AREA[g.group] ?? null);

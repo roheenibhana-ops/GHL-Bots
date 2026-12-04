@@ -31,11 +31,26 @@ it("adds up to the price book total, with any minimum folded into the first line
   expect(lines[0].quantity * lines[0].unitPrice).toBe(priced.total);
 });
 
-it("leaves work off and names it when the list has no product for it", () => {
+it("puts work on as a plain line at the price book price when the list has no product for it", () => {
   const priced = priceCard(card, { stories: 1, roofSqft: 2400 });
+  const full = productLines(priced, card, products);
   const { lines, unmatched } = productLines(priced, card, products.filter((p) => p.name !== "Downspout Filter"));
-  expect(lines.some((l) => /Filter/.test(l.name))).toBe(false);
   expect(unmatched.join(" ")).toMatch(/Downspout Filter/);
+  const plain = lines.filter((l) => !l.productOrServiceId);
+  expect(plain.length).toBe(1);
+  expect(plain[0].description).toMatch(/filter/i);
+  expect(plain[0].name + plain[0].description).not.toMatch(/[-\u2013\u2014]/);
+  // Nothing is lost: the quote comes to the same money as when the product is on the list.
+  const sum = (ls: typeof lines) => Math.round(ls.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100);
+  expect(sum(lines)).toBe(sum(full.lines));
+});
+
+it("puts a gutter repair on the quote from the price book when Jobber has no item for it", () => {
+  const c = { recommendations: [{ area: "Gutters", actions: ["Repair"], why: "need end cap re-sealed" }] };
+  const { lines } = productLines(priceCard(c as never, { stories: 1 }), c, products);
+  const l = lines.find((x) => x.name === "Gutter repair");
+  expect(l?.unitPrice).toBe(300);
+  expect(l?.productOrServiceId).toBeUndefined();
 });
 
 it("builds complex access and travel into the line prices, to the cent", () => {
@@ -81,4 +96,14 @@ it("puts broken roof tiles on the quote at $0, one per tile", () => {
   const r = productLines({ groups: [], total: 0, needs: [], management: [], notes: [] } as never, { recommendations: [{ area: "Roof Cleaning", actions: [], count: 7, why: "There was 7 tiles broken that I temporarily sealed and need replaced" }, { area: "Roof Cleaning", actions: ["Half roof"], why: "Moss build up" }] }, products);
   expect(r.lines.map((l) => [l.name, l.quantity, l.unitPrice])).toEqual([["Roof tile replacement", 7, 0]]);
   expect(r.unpriced).toEqual(["Roof tile replacement"]);
+});
+
+it("uses Clark's own Jobber item for a gutter repair once it is on the list", () => {
+  const c = { recommendations: [{ area: "Gutters", actions: ["Repair"], why: "need end cap re-sealed" }] };
+  const withItem: ProductIn[] = [...products, { id: "gr1", name: "Gutter Repair", description: "Clark's wording" }];
+  const { lines, unmatched } = productLines(priceCard(c as never, { stories: 1 }), c, withItem);
+  const l = lines.find((x) => x.productOrServiceId === "gr1");
+  expect(l?.unitPrice).toBe(300);
+  expect(l?.description).toMatch(/Clark's wording/);
+  expect(unmatched).toEqual([]);
 });
