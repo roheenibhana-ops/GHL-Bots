@@ -107,3 +107,11 @@ it("uses Clark's own Jobber item for a gutter repair once it is on the list", ()
   expect(l?.description).toMatch(/Clark's wording/);
   expect(unmatched).toEqual([]);
 });
+
+it("quotes one new downspout when the card ticks Add new without a number", () => {
+  const c = { recommendations: [{ area: "Downspouts", actions: ["Add new"], why: "left side of house needs spout added to 50' run" }] };
+  const priced = priceCard(c as never, { stories: 1 });
+  expect(priced.needs.join(" ")).not.toMatch(/How many new downspouts/);
+  expect(priced.notes.join(" ")).toMatch(/one is quoted/);
+  expect(priced.total).toBe(250); // one 2x3 at $199, brought up to the standalone minimum
+});

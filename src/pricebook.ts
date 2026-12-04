@@ -103,7 +103,12 @@ export function priceCard(card: CardData, f: QuoteFacts): PricedCard {
     const replace = has(dsp, "Replace") ? firstNumber(/replace\s*(\d+)/i, dsp.why) ?? dsp.count ?? null : null;
     if (has(dsp, "Replace") && has(dsp, "Filters") && !/replace\s*\d|\d+\s*filters?/i.test(dsp.why ?? "")) notes.push(`The card gives one number (${dsp.count ?? "none"}) for both replacements and filters. Check it.`);
     const unit = PB.downspout[size][s];
-    if (has(dsp, "Add new")) { if (addNew) g.lines.push({ group: g.group, item: `New ${size} aluminum downspout, ${s} story`, qty: addNew, unit: "each", rate: unit, amount: addNew * unit }); else needs.add("How many new downspouts to add."); }
+    if (has(dsp, "Add new")) {
+      // Ticked with no number: one is quoted, so the work is on the draft, and the team is told to check it (owner, 2026-12-04).
+      const n = addNew || 1;
+      g.lines.push({ group: g.group, item: `New ${size} aluminum downspout, ${s} story`, qty: n, unit: "each", rate: unit, amount: n * unit });
+      if (!addNew) notes.push("The card does not say how many new downspouts, so one is quoted. Check it.");
+    }
     if (has(dsp, "Replace")) { if (replace) g.lines.push({ group: g.group, item: `Replace ${size} aluminum downspout, ${s} story`, qty: replace, unit: "each", rate: unit, amount: replace * unit }); else needs.add("How many downspouts to replace (the card gives one number for filters and replacements)."); }
     if (has(dsp, "Filters")) {
       if (filters) { const free = Math.floor(filters / 11); g.lines.push({ group: g.group, item: "Clog Hog downspout filter" + (free ? `, ${free} free (buy 10 get 1 free)` : ""), qty: filters, unit: "each", rate: PB.filter, amount: (filters - free) * PB.filter }); }
