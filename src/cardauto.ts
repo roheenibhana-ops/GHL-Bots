@@ -124,10 +124,8 @@ export async function autoReadCards(env: Env): Promise<Record<string, unknown>> 
       const standIn = step.ready + "-notes";
       const real = read.cards.some((c) => c.id !== standIn);
       if (real) await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}&quote=is.null`, undefined, "return=minimal").catch(() => undefined);
-      // When a quote was already made from the photo notes, the real card is read but not quoted again: one job, one quote.
-      const quotedFromNotes = real ? (read.cards.find((c) => c.id === standIn) as { quote?: { quoteNumber?: string } } | undefined)?.quote : undefined;
-      if (quotedFromNotes) await emailTeam(env, `The paper report card for ${read.cards[0]?.project_name ?? "a job"} has now come in`, [`Quote #${quotedFromNotes.quoteNumber ?? ""} was already made for this job from the crew's photo notes, so no second quote was made.`, "The real card is in Job reports in the app. Check the quote against it."]).catch(() => undefined);
-      const fresh = quotedFromNotes ? [] : read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote && c.id !== standIn).map((c) => c.id);
+      // A quote already made from the photo notes is replaced when the real card is quoted: see replaceNotesQuote.
+      const fresh = read.cards.filter((c) => c.status === "draft" && !(c as { quote?: unknown }).quote && c.id !== standIn).map((c) => c.id);
       if (fresh.length) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, queue: [...new Set([...(again.w.queue ?? []), ...fresh])].slice(-30) }); }
     } else {
       out.read = "no report card in the new photos";
@@ -260,6 +258,14 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   // A card made from photo notes gets its quote, but its report does not go to the customer and its link is not put on the
   // quote (Clark, 2026-12-04). A person can send the report afterwards.
   const notes = rc.card.fromNotes === true;
+  // The real card for a job that was already quoted from photo notes: the real card wins (owner, 2026-12-04).
+  const was = notes ? null : await replaceNotesQuote(env, rc.project_id);
+  if (was?.kept) {
+    const sent = await emailTeam(env, `The paper report card for ${job} has come in, after its quote was sent`, [`Quote #${was.number} was made from the crew's photo notes and is no longer a draft in Jobber, so the app has not changed it and has not made a second quote.`, "Check that quote against the real card.", see], to);
+    return { job, quoted: false, why: ["quote from photo notes already sent"], email: sent };
+  }
+  const handPick = pick;
+  if (was?.pick && !pick) pick = was.pick;
   if (!notes) await CQ.shareCard(env, id, true);
   const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
@@ -284,7 +290,8 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
     ...fromNotes,
-    ...(pick && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
+    ...(was?.archived ? [`This replaces quote #${was.number}, which the app made from the crew's photo notes before the paper card came in. That one has been archived in Jobber.`] : []),
+    ...(handPick && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
@@ -450,6 +457,23 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
 export function crewNotes(card: unknown): string[] {
   const recs = (card as { recommendations?: { why?: string | null; area?: string | null }[] } | null)?.recommendations ?? [];
   return recs.filter((r) => /[a-z]{3,}/i.test(r.why ?? "")).map((r) => `The crew wrote "${String(r.why).trim()}"${r.area ? ` under ${r.area}` : ""}. It is not on the quote: add a line if it needs one`);
+}
+
+/**
+ * When the real card comes in for a job already quoted from photo notes. While that quote is still a draft in Jobber it is
+ * archived and the stand in card removed, so the real card gets a fresh quote for the same client and property. Once a
+ * person has sent it, it is left alone (kept).
+ */
+export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ number: string; kept?: boolean; archived?: boolean; pick?: { clientId: string; propertyId: string } } | null> {
+  const standIn = `${projectId}-notes`;
+  const [old] = await sb<{ quote: { id: string; quoteNumber: string } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(standIn)}&select=quote&limit=1`);
+  if (!old?.quote) return null;
+  const { gql } = await import("./jobber");
+  const q = (await gql<{ quote: { quoteStatus: string; client: { id: string } | null; property: { id: string } | null } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteStatus client { id } property { id } } }`, { id: old.quote.id })).quote;
+  if (q && q.quoteStatus !== "draft" && q.quoteStatus !== "archived") return { number: old.quote.quoteNumber, kept: true };
+  if (q?.quoteStatus === "draft") await gql(env, "dunzo", `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: old.quote.id });
+  await sb(env, "DELETE", `report_cards?id=eq.${encodeURIComponent(standIn)}`, undefined, "return=minimal");
+  return { number: old.quote.quoteNumber, archived: q?.quoteStatus === "draft", pick: q?.client && q.property ? { clientId: q.client.id, propertyId: q.property.id } : undefined };
 }
 
 /** Puts a card in line to go to its customer, under the usual rules and hours. */
