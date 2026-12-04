@@ -174,4 +174,7 @@ export const LIGHTS_GENERAL: PlayCard = {
   ask: [], listen: [], recommend: ["Give options. Let them choose."], offer: null, say: "", never: "", photos: null, next: "",
 };
 
+/** Which company each Quo phone line belongs to, by the last ten digits of its number. */
+export const LINES: Record<string, "dunzo" | "lights"> = { "9165716644": "dunzo", "9163654842": "lights" };
+
 export const cardById = (id: string | null | undefined) => (id === "SL" ? LIGHTS_GENERAL : PLAYBOOK.find((c) => c.id === id) ?? null);

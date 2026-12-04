@@ -1,6 +1,6 @@
 import { runAgent } from "./agents";
 import { sb, sbAll } from "./db";
-import { BASICS, DIFFERENCE, FINISH, LIGHTS_GENERAL, PLAYBOOK, cardById, type PlayCard } from "./callplaybook";
+import { BASICS, DIFFERENCE, FINISH, LIGHTS_GENERAL, LINES, PLAYBOOK, cardById, type PlayCard } from "./callplaybook";
 import { quoCalls, quoKey, quoNumbers, quoTranscript, quoUsers, type QuoCall, type QuoTranscript } from "./quo";
 import type { Env } from "./types";
 
@@ -203,6 +203,32 @@ export async function gradeCallsNext(env: Env, now = Date.now()): Promise<Record
   return quick.length ? { noted: quick.length } : null;
 }
 
+/** Which company a call belongs to: what was talked about when it was marked, otherwise the phone line it came in on. Pure. */
+export function companyOf(r: Pick<CallRow, "about" | "line">): "dunzo" | "lights" | "unknown" {
+  if (r.about === "dunzo" || r.about === "lights") return r.about;
+  return LINES[digits(r.line ?? "")] ?? "unknown";
+}
+
+/** Fills in the phone line on calls written down before it was kept, and marks again any sales call left unmarked. A few a run. */
+export async function tidyCalls(env: Env, now = Date.now()): Promise<Record<string, unknown>> {
+  const st = await getState(env, now);
+  const calls = await quoCalls(env, { sinceIso: new Date(Math.max(Date.parse(st.s.floor), now - 36 * 3600_000)).toISOString(), maxPages: 3 });
+  const rows = await sbAll<CallRow>(env, `call_grades?at=gte.${encodeURIComponent(st.s.floor)}&select=*`);
+  let relined = 0, remarked = 0;
+  for (const r of rows) {
+    const c = calls.find((x) => x.id === r.id);
+    if (!c) continue;
+    const fresh = baseRow(c, st.s);
+    const stale = r.status === "talked" && !r.graded && r.body.kind === "sales" && remarked < 3;
+    if (stale) {
+      const text = transcriptText(await quoTranscript(env, r.id).catch(() => []), st.s.users);
+      if (text.length >= 80) { const done = await gradeOne(env, fresh, text); await sb(env, "PATCH", `call_grades?id=eq.${encodeURIComponent(r.id)}`, { who: done.who, line: done.line, graded: done.graded, score: done.score, grade: done.grade, card: done.card, about: done.about, body: done.body }, "return=minimal"); remarked++; continue; }
+    }
+    if (fresh.line !== r.line || fresh.who !== r.who) { await sb(env, "PATCH", `call_grades?id=eq.${encodeURIComponent(r.id)}`, { line: fresh.line, who: fresh.who }, "return=minimal"); relined++; }
+  }
+  return { rows: rows.length, relined, remarked };
+}
+
 export interface Returned { at: string; minutes: number; how: string; who: string | null }
 /** For a missed call: the first time after it that the two sides spoke or the team rang back. Pure. */
 export function returnedCall(missed: Pick<CallRow, "at" | "phone">, later: Pick<CallRow, "at" | "phone" | "direction" | "status" | "who">[]): Returned | null {
@@ -214,20 +240,21 @@ export function returnedCall(missed: Pick<CallRow, "at" | "phone">, later: Pick<
 }
 
 /** Everything for one day's page: each call, the missed ones with whether they were returned, and the totals. */
-export async function callDay(env: Env, day?: string, now = Date.now()): Promise<Record<string, unknown>> {
+export async function callDay(env: Env, day?: string, co: string = "all", now = Date.now()): Promise<Record<string, unknown>> {
+  const mine = (r: Pick<CallRow, "about" | "line">) => (co !== "dunzo" && co !== "lights") || companyOf(r) === co;
   const d = /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? (day as string) : pacificDay(now);
-  const rows = await sbAll<CallRow>(env, `call_grades?day=eq.${d}&select=*&order=at.asc`);
+  const rows = (await sbAll<CallRow>(env, `call_grades?day=eq.${d}&select=*&order=at.asc`)).filter(mine);
   const from = rows[0]?.at;
   const later = from ? await sbAll<CallRow>(env, `call_grades?at=gte.${encodeURIComponent(from)}&select=at,phone,direction,status,who&order=at.asc`) : [];
   // A call Quo's AI answered was not answered by a person, so it is tracked for a call back like a missed one.
   const unanswered = (r: CallRow) => r.direction === "incoming" && (r.status === "missed" || r.status === "voicemail" || r.status === "ai");
-  const calls = rows.map((r) => ({ ...r, returned: unanswered(r) ? returnedCall(r, later) : undefined }));
+  const calls = rows.map((r) => ({ ...r, company: companyOf(r), returned: unanswered(r) ? returnedCall(r, later) : undefined }));
   const graded = calls.filter((c) => c.graded);
   const missed = calls.filter(unanswered);
   const avg = graded.length ? Math.round(graded.reduce((t, c) => t + (c.score ?? 0), 0) / graded.length) : null;
   // The last seven days: who is doing what, and the part of the playbook that is skipped most.
   const weekFrom = new Date(Date.parse(d + "T12:00:00Z") - 6 * 86400_000).toISOString().slice(0, 10);
-  const week = await sbAll<Pick<CallRow, "who" | "score" | "body" | "day">>(env, `call_grades?graded=is.true&day=gte.${weekFrom}&day=lte.${d}&select=who,score,body,day`);
+  const week = (await sbAll<Pick<CallRow, "who" | "score" | "body" | "day" | "about" | "line">>(env, `call_grades?graded=is.true&day=gte.${weekFrom}&day=lte.${d}&select=who,score,body,day,about,line`)).filter(mine);
   const by = new Map<string, number[]>();
   const stepMiss = new Map<string, { label: string; miss: number; of: number }>();
   for (const w of week) {
@@ -239,7 +266,7 @@ export async function callDay(env: Env, day?: string, now = Date.now()): Promise
     }
   }
   return {
-    day: d, today: pacificDay(now), calls,
+    day: d, today: pacificDay(now), co, calls,
     totals: { calls: calls.length, talked: calls.filter((c) => c.status === "talked" || c.status === "short").length, graded: graded.length, avg, grade: avg === null ? null : letter(avg), missed: missed.length, notReturned: missed.filter((c) => !c.returned).length, won: graded.filter((c) => ["Booked", "Quote to send", "Photos requested"].includes(String(c.body.outcome))).length },
     week: { calls: week.length, people: [...by.entries()].map(([who, xs]) => ({ who, calls: xs.length, avg: Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) })).sort((a, b) => b.calls - a.calls), steps: [...stepMiss.values()].map((x) => ({ label: x.label, missed: Math.round((x.miss / x.of) * 100), of: x.of })).sort((a, b) => b.missed - a.missed) },
   };
