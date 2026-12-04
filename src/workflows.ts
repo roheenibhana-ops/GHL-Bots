@@ -31,6 +31,14 @@ const writer = (what: string, where: string): FlowStep[] => [
 ];
 
 /** Work that is live, and done by the owner's own Claude setup, outside this app. */
+const letter = (co: string): FlowStep[] => [
+  start("Once a week, or when you press Write", "The weekly run writes the issue for the week ahead. Weeks marked as no newsletter are left alone."),
+  s("Reads the last issues that went out", "So the voice and the running threads carry on, and no subject line is reused.", ["GoHighLevel"]),
+  s("Picks real job photos", undefined, ["CompanyCam"]),
+  s("Writes the " + co + " issue", "Checked against the writing rules. One that breaks a rule is written again."),
+  check("Does it pass the rules?", [["No", "It stays in this app as a draft until it is fixed"]]),
+  end("Saved into GoHighLevel as an email template", "You read it and schedule it there. The app never schedules or sends a newsletter.", ["GoHighLevel"]),
+];
 const yours = (what: string, how: string): FlowStep[] => [
   start("Your own Claude runs on its schedule", "This work is live. It is done in your own Claude, not in this app.", ["You"]),
   s("It looks after " + what, how),
@@ -149,8 +157,8 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
   Vixen: writer("Facebook and Instagram posts", "Facebook and Instagram"),
   Pin: writer("Google Business posts", "your Google Business Profile"),
   North: writer("Google Business posts", "your Google Business Profile"),
-  Scoop: yours("the weekly Dunzo Gutters newsletter", "Writes and schedules the issue every week."),
-  Comet: yours("the weekly Santa's Lights newsletter", "Writes and schedules the issue every week."),
+  Scoop: letter("Dunzo Gutters"),
+  Comet: letter("Santa's Lights"),
   Quill: yours("the Dunzo Gutters website and its SEO", "Its SEO team looks after the site, the search results and the blog posts."),
   Holly: yours("the Santa's Lights website and its SEO", "Its SEO team looks after the site, the search results and the blog posts."),
   Viper: [
