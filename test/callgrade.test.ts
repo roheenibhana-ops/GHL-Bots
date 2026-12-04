@@ -59,3 +59,11 @@ it("a Santa's Lights call is marked only on the steps every call shares", async 
   expect(s2.steps.map((x) => x.key)).toEqual(["basics", "recommend", "finish"]);
   expect(s2.score).toBe(100);
 });
+
+it("sorts a call to its company by what was discussed, else by the line", async () => {
+  const { companyOf } = await import("../src/callgrade");
+  expect(companyOf({ about: "lights", line: "Primary +19165716644" })).toBe("lights");
+  expect(companyOf({ about: null, line: "Primary +19165716644" })).toBe("dunzo");
+  expect(companyOf({ about: "unknown", line: "Primary +19163654842" })).toBe("lights");
+  expect(companyOf({ about: null, line: "Primary" })).toBe("unknown");
+});
