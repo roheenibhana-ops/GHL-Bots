@@ -1034,6 +1034,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
       // And one job that has photos but still no report card after an hour is told to the team.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
+      // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);

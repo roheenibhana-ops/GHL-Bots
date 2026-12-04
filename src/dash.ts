@@ -318,6 +318,16 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
 
+    // ---------- Call grades: Quo calls marked against the sales playbook ----------
+    if (p.startsWith("/admin/dash/calls")) {
+      const CG = await import("./callgrade");
+      try {
+        if (p === "/admin/dash/calls") return json(await CG.callDay(env, url.searchParams.get("day") ?? undefined));
+        if (p === "/admin/dash/calls-run" && req.method === "POST") return json({ did: await CG.gradeCallsNext(env) });
+        if (p === "/admin/dash/calls-playbook") return json({ cards: (await import("./callplaybook")).PLAYBOOK });
+      } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
+
     // ---------- Photo reports, from CompanyCam ----------
     if (p.startsWith("/admin/dash/cc-") || p.startsWith("/admin/dash/report") || p.startsWith("/admin/dash/card")) {
       const CC = await import("./companycam");
