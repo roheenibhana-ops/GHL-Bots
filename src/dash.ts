@@ -358,7 +358,22 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const previews: Record<string, string> = {};
           const CN = await import("./cardnotes");
           for (const c of cards) if (c.card?.fromNotes && !(c as { shared?: boolean }).shared) previews[c.id] = `${url.origin}/k/${c.id}/${await CN.approveKey(env, c.id)}/report`;
-          return json({ priceBook: PRICE_BOOK.version, noCards, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
+          // Jobs on today's Dunzo schedule that nothing has come in for yet. Left out quietly when Jobber cannot be read.
+          let waiting: { client: string; street: string }[] = [];
+          if (!url.searchParams.get("project")) {
+            try {
+              const CA = await import("./cardauto");
+              const { addressKey } = await import("./quote");
+              const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+              const day = (x: string | number | undefined) => (x ? new Date(x).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }) : "");
+              const seen = [
+                ...cards.filter((c) => day(c.created_at) === today).map((c) => ({ name: c.project_name ?? "", street: (c.address ?? "").split(",")[0] })),
+                ...(noCards as { name: string; address: string; at: number }[]).filter((j) => day(j.at) === today).map((j) => ({ name: j.name, street: (j.address ?? "").split(",")[0] })),
+              ];
+              waiting = CA.stillWaiting(await CA.daySchedule(env), seen, (x) => addressKey(x, "").split("|")[0]);
+            } catch { waiting = []; }
+          }
+          return json({ priceBook: PRICE_BOOK.version, noCards, waiting, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }

@@ -71,6 +71,18 @@ export async function daySchedule(env: Env, now = Date.now()): Promise<{ client:
     `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } } } }`, { a: from, b: to });
   return d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "" }));
 }
+/**
+ * Today's scheduled visits that nothing has come in for yet: no card and no photos. Shown on the day's list from the morning,
+ * so a job the crew has not photographed stands out (owner, 2026-12-04). Pure.
+ */
+export function stillWaiting(visits: { client: string; street: string }[], seen: { name: string; street: string }[], key: (s: string) => string): { client: string; street: string }[] {
+  const out: { client: string; street: string }[] = [];
+  for (const v of visits) {
+    if (out.some((o) => o.client === v.client && o.street === v.street)) continue; // two visits to one home are one job
+    if (!seen.some((s) => matchesVisit(s.name, s.street, [v], key))) out.push(v);
+  }
+  return out;
+}
 /** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
 export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
   try {
