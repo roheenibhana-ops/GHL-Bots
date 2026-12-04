@@ -82,7 +82,12 @@ export async function noteNoCard(env: Env, project: string, photos: number, at: 
   const a = p?.address;
   const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
   const jobs = { ...(rows[0]?.body.jobs ?? {}) };
-  jobs[project] = { project, name: (p?.name ?? "").trim() || "Job " + project, address: [a?.street_address_1, a?.city].filter(Boolean).join(", "), at, photos: (jobs[project]?.at && at - jobs[project].at < 12 * 3600_000 ? jobs[project].photos : 0) + photos };
+  const before = jobs[project]?.at && at - jobs[project].at < 12 * 3600_000 ? jobs[project] : undefined;
+  const name = (p?.name ?? "").trim() || "Job " + project;
+  // Checked against the day's Jobber schedule the moment it is first seen. Only a scheduled job is ever listed or chased:
+  // leads and estimate visits get photos in CompanyCam too (owner, 2026-12-04).
+  const known = before?.scheduled || before?.offSchedule ? { scheduled: before.scheduled, offSchedule: before.offSchedule } : await onSchedule(env, name, a?.street_address_1 ?? "", at).then((on) => (on === null ? {} : on ? { scheduled: true } : { offSchedule: true }));
+  jobs[project] = { project, name, address: [a?.street_address_1, a?.city].filter(Boolean).join(", "), at, photos: (before?.photos ?? 0) + photos, ...(before?.emailed ? { emailed: before.emailed } : {}), ...known };
   const keep = Object.fromEntries(Object.entries(jobs).filter(([, j]) => Date.now() - j.at < 60 * 86400_000));
   if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: keep } }, "return=minimal");
   else await sb(env, "POST", "library", { company: "all", kind: "nocard", body: { jobs: keep } }, "return=minimal");
@@ -91,11 +96,11 @@ export async function noteNoCard(env: Env, project: string, photos: number, at: 
 export async function listNoCards(env: Env, cards: { project_id?: string | number | null; created_at?: string }[]): Promise<NoCard[]> {
   const rows = await sb<{ body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=body&order=id.desc&limit=1");
   // Projects that are not on the day's Jobber schedule (leads, estimate visits) are not jobs and are not listed.
-  return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards).filter((j) => !j.offSchedule);
+  return stillNoCard(Object.values(rows[0]?.body.jobs ?? {}), cards).filter((j) => j.scheduled === true);
 }
 /** Which job the team should be told about now: no card an hour after its photos, not told yet, and not older than a day. Pure. */
 export function noCardDue(jobs: NoCard[], now: number): NoCard | null {
-  return jobs.filter((j) => !j.emailed && !j.offSchedule && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
+  return jobs.filter((j) => !j.emailed && j.scheduled === true && now - j.at >= 3600_000 && now - j.at < 86400_000).sort((a, b) => a.at - b.at)[0] ?? null;
 }
 /** Emails the team about one job that has photos but still no report card after an hour. One job a run, each job once. */
 export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<string, unknown> | null> {
