@@ -5,7 +5,7 @@ import { alertTeam } from "./convo";
 import { sb } from "./db";
 import { credsFor, getContact, sendSms, upsertByPhone } from "./ghl";
 import { nextStep } from "./opsreport";
-import { readCards, type ReportCard } from "./reportcard";
+import { readCards, type ReportCard, personName } from "./reportcard";
 import { inSendWindow, isSmsDnd, normalizePhone } from "./safety";
 import type { Env } from "./types";
 
@@ -83,7 +83,7 @@ export async function noteNoCard(env: Env, project: string, photos: number, at: 
   const rows = await sb<{ id: number; body: { jobs?: Record<string, NoCard> } }[]>(env, "GET", "library?kind=eq.nocard&select=id,body&order=id.desc&limit=1");
   const jobs = { ...(rows[0]?.body.jobs ?? {}) };
   const before = jobs[project]?.at && at - jobs[project].at < 12 * 3600_000 ? jobs[project] : undefined;
-  const name = (p?.name ?? "").trim() || "Job " + project;
+  const name = personName(p?.name ?? "") || "Job " + project;
   // Checked against the day's Jobber schedule the moment it is first seen. Only a scheduled job is ever listed or chased:
   // leads and estimate visits get photos in CompanyCam too (owner, 2026-12-04).
   const known = before?.scheduled || before?.offSchedule ? { scheduled: before.scheduled, offSchedule: before.offSchedule } : await onSchedule(env, name, a?.street_address_1 ?? "", at).then((on) => (on === null ? {} : on ? { scheduled: true } : { offSchedule: true }));

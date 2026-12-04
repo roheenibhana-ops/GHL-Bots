@@ -149,8 +149,8 @@ export interface CardQuotePlan {
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
-/** The person's name from a job title: crews add the work after a slash or dash ("Kozue Shimabukuro / gutter clean"). Pure. */
-export const personName = (s: string) => s.split(/\s*[\/|]\s*|\s+[-\u2013]\s+/)[0].trim();
+export { personName } from "./reportcard";
+import { personName } from "./reportcard";
 
 export async function cardQuote(env: Env, id: string, create: boolean, origin: string, opts: { partial?: boolean; pick?: { clientId: string; propertyId: string }; into?: { id: string; quoteNumber: string; jobberWebUri: string } } = {}): Promise<{ plan: CardQuotePlan; quote?: { id: string; quoteNumber: string; jobberWebUri: string } }> {
   const [rc] = await sb<(ReportCard & { quote?: { id: string; quoteNumber: string } | null; shared?: boolean; share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);

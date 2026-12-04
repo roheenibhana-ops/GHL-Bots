@@ -42,6 +42,9 @@ export interface CardData {
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
 
+/** The person's name from a job title: crews add the work after a slash or dash ("Kozue Shimabukuro / gutter clean"). Pure. */
+export const personName = (s: string) => s.split(/\s*[\/|]\s*|\s+[-\u2013]\s+/)[0].trim();
+
 const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim().slice(0, 200) : null);
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : typeof x === "string" && /^\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : null);
 
@@ -208,7 +211,7 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
     // The home size the tech wrote goes straight into the pricing facts, so nobody types it in again.
     const h = card.home;
     const facts = h && (h.stories || h.homeSqft || h.roofSqft) ? { quote_facts: { stories: h.stories, homeSqft: h.homeSqft, roofSqft: h.roofSqft } } : {};
-    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front, back, card, flags: cardFlags(card, !!front, !!back), status: "draft", updated_at: now, ...facts };
+    return { id: `${projectId}-${front?.id ?? "x"}-${back?.id ?? "x"}`, project_id: projectId, project_name: personName(project.name ?? "") || null, address: addressLine(project) || null, front, back, card, flags: cardFlags(card, !!front, !!back), status: "draft", updated_at: now, ...facts };
   });
   // Cards from an earlier reading that paired these photos differently are replaced, unless a person checked them.
   const ids = new Set(rows.map((r) => r.id));

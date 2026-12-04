@@ -1,7 +1,7 @@
 import { runAgent, type Turn } from "./agents";
 import { sb } from "./db";
 import { addressLine, ccProject, ccProjectPhotos, photoUrl } from "./companycam";
-import { AREAS, cardFlags, cleanCard, type CardData, type ReportCard } from "./reportcard";
+import { AREAS, cardFlags, cleanCard, type CardData, type ReportCard, personName } from "./reportcard";
 import type { Env } from "./types";
 
 /**
@@ -61,7 +61,7 @@ export async function draftFromNotes(env: Env, projectId: string): Promise<Repor
   const card: CardData = cleanCard({ ...out, date: today, tech: null, fromNotes: true });
   if (!card.recommendations.length && !Object.values(card.grades).some(Boolean)) return null;
   const now = new Date().toISOString();
-  await sb(env, "POST", "report_cards?on_conflict=id", [{ id, project_id: projectId, project_name: project.name ?? null, address: addressLine(project) || null, front: null, back: null, card, flags: cardFlags(card, false, false), status: "draft", updated_at: now }], "resolution=merge-duplicates,return=minimal");
+  await sb(env, "POST", "report_cards?on_conflict=id", [{ id, project_id: projectId, project_name: personName(project.name ?? "") || null, address: addressLine(project) || null, front: null, back: null, card, flags: cardFlags(card, false, false), status: "draft", updated_at: now }], "resolution=merge-duplicates,return=minimal");
   const [saved] = await sb<ReportCard[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
   return saved ?? null;
 }
