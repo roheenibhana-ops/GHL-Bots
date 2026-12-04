@@ -79,6 +79,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.DASH_AUTO_FROM !== undefined) o.DASH_AUTO_FROM = map.DASH_AUTO_FROM;
   if (map.BLACKOUT_DATES !== undefined) o.BLACKOUT_DATES = map.BLACKOUT_DATES;
   if (map.BRAKE_FROM !== undefined) o.BRAKE_FROM = map.BRAKE_FROM;
+  if (map.PROMO_REST_DAY !== undefined) o.PROMO_REST_DAY = map.PROMO_REST_DAY;
   if (map.FLOWS_LIVE !== undefined) o.FLOWS_LIVE = map.FLOWS_LIVE;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;

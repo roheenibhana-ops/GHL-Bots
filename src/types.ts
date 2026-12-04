@@ -43,6 +43,8 @@ export interface Env {
   OPTOUT_BRAKE?: string;
   /** The opt out brake only counts promo texts sent at or after this time (ISO), when later than 3 days ago. */
   BRAKE_FROM?: string;
+  /** The Pacific date the opt out brake rested the promo on. Sending picks up again the next day. */
+  PROMO_REST_DAY?: string;
   /** Flows switched live: "all" or a comma list of flow keys. */
   FLOWS_LIVE?: string;
   /** The agents brought across from GoHighLevel, each off, approve or auto: "ag_approved:approve,ag_photos:auto". */
