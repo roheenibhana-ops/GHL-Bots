@@ -211,6 +211,7 @@ export async function autoQuote(env: Env, id: string, to?: string[]): Promise<Re
     ...priced.needs,
     ...(r.plan.unmatched ?? []).map((x) => `${x} is left off: nothing on the Products and Services list matches`),
     ...r.plan.notIncluded.map((x) => `${x} is left off and needs a price from Clark`),
+    ...crewNotes(rc.card),
   ];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
@@ -344,6 +345,15 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
     return { card: stale[0], gaveUp: true };
   }
   return null;
+}
+
+/**
+ * What the crew wrote by hand next to a recommendation, when it is words and not just a count. The quote is built from
+ * the ticked boxes, so a note like "Missing 1 tile" is not on it: the team is told, so a person can add the line. Pure.
+ */
+export function crewNotes(card: unknown): string[] {
+  const recs = (card as { recommendations?: { why?: string | null; area?: string | null }[] } | null)?.recommendations ?? [];
+  return recs.filter((r) => /[a-z]{3,}/i.test(r.why ?? "")).map((r) => `The crew wrote "${String(r.why).trim()}"${r.area ? ` under ${r.area}` : ""}. It is not on the quote: add a line if it needs one`);
 }
 
 /** Sends one held report card to its customer now, by text and email, when the owner asks for that one. Taken off the list first, so it never goes twice. */

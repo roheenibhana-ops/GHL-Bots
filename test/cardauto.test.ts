@@ -42,3 +42,10 @@ it("sends the checkup straight away for a visit only to quote, and waits for the
   expect(jobState([{ jobStatus: "requires_invoicing", startAt: iso(now - 3 * h), completedAt: iso(now - h) }], now)).toBe("send");
   expect(jobState([{ jobStatus: "upcoming", startAt: iso(now + 30 * 24 * h), completedAt: null }], now)).toBe("send");
 });
+
+import { crewNotes } from "../src/cardauto";
+it("passes on what the crew wrote by hand and skips plain counts", () => {
+  const card = { recommendations: [{ why: "6", area: "Downspouts" }, { why: "Missing 1 tile", area: "Roof Cleaning" }, { why: null, area: "Pressure Washing" }] };
+  expect(crewNotes(card)).toEqual(['The crew wrote "Missing 1 tile" under Roof Cleaning. It is not on the quote: add a line if it needs one']);
+  expect(crewNotes(null)).toEqual([]);
+});
