@@ -375,14 +375,16 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
               ];
               const visits = await CA.daySeen(env);
               const key = (x: string) => addressKey(x, "").split("|")[0];
-              waiting = CA.stillWaiting(visits, seen, key);
+              // A visit taken off Jobber during the day was not done that day (the crew ran out of time), so it leaves the list (owner, 2026-12-04).
+              waiting = CA.stillWaiting(visits.filter((v) => !v.removed), seen, key);
               // Each of today's jobs carries the time its visit starts, so the day's list runs in the order of the schedule.
               const gone = visits.filter((v) => v.removed);
               for (const c of cards) if (day(c.created_at) === today) { visitAt[c.id] = CA.visitTime(c.project_name ?? "", (c.address ?? "").split(",")[0], visits, key); offJobber[c.id] = CA.matchesVisit(c.project_name ?? "", (c.address ?? "").split(",")[0], gone, key); }
               noCardsOut = (noCards as { name: string; address: string; at: number }[]).map((j) => (day(j.at) === today ? { ...j, visitAt: CA.visitTime(j.name, (j.address ?? "").split(",")[0], visits, key), offJobber: CA.matchesVisit(j.name, (j.address ?? "").split(",")[0], gone, key) } : j));
+              noCardsOut = (noCardsOut as { offJobber?: boolean }[]).filter((j) => !j.offJobber);
             } catch { waiting = []; }
           }
-          return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, visitAt: visitAt[c.id] ?? null, offJobber: !!offJobber[c.id], reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
+          return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.filter((c) => !(offJobber[c.id] && c.card?.fromNotes)).map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, visitAt: visitAt[c.id] ?? null, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }
