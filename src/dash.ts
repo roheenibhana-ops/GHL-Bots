@@ -382,6 +382,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
               for (const c of cards) if (day(c.created_at) === today) { visitAt[c.id] = CA.visitTime(c.project_name ?? "", (c.address ?? "").split(",")[0], visits, key); offJobber[c.id] = CA.matchesVisit(c.project_name ?? "", (c.address ?? "").split(",")[0], gone, key); }
               noCardsOut = (noCards as { name: string; address: string; at: number }[]).map((j) => (day(j.at) === today ? { ...j, visitAt: CA.visitTime(j.name, (j.address ?? "").split(",")[0], visits, key), offJobber: CA.matchesVisit(j.name, (j.address ?? "").split(",")[0], gone, key) } : j));
               noCardsOut = (noCardsOut as { offJobber?: boolean }[]).filter((j) => !j.offJobber);
+              // Past days too: a job taken off that day's schedule stays off that day's list.
+              const byDay = await CA.removedByDay(env);
+              for (const c of cards) { const g = byDay[day(c.created_at)]; if (g?.length && CA.matchesVisit(c.project_name ?? "", (c.address ?? "").split(",")[0], g, key)) offJobber[c.id] = true; }
+              noCardsOut = (noCardsOut as { name: string; address: string; at: number }[]).filter((j) => { const g = byDay[day(j.at)]; return !(g?.length && CA.matchesVisit(j.name, (j.address ?? "").split(",")[0], g, key)); });
             } catch { waiting = []; }
           }
           return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.filter((c) => !(offJobber[c.id] && c.card?.fromNotes)).map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, visitAt: visitAt[c.id] ?? null, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });

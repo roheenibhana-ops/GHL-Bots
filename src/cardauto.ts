@@ -86,14 +86,26 @@ export function mergeSchedule(stored: DayVisit[], live: DayVisit[]): DayVisit[] 
 export async function daySeen(env: Env, now = Date.now()): Promise<DayVisit[]> {
   const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const live = await daySchedule(env, now);
-  const rows = await sb<{ id: number; body: { day?: string; visits?: DayVisit[] } }[]>(env, "GET", "library?kind=eq.dayschedule&select=id,body&order=id.desc&limit=1");
+  const rows = await sb<{ id: number; body: { day?: string; visits?: DayVisit[]; removed?: Record<string, DayVisit[]> } }[]>(env, "GET", "library?kind=eq.dayschedule&select=id,body&order=id.desc&limit=1");
   const stored = rows[0]?.body.day === day ? rows[0].body.visits ?? [] : [];
   const merged = mergeSchedule(stored, live);
-  if (JSON.stringify(merged) !== JSON.stringify(stored)) {
-    if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { day, visits: merged } }, "return=minimal");
-    else await sb(env, "POST", "library", { company: "all", kind: "dayschedule", body: { day, visits: merged } }, "return=minimal");
+  // Each day's removed visits are kept, so a past day's list still leaves them out (owner, 2026-12-06).
+  const removed = { ...(rows[0]?.body.removed ?? {}) };
+  const gone = merged.filter((v) => v.removed);
+  if (gone.length) removed[day] = gone; else delete removed[day];
+  const cutoff = new Date(now - 60 * 86400_000).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  for (const d of Object.keys(removed)) if (d < cutoff) delete removed[d];
+  if (JSON.stringify(merged) !== JSON.stringify(stored) || JSON.stringify(removed) !== JSON.stringify(rows[0]?.body.removed ?? {})) {
+    const body = { day, visits: merged, removed };
+    if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body }, "return=minimal");
+    else await sb(env, "POST", "library", { company: "all", kind: "dayschedule", body }, "return=minimal");
   }
   return merged;
+}
+/** The visits taken off the Jobber schedule, by Pacific day. */
+export async function removedByDay(env: Env): Promise<Record<string, DayVisit[]>> {
+  const rows = await sb<{ body: { removed?: Record<string, DayVisit[]> } }[]>(env, "GET", "library?kind=eq.dayschedule&select=body&order=id.desc&limit=1");
+  return rows[0]?.body.removed ?? {};
 }
 /**
  * Today's scheduled visits that nothing has come in for yet: no card and no photos. Shown on the day's list from the morning,
