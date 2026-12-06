@@ -26,7 +26,7 @@ export function seasonNote(now: Date, company: "dunzo" | "lights"): string {
   const lines = [`Today is ${date} in Sacramento.`];
   if (company === "dunzo") {
     lines.push(rainy ? "It is the rainy season: over half of Sacramento's rain falls November to February, which is when clogged gutters do the most damage." : m >= 3 && m <= 5 ? "Spring: after the rains, a good time to clear gutters and check for winter damage." : m >= 9 ? "Leaf drop is starting, so late fall cleaning is coming up." : "Dry season: a good time for roof cleaning, solar panels and windows.");
-    lines.push("Running now: the Winter Ready gutter cleaning promo, $219 for a single story home or $319 for two stories, with a 50 percent deposit when the customer approves the quote online.");
+    lines.push("Running now: the Winter Ready gutter cleaning promo, $259 for a single story home or $359 for two stories, with a 50 percent deposit when the customer approves the quote online.");
   } else {
     lines.push(m >= 10 || m === 1 ? "It is Christmas lighting season. Installs run late October through early December and takedown is January 2 to 20." : m >= 7 && m <= 9 ? "The calendar for this year's Christmas installs is open. Popular areas fill by mid October, so now is the time to book." : "Off season for Christmas lights. Permanent smart lighting works year round, and early booking for next year is worth mentioning.");
     lines.push("Running now: permanent smart lighting from $2,999 installed, and free Christmas lights with any permanent lighting install of $4,000 or more while spots last.");

@@ -7,7 +7,7 @@ import { deadlineFor } from "./deadline";
 import { customerCallNotes, pauseReason, quoCalls, quoKey } from "./quo";
 import { photoThanks, planPhotoMove } from "./photo";
 import { blockingNote, formatProfile, ghlNotes, ghlOpportunities, jobberHistory, OUR_NOTE_PREFIX } from "./profile";
-import { createGutterQuote, linkMessage } from "./quote";
+import { createGutterQuote, linkMessage, toldOldPrice } from "./quote";
 import { botAllowed, inSendWindow, isStopMessage, normalizePhone } from "./safety";
 import type { Account, Env } from "./types";
 
@@ -160,6 +160,8 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   };
 
   facts.deadline = deadlineFor(facts.opening, env.PROMO_DEADLINE) ?? undefined;
+  // Anyone we already texted the old promo price keeps it (owner, 2026-12-06).
+  if (toldOldPrice(rows.filter((r) => r.direction === "outbound").map((r) => r.body).concat([facts.opening ?? ""]))) facts.oldPrice = true;
 
   // An email address the customer typed is a fact we can read ourselves, without relying on the model to record it.
   if (!facts.email) {
@@ -237,12 +239,12 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
       try {
         const phone = normalizePhone(contact.phone ?? p.phone);
         if (!phone) throw new Error("no valid phone");
-        const q = await createGutterQuote(env, { phone, firstName: contact.firstName ?? "", lastName: contact.lastName, email: next.email, address: next.address, stories: next.stories }, true, true);
+        const q = await createGutterQuote(env, { phone, firstName: contact.firstName ?? "", lastName: contact.lastName, email: next.email, address: next.address, stories: next.stories, oldPrice: !!next.oldPrice }, true, true);
         if ("quote" in q && q.quote?.clientHubUri) {
           next.quoteId = q.quote.id;
           next.quoteNumber = q.quote.quoteNumber;
           await sb(env, "PATCH", `conversations?contact_id=eq.${encodeURIComponent(p.contactId)}`, { facts: next }, "return=minimal").catch(() => undefined);
-          followUp = linkMessage(next.email, next.stories, q.quote.clientHubUri);
+          followUp = linkMessage(next.email, next.stories, q.quote.clientHubUri, !!next.oldPrice);
           link = ` Quote #${q.quote.quoteNumber} created and the link was texted to the customer: ${q.quote.jobberWebUri}`;
           await addTags(creds, p.contactId, ["bot-quote-sent"]);
           await setStage(env, account, p.contactId, "Quote Sent", name);
@@ -255,7 +257,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
       try {
         const phone = normalizePhone(contact.phone ?? p.phone);
         if (!phone) throw new Error("no valid phone");
-        const q = await createGutterQuote(env, { phone, firstName: contact.firstName ?? "", lastName: contact.lastName, email: next.email, address: next.address, stories: next.stories }, true, false);
+        const q = await createGutterQuote(env, { phone, firstName: contact.firstName ?? "", lastName: contact.lastName, email: next.email, address: next.address, stories: next.stories, oldPrice: !!next.oldPrice }, true, false);
         if ("quote" in q && q.quote) link = ` Draft quote #${q.quote.quoteNumber}: ${q.quote.jobberWebUri}`;
         else link = ` (Jobber needs a human: ${q.plan.problems.join("; ") || "could not create"})`;
       } catch (e) { link = ` (Jobber quote failed: ${(e as Error).message.slice(0, 100)})`; }

@@ -57,15 +57,26 @@ describe("promo template names", () => {
 
 describe("deposit and link message", () => {
   it("50% of the promo price", () => {
-    expect(depositFor(1)).toBe("109.50");
-    expect(depositFor(2)).toBe("159.50");
+    expect(depositFor(1)).toBe("129.50");
+    expect(depositFor(1, true)).toBe("109.50");
+    expect(depositFor(2)).toBe("179.50");
   });
   it("tells the customer exactly which email to use", () => {
     const m = linkMessage("sam@example.com", 2, "https://clienthub.getjobber.com/x");
     expect(m).toContain("https://clienthub.getjobber.com/x");
     expect(m).toContain("Pop sam@example.com in when it asks");
-    expect(m).toContain("$159.50");
+    expect(m).toContain("$179.50");
     expect(m).toContain("who else do you know");
     expect(m.replace(/https?:\/\/\S+/g, "").replace("sam@example.com", "")).not.toMatch(/[-\u2013\u2014]/);
   });
+});
+
+it("keeps the old promo price for anyone already texted it", async () => {
+  const { toldOldPrice, priceFor } = await import("../src/quote");
+  expect(toldOldPrice(["Hi Pat, gutter cleaning is $219 for a single story", null])).toBe(true);
+  expect(toldOldPrice(["Want me to send you the price? Just reply YES."])).toBe(false);
+  expect(toldOldPrice(["It's $2190 for the guards"])).toBe(false);
+  expect(priceFor(1)).toBe(259);
+  expect(priceFor(2)).toBe(359);
+  expect(priceFor(2, true)).toBe(319);
 });

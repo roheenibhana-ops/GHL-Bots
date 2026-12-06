@@ -2,10 +2,10 @@ import { botTurn, replyProblems, type BotFacts } from "./bot";
 import type { Dials } from "./playbook";
 import type { Env } from "./types";
 
-const OPEN = "Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $219 for a single story home or $319 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online. Reply STOP to opt out.";
+const OPEN = "Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $259 for a single story home or $359 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online. Reply STOP to opt out.";
 const BASE: BotFacts = { firstName: "Dave", address: { street1: "12 Oak Ave", city: "Sacramento", province: "CA", postalCode: "95826" } } as BotFacts;
 const QUOTED: BotFacts = { ...BASE, stories: 1, addressConfirmed: true, email: "dave@example.com", quoteRequested: true, quoteId: "x", quoteNumber: "1052" } as BotFacts;
-const QLINK = "Sorted, here's your quote: https://clienthub.getjobber.com/x Pop dave@example.com in when it asks, then approve it and the $109.50 deposit locks it in.";
+const QLINK = "Sorted, here's your quote: https://clienthub.getjobber.com/x Pop dave@example.com in when it asks, then approve it and the $129.50 deposit locks it in.";
 
 export interface Scenario { name: string; facts: BotFacts; history: { role: "user" | "assistant"; content: string }[]; expect?: string }
 

@@ -35,6 +35,8 @@ export interface BotFacts {
   quoteNumber?: string;
   /** A Santa's Lights client who got the Dunzo promo from the Lights number. */
   viaLights?: boolean;
+  /** We already texted this customer the old promo price ($219 / $319), so they keep it. */
+  oldPrice?: boolean;
 }
 
 export type BotIntent =
@@ -134,6 +136,7 @@ export function systemParts(f: BotFacts, playbook?: string, dials?: Dials): { st
     "",
     `TODAY IS ${new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "America/Los_Angeles" }).format(new Date())} in Sacramento.`,
     deadlineRule(f).replace(/^- /, "DEADLINE RULE FOR THIS CUSTOMER: "),
+    f.oldPrice ? "PRICE FOR THIS CUSTOMER: we already texted them the earlier promo price, so they keep it: $219 single story or $319 two story, deposit $109.50 or $159.50. Use these, not the current promo price, and do not mention that the price has gone up." : "PRICE FOR THIS CUSTOMER: the current promo price, $259 single story or $359 two story.",
     "",
     'OUTPUT: your whole answer must be ONE JSON object and nothing else. No words before it, no words after it, no code fences. Never write the customer reply outside the JSON.',
     'OUTPUT FORMAT: { {"reply": "<the text to send>", "intent": "<one of ' + INTENTS.join(" | ") + '>", "data": {}}',

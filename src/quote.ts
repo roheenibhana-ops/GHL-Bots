@@ -8,15 +8,22 @@ export interface QuoteRequest {
   firstName: string; lastName?: string; email?: string;
   address: Address;
   stories: 1 | 2;
+  /** The customer was already texted the old promo price, so the quote keeps it. */
+  oldPrice?: boolean;
 }
 
 export const DEPOSIT_PERCENT = 50;
-export const PRICE: Record<1 | 2, number> = { 1: 219, 2: 319 };
-export const depositFor = (stories: 1 | 2): string => ((PRICE[stories] * DEPOSIT_PERCENT) / 100).toFixed(2);
+// Winter Ready promo price, changed by Clark on 2026-12-06. Customers already texted the old price keep it.
+export const PRICE: Record<1 | 2, number> = { 1: 259, 2: 359 };
+export const OLD_PRICE: Record<1 | 2, number> = { 1: 219, 2: 319 };
+/** True when something we already sent this customer named the old promo price. Pure. */
+export const toldOldPrice = (bodies: (string | null | undefined)[]): boolean => bodies.some((b) => /\$(219|319)\b/.test(b ?? ""));
+export const priceFor = (stories: 1 | 2, old = false): number => (old ? OLD_PRICE : PRICE)[stories];
+export const depositFor = (stories: 1 | 2, old = false): string => ((priceFor(stories, old) * DEPOSIT_PERCENT) / 100).toFixed(2);
 
 /** The text that carries the quote link. The customer must type the same email we saved on their Jobber client. */
-export function linkMessage(email: string, stories: 1 | 2, link: string): string {
-  return `Sorted, here's your quote: ${link} Pop ${email} in when it asks, grab the login link from your inbox, then approve it and the $${depositFor(stories)} deposit locks it in. Oh and who else do you know that could use this? Send them our way, same deal.`;
+export function linkMessage(email: string, stories: 1 | 2, link: string, old = false): string {
+  return `Sorted, here's your quote: ${link} Pop ${email} in when it asks, grab the login link from your inbox, then approve it and the $${depositFor(stories, old)} deposit locks it in. Oh and who else do you know that could use this? Send them our way, same deal.`;
 }
 
 /** Picks the Winter Warm Up promo template for the story count, by name. */
@@ -160,7 +167,7 @@ export async function createGutterQuote(env: Env, r: QuoteRequest, create: boole
     { a: {
         clientId, propertyId, quoteTemplateId: tpl.id,
         title: line.name,
-        lineItems: [{ name: line.name, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, saveToProductsAndServices: false }],
+        lineItems: [{ name: line.name, description: line.description, quantity: line.quantity, unitPrice: priceFor(r.stories, r.oldPrice), saveToProductsAndServices: false }],
         deposit: { rate: DEPOSIT_PERCENT, type: "Percent" },
         allowClientHubCreditCardPayments: true,
         allowClientHubAchPayments: true,

@@ -798,8 +798,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     if (p === "/admin/dash/dash-sample" && req.method === "POST") {
       const b = (await req.json()) as { instructions?: string; dials?: Dials };
       const o = { instructions: (b.instructions ?? "").trim() || DEFAULTS.dash, dials: b.dials ?? {} };
-      const promo = await writeFollowUp(env, { kind: "promo", firstName: "Dave", nth: 1, history: ["US: Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $219 for a single story home or $319 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online."] }, o);
-      const quote = await writeFollowUp(env, { kind: "quote", firstName: "Dave", nth: 1, stories: 1, history: ["US: Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $219 for a single story home or $319 for two stories.", "CUSTOMER: 1", "US: Single story, got it. Is the job at 12 Oak Ave?", "CUSTOMER: yes, my wife says the back gutter overflows", "US: Sorted, here's your quote: [link]"] }, o);
+      const promo = await writeFollowUp(env, { kind: "promo", firstName: "Dave", nth: 1, history: ["US: Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $259 for a single story home or $359 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online."] }, o);
+      const quote = await writeFollowUp(env, { kind: "quote", firstName: "Dave", nth: 1, stories: 1, history: ["US: Hi Dave, it's Dunzo Gutters. Before the rains: gutter cleaning is $259 for a single story home or $359 for two stories.", "CUSTOMER: 1", "US: Single story, got it. Is the job at 12 Oak Ave?", "CUSTOMER: yes, my wife says the back gutter overflows", "US: Sorted, here's your quote: [link]"] }, o);
       return json({ promo, quote });
     }
 

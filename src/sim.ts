@@ -16,7 +16,7 @@ button.go{background:#1a7f37;color:#fff;border-color:#1a7f37} #err{color:#b00;ma
 <fieldset><legend>Customer</legend>
 <label>Admin token <input id="tok" type="password"></label>
 <div class="row"><label style="flex:1">First name <input id="fn" value="Sam"></label><label style="flex:2">Address on file (street, city, zip, or blank) <input id="addr" value="2752 Argolis Way, Sacramento, 95826"></label></div>
-<label>First message we sent them <textarea id="open" rows="2">Hi Sam, it's Dunzo Gutters. Before the rains: gutter cleaning is $219 for a single-story home or $319 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online. Reply STOP to opt out.</textarea></label>
+<label>First message we sent them <textarea id="open" rows="2">Hi Sam, it's Dunzo Gutters. Before the rains: gutter cleaning is $259 for a single-story home or $359 for two stories. Reply 1 or 2 and we'll text you a quote to approve and pay online. Reply STOP to opt out.</textarea></label>
 <label>What we know about them (optional, try pasting a pretend history) <textarea id="prof" rows="3" placeholder="Past quotes from us: Gutter Guards (awaiting response, Sep 2026). Tags: dunzo lost, website lead."></textarea></label>
 <button id="reset">Start over</button></fieldset>
 <div id="chat"></div><div id="err"></div>
