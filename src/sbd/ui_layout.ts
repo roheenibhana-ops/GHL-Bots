@@ -69,6 +69,7 @@ var RAW={};Object.keys(SBT).forEach(function(s){SBT[s].forEach(function(t){RAW[s
 '.sbv :is(.page,.kiosk) .sb-sales-track,.sbv :is(.page,.kiosk) .sb-bar{background:var(--line)}',
 '.sbv :is(.page,.kiosk) .sb-sales-det,.sbv :is(.page,.kiosk) .sb-sales-edit{border-radius:14px}',
 '.sbv :is(.page,.kiosk) .sb-ops-tv{border-radius:20px}',
+'.sbv :is(.page,.kiosk) .sb-form.sb-sales-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));align-items:start}',
 '.sbv :is(.page,.kiosk) .sb-note,.sbv :is(.page,.kiosk) .sub,.sbv :is(.page,.kiosk) .sb-plan-hint{font-size:13px;line-height:1.5}'
 ].join('\n');document.head.appendChild(s)})();
 
