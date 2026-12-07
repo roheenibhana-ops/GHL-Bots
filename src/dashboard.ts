@@ -332,8 +332,8 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
 <div class="page" id="page"></div></div></div>
 <div class="tabs" id="tabs"></div><div class="toast" id="toast"></div>
 <script>
-var ICON={score:'<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',calls:'<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>',flows:'<rect x="8" y="3" width="8" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="16" width="7" height="5" rx="1.5"/><path d="M12 8v4M6.5 16v-2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v2"/>',tests:'<path d="M9 4h6l1 2h3v14H5V6h3z"/><path d="M9 12l2 2 4-4"/><path d="M9 17h6"/>',reports:'<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',overview:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 8h6V4h-6z"/>',inbox:'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5a3 3 0 0 0 6 0h5"/>',approve:'<path d="M5 12l4 4 10-10"/>',results:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',roadmap:'<path d="M5 19c4-1 3-6 7-7s3-6 7-7"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>',director:'<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',agents:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.6 3 5"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',sim:'<path d="M4 5h16v11H9l-5 4z"/>'};
-var VIEWS=[['overview','Overview','Every day'],['inbox','Inbox','Every day'],['approve','Approvals','Every day'],['reports','Job reports','Every day'],['score','Scoreboard','How it is going'],['director','Director','How it is going'],['calls','Call grades','How it is going'],['agents','Agents','The team'],['flows','Flows','The team'],['sim','Practice chat','The team'],['roadmap','Roadmap','Plan and setup'],['tests','Test checklist','Plan and setup'],['settings','Settings','Plan and setup']];
+var ICON={sbsales:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 11l2 2 3-4"/>',sbmkt:'<path d="M4 10v4l10 5V5z"/><path d="M14 9a3 3 0 0 1 0 6"/><path d="M7 15v4"/>',sbprod:'<path d="M3 20h18"/><path d="M5 20V9l5 3V9l5 3V5h4v15"/>',sbgoals:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',score:'<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',calls:'<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>',flows:'<rect x="8" y="3" width="8" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="16" width="7" height="5" rx="1.5"/><path d="M12 8v4M6.5 16v-2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v2"/>',tests:'<path d="M9 4h6l1 2h3v14H5V6h3z"/><path d="M9 12l2 2 4-4"/><path d="M9 17h6"/>',reports:'<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',overview:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 8h6V4h-6z"/>',inbox:'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5a3 3 0 0 0 6 0h5"/>',approve:'<path d="M5 12l4 4 10-10"/>',results:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',roadmap:'<path d="M5 19c4-1 3-6 7-7s3-6 7-7"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>',director:'<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',agents:'<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><path d="M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.6 3 5"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',sim:'<path d="M4 5h16v11H9l-5 4z"/>'};
+var VIEWS=[['overview','Overview','Every day'],['inbox','Inbox','Every day'],['approve','Approvals','Every day'],['reports','Job reports','Every day'],['score','Today','Scoreboard'],['sbsales','Sales','Scoreboard'],['sbmkt','Marketing','Scoreboard'],['sbprod','Production','Scoreboard'],['sbgoals','Goals','Scoreboard'],['director','Director','How it is going'],['calls','Call grades','How it is going'],['agents','Agents','The team'],['flows','Flows','The team'],['sim','Practice chat','The team'],['roadmap','Roadmap','Plan and setup'],['tests','Test checklist','Plan and setup'],['settings','Settings','Plan and setup']];
 var ACC='all';try{ACC=localStorage.getItem('acc')||'all'}catch(e){}
 function accQ(){return ACC==='all'?'':'?account='+ACC}
 function agCo(){return ACC==='lights'?'lights':'dunzo'}
@@ -351,7 +351,7 @@ function nav(){var n=$('nav'),tb=$('tabs');n.textContent='';tb.textContent='';va
  if(v[2]!==grp){if(grp==='How it is going'){var sl=el('a','nav');sl.id='sblink';sl.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';sl.target='_blank';sl.rel='noopener';sl.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';sl.appendChild(document.createTextNode('Old scoreboard'));n.appendChild(sl)}grp=v[2];n.appendChild(el('div','navh',grp))}
  var b=el('button','nav'+(v[0]===view?' on':''),null,[svg(v[0]),el('span',null,v[1])]);b.title=v[1];if(v[0]==='inbox'&&pendingCount)b.appendChild(el('b',null,String(pendingCount)));b.onclick=function(){go(v[0])};n.appendChild(b);
  var t=el('button',v[0]===view?'on':'',null,[svg(v[0]),el('span',null,v[1]==='Approvals'?'Approve':v[1]==='Practice chat'?'Practice':v[1])]);t.onclick=function(){go(v[0])};tb.appendChild(t)})}
-function go(v){document.body.classList.toggle('mini',v==='agents');view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();$('title').textContent=(VIEWS.filter(function(x){return x[0]===v})[0]||[0,'']) [1];render()}
+function go(v){document.body.classList.toggle('mini',v==='agents');view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();var vw=VIEWS.filter(function(x){return x[0]===v})[0]||[0,'',''];$('title').textContent=(vw[2]==='Scoreboard'?'Scoreboard: ':'')+vw[1];render()}
 function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true';
  var sending=s.SENDING_ENABLED==='true'&&Number(s.DAILY_CAP)>0;
  var txt,cls;if(pa){txt='Paused';cls='bd'}else if(s.BOT_MODE==='live'){txt=sending?'Live and sending':'Live';cls='ok'}else if(s.BOT_MODE==='test'){txt='Test mode';cls='wr'}else{txt='Bot is off';cls='bl'}
@@ -360,16 +360,23 @@ function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true'
 function load(){return api('/admin/dash/overview'+accQ()).then(function(o){S=o;pendingCount=o.conversations.withTeam;status();nav()})}
 var renderN=0;
 function render(){var p=$('page');p.textContent='';clearInterval(timer);var myN=++renderN;
-load().then(function(){if(myN!==renderN)return;({overview:vOverview,inbox:vInbox,approve:vApprove,reports:vReports,tests:vTests,flows:vFlows,results:vResults,director:vDirector,score:vScore,calls:vCalls,roadmap:vRoadmap,agents:vAgents,settings:vSettings,sim:vSim})[view](p)}).catch(function(e){p.appendChild(el('div','empty',e.message))})}
+load().then(function(){if(myN!==renderN)return;({overview:vOverview,inbox:vInbox,approve:vApprove,reports:vReports,tests:vTests,flows:vFlows,results:vResults,director:vDirector,score:sbPage(sbToday),sbsales:sbPage(sbSales),sbmkt:sbPage(sbMkt),sbprod:sbPage(sbProd),sbgoals:sbPage(sbGoals),calls:vCalls,roadmap:vRoadmap,agents:vAgents,settings:vSettings,sim:vSim})[view](p)}).catch(function(e){p.appendChild(el('div','empty',e.message))})}
 function sbMoney(n){return '$'+Math.round(Number(n)||0).toLocaleString('en-US')}
 function sbPct(n){return (n!=null&&isFinite(n)?Math.round(n*1000)/10:0)+'%'}
 function sbDay(iso){return new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})}
 function sbNum(n){return (Math.round((Number(n)||0)*10)/10).toLocaleString('en-US')}
 var SBR='season';
-function vScore(p){
- p.appendChild(el('div','empty','Adding up the scoreboard...'));
- api('/admin/dash/sbd').then(function(d){if(view!=='score')return;p.textContent='';
-  if(!d.ready){p.appendChild(el('div','empty',d.why||'Not ready yet.'));return}
+function sbPage(fn){return function(p){p.appendChild(el('div','empty','Adding up the scoreboard...'));var v0=view;
+ api('/admin/dash/sbd').then(function(d){if(view!==v0)return;p.textContent='';if(!d.ready){p.appendChild(el('div','empty',d.why||'Not ready yet.'));return}fn(p,d);
+  var sy=(d.syncs||[]).map(function(x){return x.what+' '+ago(x.at)+(x.errors?' (had a problem)':'')}).join(', ');
+  var note=el('div','sb-note','Santa\'s Lights only. Read straight from Jobber'+(sy?': '+sy:'')+'. This runs beside the old scoreboard until the numbers are proven to match. ');var ol=el('a',null,'Open the old scoreboard');ol.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';ol.target='_blank';ol.rel='noopener';note.appendChild(ol);p.appendChild(note);
+ }).catch(function(e){p.textContent='';p.appendChild(el('div','empty',e.message))})}}
+function sbTable(heads,rows,foot){var tb=el('tbody');function cells(r,tag){return r.map(function(c,i){var x=el(i===0&&tag==='td'?'th':tag,c&&c.hi?'hi':null);var v=c&&c.hi?c.v:c;if(v&&v.nodeType)x.appendChild(v);else x.textContent=v==null?'':String(v);return x})}
+ rows.forEach(function(r){tb.appendChild(el('tr',null,null,cells(r,'td')))});var kids=[el('thead',null,null,[el('tr',null,null,heads.map(function(h){var x=el('th');if(h&&h.nodeType)x.appendChild(h);else x.textContent=h;return x}))]),tb];
+ if(foot)kids.push(el('tfoot',null,null,[el('tr',null,null,foot.map(function(c){return el('td',null,c==null?'':String(c))}))]));return el('div','sb-tw',null,[el('table','sb-t',null,kids)])}
+function sbBar(v,top){var bi=el('i');bi.style.width=Math.round((Number(v)||0)/(top||1)*70)+'px';return {hi:1,v:el('div','sb-rev',null,[bi,el('span',null,sbMoney(v))])}}
+function sbK(lab,n,line,tg,tcls){return el('div','card sb-k',null,[el('div','sb-lab',lab),el('div','n',n),el('div','l',line),tg?el('span','tag '+(tcls||''),tg):null])}
+function sbToday(p,d){
   var s=d.score,r=s.revenue,c=s.close,l=s.labor,m=s.margin,a=s.avgJob,b=s.backlog,v=s.reviews,ret=s.returning,st=s.strip,jt=d.jobTime||{},rl=s.recentLeads||{};
   var tone={green:'g',orange:'o',red:'r'}[r.status]||'';
   var bar=el('div','sb-bar '+r.status);var fill=el('i');fill.style.width=Math.max(0,Math.min(100,r.pct*100))+'%';var mark=el('b');mark.style.left=Math.min(100,r.seasonShare*100)+'%';mark.title='Where the calendar says the season should be';bar.appendChild(fill);bar.appendChild(mark);
@@ -394,7 +401,9 @@ function vScore(p){
   var foot=el('div','sb-foot');function fb(lab,val){var x=el('span',null,lab+' ');x.appendChild(el('b',null,val));foot.appendChild(x)}
   fb('New clients today',String(rl.today||0));fb('Since Saturday',String(rl.sinceSaturday||0));if(d.budget>0){fb('Marketing budget',sbMoney(d.budget));if(st.leads)fb('Budget per new client',sbMoney(d.budget/st.leads))}
   var fc=el('div','card',null,[el('h3',null,'This season, '+sbDay(d.settings.season_start)+' to today'),fun,foot]);fc.style.marginTop='16px';p.appendChild(fc);
-  var two=el('div','grid');two.style.marginTop='16px';
+}
+function sbSales(p,d){
+  var two=el('div','grid');
   var reps=el('div','card');var rh=el('div','sb-h',null,[el('h3',null,'Sales team')]);var sg=el('div','seg');rh.appendChild(sg);reps.appendChild(rh);var rb=el('div','sb-tw');reps.appendChild(rb);
   function drawReps(){sg.textContent='';[['week','This week'],['season','Season'],['year','Year']].forEach(function(x){var bt=el('button',SBR===x[0]?'on':'',x[1]);bt.onclick=function(){SBR=x[0];drawReps()};sg.appendChild(bt)});
    rb.textContent='';var list=d.reps[SBR]||[];if(!list.length){rb.appendChild(el('div','empty','Nothing sold or quoted in this stretch yet.'));return}
@@ -410,9 +419,29 @@ function vScore(p){
    pb.appendChild(el('tr',null,null,[el('th',null,x[1]),el('td',null,P.out?x[2](P.out[x[0]]):'-'),el('td','hi',P.inn?x[2](P.inn[x[0]]):'-'),el('td',null,P.year?x[2](P.year[x[0]]):'-')]))});
   pc.appendChild(el('div','sb-tw',null,[el('table','sb-t',null,[el('thead',null,null,[el('tr',null,null,[el('th',null,''),hd('Out of season',P.out),hd('In season',P.inn),hd('Year to date',P.year)])]),pb])]));two.appendChild(pc);
   p.appendChild(two);
-  var sy=(d.syncs||[]).map(function(x){return x.what+' '+ago(x.at)+(x.errors?' (had a problem)':'')}).join(', ');
-  var note=el('div','sb-note','Santa\'s Lights only. Read straight from Jobber'+(sy?': '+sy:'')+'. This page runs beside the old scoreboard until the numbers are proven to match. ');var ol=el('a',null,'Open the old scoreboard');ol.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';ol.target='_blank';ol.rel='noopener';note.appendChild(ol);p.appendChild(note);
- }).catch(function(e){p.textContent='';p.appendChild(el('div','empty',e.message))})}
+}
+function sbMkt(p,d){var S=d.sources||[],top=Math.max.apply(null,S.map(function(x){return x.revenue}).concat([1])),tl=0,tq=0,ts=0,tr=0;
+ var rows=S.map(function(x){tl+=x.leads;tq+=x.quotes;ts+=x.sold;tr+=x.revenue;return [x.source,sbNum(x.leads),sbNum(x.quotes),sbNum(x.sold),x.closeRate==null?'-':sbPct(x.closeRate),sbBar(x.revenue,top),x.sold?sbMoney(x.revenue/x.sold):'-']});
+ var c=el('div','card',null,[el('h3',null,'Where the work came from, '+sbDay(d.settings.season_start)+' to today'),S.length?sbTable(['Lead source','New clients','Quotes','Sold','Close rate','Revenue sold','Average job'],rows,['All sources',sbNum(tl),sbNum(tq),sbNum(ts),tq?sbPct(ts/tq):'-',sbMoney(tr),ts?sbMoney(tr/ts):'-']):el('div','empty','No new clients this season yet.')]);p.appendChild(c);
+ var B=(d.config||{}).budget||[],bt=0;var br=B.map(function(x){bt+=Number(x.amount)||0;return [x.channel,x.detail||'',{hi:1,v:sbMoney(x.amount)}]});
+ var c2=el('div','card',null,[el('h3',null,'Marketing budget'),B.length?sbTable(['Channel','What','Budget'],br,['Total','',sbMoney(bt)]):el('div','empty','No budget set.')]);c2.style.marginTop='16px';
+ if(tl&&bt){var f=el('div','sb-foot');var x1=el('span',null,'Budget per new client ');x1.appendChild(el('b',null,sbMoney(bt/tl)));f.appendChild(x1);if(ts){var x2=el('span',null,'Budget per job sold ');x2.appendChild(el('b',null,sbMoney(bt/ts)));f.appendChild(x2)}c2.appendChild(f)}p.appendChild(c2)}
+function sbProd(p,d){var s=d.score,l=s.labor,m=s.margin,b=s.backlog,jt=d.jobTime||{};var g=el('div','grid g4');
+ g.appendChild(sbK('Labor rate',l.tracked?sbPct(l.rate):'Not tracked',l.tracked?sbMoney(l.labor)+' labor on '+sbMoney(l.costed)+' of jobs with timesheets. Target '+l.target+'% or less.':'Fills in as crews log time in Jobber.',l.tracked?(l.ok?'Within target':'Over target'):null,l.ok?'g':'r'));
+ g.appendChild(sbK('Margin',m.tracked?sbPct(m.pct):'Not tracked',m.tracked?sbMoney(m.labor)+' labor, '+sbMoney(m.materials)+' materials, '+sbMoney(m.expenses)+' expenses on '+sbMoney(m.revenue)+' of jobs.':'Needs finished jobs with costs.'));
+ var kinds=[];if(jt.christmas&&jt.christmas.hours!=null)kinds.push('Christmas '+jt.christmas.hours.toFixed(1)+' ('+jt.christmas.jobs+' jobs)');if(jt.permanent&&jt.permanent.hours!=null)kinds.push('Permanent '+jt.permanent.hours.toFixed(1)+' ('+jt.permanent.jobs+' jobs)');
+ g.appendChild(sbK('Install speed',jt.hours!=null?jt.hours.toFixed(1)+' hrs':'Not tracked',jt.hours!=null?'Typical hours per person on a job. '+kinds.join(', ')+'.':'Shows once finished jobs have timesheets.',jt.recentJobs?'Last 14 days '+jt.recentHours.toFixed(1)+' hrs':null));
+ g.appendChild(sbK('Backlog',b.days.toFixed(1)+' days',sbMoney(b.dollars)+' of work still to finish, at '+sbMoney(b.capacity)+' a day.',b.message,b.ok?'g':'o'));p.appendChild(g);
+ var W=d.weeks||[],top=Math.max.apply(null,W.map(function(x){return x.done}).concat([1]));
+ var rows=W.map(function(x){return ['Week of '+sbDay(x.week),sbBar(x.done,top),sbNum(x.hours),sbMoney(x.labor),x.costed?sbPct(x.labor/x.costed):'-',sbNum(x.jobs),sbMoney(x.sold)]});
+ var c=el('div','card',null,[el('h3',null,'Week by week this season'),sbTable(['Week','Work completed','Crew hours','Labor','Labor rate','Jobs sold','Revenue sold'],rows)]);c.style.marginTop='16px';p.appendChild(c)}
+function sbGoals(p,d){var s=(d.config||{}).settings||{},P=(d.config||{}).people||[];function dt(x){return x?sbDay(x)+', '+String(x).slice(0,4):'-'}
+ var rows=[['Season',dt(s.season_start)+' to '+dt(s.season_end)],['Sales counted from',dt(s.sales_start)],['Revenue goal',sbMoney(s.revenue_goal)],['Close rate goal',sbPct(s.close_rate_goal)],['Labor rate target',sbPct(s.labor_rate_target)+' or less'],['Crew capacity',sbMoney(s.daily_capacity)+' a day'],['Healthy backlog',s.backlog_low_days+' to '+s.backlog_high_days+' days'],['Reviews goal',s.review_goal_monthly+' a month'],['Labor rate for hours with no rate',sbMoney(s.labor_hourly_rate)+' an hour'],['Pay rates',s.labor_rates||'-'],['Left out of labor',s.labor_excluded||'-'],['Sales targets',s.sales_quotes_per_day+' quotes a day, '+sbMoney(s.sales_revenue_per_week)+' a week']];
+ var c=el('div','card',null,[el('h3',null,'Goals and settings'),sbTable(['Setting','Value'],rows)]);p.appendChild(c);
+ var pr=P.map(function(x){return [x.name,sbMoney(x.base_monthly)+' a month',x.commission_rate?sbPct(x.commission_rate):'-',x.start_date?dt(x.start_date):'-',x.end_date?dt(x.end_date):'-']});
+ var c2=el('div','card',null,[el('h3',null,'Sales people'),sbTable(['Who','Base','Commission','Started','Finished'],pr)]);c2.style.marginTop='16px';p.appendChild(c2);
+ var c3=el('div','card',null,[el('h3',null,'Lead source rules'),el('div','sb-note',s.lead_tag_rules||'-')]);c3.style.marginTop='16px';p.appendChild(c3);
+ p.appendChild(el('div','sb-note','Read only for now. These were copied from the old scoreboard on Dec 7. Changing them from here comes next.'))}
 function kpi(n,l,tone){return el('div','card kpi',null,[el('div','n',String(n)),el('div','l',l)])}
 function who(r){return (r.name||'C').charAt(0).toUpperCase()}
 function vOverview(p){

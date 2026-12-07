@@ -24,6 +24,37 @@ export function repTotals(rows: RepDay[], from: string, to: string) {
     .map((x) => ({ ...x, sold: Math.round(x.sold * 100) / 100, revenue: Math.round(x.revenue * 100) / 100, closeRate: x.quotes ? x.sold / x.quotes : null, avgJob: x.sold ? x.revenue / x.sold : null }));
 }
 
+/** New clients, quotes, sales and revenue by lead source. A quote or sale whose client was not new this season goes under existing clients. Pure. */
+export function sourceTotals(evs: { stage: string; client_id: string | null; source: string | null; value: number }[]) {
+  const EXISTING = "Existing clients (from before this season)";
+  const of = new Map<string, string>();
+  for (const e of evs) if (e.stage === "lead" && e.client_id) of.set(e.client_id, (e.source ?? "").trim() || "No source");
+  const by = new Map<string, { source: string; leads: number; quotes: number; sold: number; revenue: number }>();
+  const row = (s: string) => { let x = by.get(s); if (!x) by.set(s, (x = { source: s, leads: 0, quotes: 0, sold: 0, revenue: 0 })); return x; };
+  for (const e of evs) {
+    if (e.stage === "lead") { row((e.source ?? "").trim() || "No source").leads++; continue; }
+    const x = row((e.client_id && of.get(e.client_id)) || EXISTING);
+    if (e.stage === "quote") x.quotes++;
+    else if (e.stage === "sold") { x.sold++; x.revenue += Number(e.value) || 0; }
+  }
+  return [...by.values()].sort((a, b) => b.revenue - a.revenue || b.leads - a.leads).map((x) => ({ ...x, revenue: Math.round(x.revenue * 100) / 100, closeRate: x.quotes ? x.sold / x.quotes : null }));
+}
+
+/** The season week by week (Monday to Sunday), newest first. Pure. */
+export function weekTotals(rows: Record<string, number | string>[], from: string, to: string) {
+  const by = new Map<string, { week: string; leads: number; quotes: number; jobs: number; sold: number; done: number; labor: number; hours: number; costed: number }>();
+  for (const r of rows) {
+    const d = String(r.date);
+    if (d < from || d > to) continue;
+    const w: string = mondayOf(d);
+    const x = by.get(w) ?? { week: w, leads: 0, quotes: 0, jobs: 0, sold: 0, done: 0, labor: 0, hours: 0, costed: 0 };
+    x.leads += Number(r.leads) || 0; x.quotes += Number(r.quotes) || 0; x.jobs += Number(r.jobs_sold) || 0; x.sold += Number(r.revenue_sold) || 0;
+    x.done += Number(r.revenue_installed) || 0; x.labor += Number(r.labor) || 0; x.hours += Number(r.labor_hours) || 0; x.costed += Number(r.revenue_costed) || 0;
+    by.set(w, x);
+  }
+  return [...by.values()].sort((a, b) => (a.week < b.week ? 1 : -1));
+}
+
 export async function board(env: Env) {
   const today: string = todayLA();
   const cfgRows = await sb<{ key: string; body: unknown; updated_at: string }[]>(env, "GET", "sbd_config?select=key,body,updated_at");
@@ -45,11 +76,16 @@ export async function board(env: Env) {
   const span = (from: string, to: string) => { let jobs = 0, revenue = 0; for (const r of rows) if (String(r.date) >= from && String(r.date) <= to) { jobs += Number(r.jobs_sold) || 0; revenue += Number(r.revenue_sold) || 0; } return { jobs, revenue, value: jobs ? revenue / jobs : 0, from, to }; };
   const avgNow = span(seasonStart, today), avgLast = span(shiftYear(seasonStart, -1), shiftYear(today, -1));
   const seasonAvg = { now: avgNow, last: avgLast, change: avgNow.value && avgLast.value ? avgNow.value / avgLast.value - 1 : null };
+  // Lead sources this season: each new client's source, then the quotes and sales that belong to those clients.
+  const sinceIso = encodeURIComponent(`${seasonStart}T00:00:00-08:00`);
+  const evs = await sbAll<{ stage: string; client_id: string | null; source: string | null; value: number }>(env, `sbd_events?select=stage,client_id,source,value&status=eq.active&stage=in.(lead,quote,sold)&occurred_at=gte.${sinceIso}&order=occurred_at`);
+  const sources = sourceTotals(evs);
+  const weeks = weekTotals(rows as never, seasonStart, today);
   const week = mondayOf(today);
   const syncs = cfgRows.filter((r) => r.key.startsWith("last_sync_")).map((r) => ({ what: r.key.slice(10), at: (r.body as { at?: string }).at ?? r.updated_at, errors: ((r.body as { errors?: string[] }).errors ?? []).length }));
   return {
     ready: true, today, settings: { season_start: seasonStart, season_end: settings.season_end, sales_start: salesStart, revenue_goal: settings.revenue_goal },
-    score, periods, budget, seasonAvg, jobTime: jobTime(timed, today),
+    score, periods, budget, seasonAvg, sources, weeks, config: { settings, people: cfg.sales_people ?? [], budget: cfg.marketing_budget ?? [] }, jobTime: jobTime(timed, today),
     reps: { season: repTotals(repDays, seasonStart, today), week: repTotals(repDays, week, today), year: repTotals(repDays, salesStart, today), weekFrom: week },
     days: rows.filter((r) => String(r.date) >= seasonStart && String(r.date) <= today).map((r) => ({ d: r.date, sold: r.revenue_sold, done: r.revenue_installed, leads: r.leads, quotes: r.quotes, jobs: r.jobs_sold })),
     syncs, rowsStored: rows.length,
