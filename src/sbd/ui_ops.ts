@@ -103,7 +103,7 @@ function scene(host,d,soundOn){
  svg.innerHTML=m;
  var path=S('path',{d:TRAIL,fill:'none',stroke:'#ffffff','stroke-opacity':0.28,'stroke-width':5,'stroke-dasharray':'2 16','stroke-linecap':'round'}),lit=S('path',{d:TRAIL,fill:'none',stroke:'#ffd45c','stroke-width':6,'stroke-linecap':'round',opacity:0.9});
  var gifts=[0,1,2,3].map(function(n){return S('g',{'data-act':'gift'+n,'class':'sb-ops-hit'})});
- var ghost=S('g',{'class':'sb-ops-pulse'});ghost.innerHTML='<circle r="54" fill="url(#sbo-glow)"/><path d="M 0 -30 l 8 18 l 19 2 l -15 14 l 5 19 l -17 -10 l -17 10 l 5 -19 l -15 -14 l 19 -2 z" fill="#ffe9a8" stroke="#fff" stroke-width="2"/><text y="-44" text-anchor="middle" font-size="26" font-weight="800" fill="#ffe9a8">on schedule</text><path d="M 0 30 L 0 120" stroke="#ffe9a8" stroke-width="2" stroke-dasharray="4 8" opacity="0.55"/>';
+ var ghost=S('g',{'class':'sb-ops-pulse'});ghost.innerHTML='<circle r="54" fill="url(#sbo-glow)"/><path d="M 0 -30 l 8 18 l 19 2 l -15 14 l 5 19 l -17 -10 l -17 10 l 5 -19 l -15 -14 l 19 -2 z" fill="#ffe9a8" stroke="#fff" stroke-width="2"/><text x="30" y="9" text-anchor="start" font-size="24" font-weight="800" fill="#ffe9a8">on schedule</text><path d="M 0 30 L 0 120" stroke="#ffe9a8" stroke-width="2" stroke-dasharray="4 8" opacity="0.55"/>';
  var sleigh=S('g',{'data-act':'sleigh','class':'sb-ops-hit'});sleigh.innerHTML=SLEIGH;
  var bubble=S('g',{'pointer-events':'none'}),fx=S('g',{'pointer-events':'none'}),snow=S('g',{'pointer-events':'none'});
  for(i=0;i<80;i++)snow.appendChild(S('circle',{'class':'sb-ops-snow',cx:(r2()*1600).toFixed(0),cy:-10,r:(2+r2()*4).toFixed(1),fill:'#fff',style:'animation-duration:'+(9+r2()*10).toFixed(1)+'s;animation-delay:-'+(r2()*12).toFixed(1)+'s'}));
