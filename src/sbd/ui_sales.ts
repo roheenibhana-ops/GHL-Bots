@@ -176,7 +176,7 @@ function sPay(p,said){sbLoad(p,sTeam(),function(d){
  function drawRows(){rowsBox.textContent='';rows.forEach(function(r,i){var n=sIn('text',r.name),s=sIn('date',r.start),e=sIn('date',r.end),o=el('input');o.type='checkbox';o.checked=r.on;o.style.width='24px';o.style.height='24px';
    n.oninput=function(){r.name=n.value};s.onchange=function(){r.start=s.value};e.onchange=function(){r.end=e.value};o.onchange=function(){r.on=o.checked};
    var rm=el('button','btn sm','Remove');rm.type='button';rm.onclick=function(){if(r.was!=null&&!confirm('Take '+(r.name||'this person')+' off the list? It is saved when you press Save. To keep what they were paid in the figures, fill in "Left on" instead.'))return;rows.splice(i,1);drawRows()};
-   var line=el('div','sb-form sb-sales-form',null,[sLab('Name',n),sLab('Starts',s),sLab('Left on',e),sLab('On the agreement',o),rm]);line.style.marginTop='10px';rowsBox.appendChild(line)})}
+   var line=el('div','sb-form sb-prow',null,[sLab('Name',n),sLab('Starts',s),sLab('Left on',e),sLab('On the agreement',o),rm]);rowsBox.appendChild(line)})}
  drawRows();
  fc.appendChild(sNote('Name as in Jobber (a first name is fine). Untick "On the agreement" for someone who sells but is not paid this way. "Left on" stops their allowance after that day and takes them off the lists.'));
  var add=el('button','btn','Add a person'),save=el('button','btn pri','Save sales pay'),msg=el('span','sub',said||'');add.type=save.type='button';
