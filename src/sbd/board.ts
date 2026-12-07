@@ -24,20 +24,28 @@ export function repTotals(rows: RepDay[], from: string, to: string) {
     .map((x) => ({ ...x, sold: Math.round(x.sold * 100) / 100, revenue: Math.round(x.revenue * 100) / 100, closeRate: x.quotes ? x.sold / x.quotes : null, avgJob: x.sold ? x.revenue / x.sold : null }));
 }
 
-/** New clients, quotes, sales and revenue by lead source. A quote or sale whose client was not new this season goes under existing clients. Pure. */
-export function sourceTotals(evs: { stage: string; client_id: string | null; source: string | null; value: number }[]) {
-  const EXISTING = "Existing clients (from before this season)";
+/**
+ * New clients, quotes, sales and revenue by lead source, the way the old scoreboard does it: a sale to a client who had a job
+ * before the sales year is an existing customer whatever their source says; otherwise the source is the one on the client's
+ * lead record, then the sale's own. `leads` go back to the start of the sales year; only those from `from` on are counted as new. Pure.
+ */
+export function sourceTotals(leads: { client_id: string | null; lead_source: string | null; occurred_at: string }[], deals: { stage: string; client_id: string | null; value: number; returning_customer?: boolean | null; lead_source?: string | null }[], from: string) {
+  const EXISTING = "Existing customers", NOT_SET = "Not set";
   const of = new Map<string, string>();
-  for (const e of evs) if (e.stage === "lead" && e.client_id) of.set(e.client_id, (e.source ?? "").trim() || "No source");
   const by = new Map<string, { source: string; leads: number; quotes: number; sold: number; revenue: number }>();
-  const row = (s: string) => { let x = by.get(s); if (!x) by.set(s, (x = { source: s, leads: 0, quotes: 0, sold: 0, revenue: 0 })); return x; };
-  for (const e of evs) {
-    if (e.stage === "lead") { row((e.source ?? "").trim() || "No source").leads++; continue; }
-    const x = row((e.client_id && of.get(e.client_id)) || EXISTING);
-    if (e.stage === "quote") x.quotes++;
-    else if (e.stage === "sold") { x.sold++; x.revenue += Number(e.value) || 0; }
+  const row = (label: string) => { const k = label.toLowerCase(); let x = by.get(k); if (!x) by.set(k, (x = { source: label, leads: 0, quotes: 0, sold: 0, revenue: 0 })); return x; };
+  for (const l of leads) {
+    const s = (l.lead_source ?? "").trim();
+    if (l.client_id && s && !of.has(l.client_id)) of.set(l.client_id, s);
+    if (new Date(l.occurred_at).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }) >= from) row(s || NOT_SET).leads++;
   }
-  return [...by.values()].sort((a, b) => b.revenue - a.revenue || b.leads - a.leads).map((x) => ({ ...x, revenue: Math.round(x.revenue * 100) / 100, closeRate: x.quotes ? x.sold / x.quotes : null }));
+  const known = new Set(leads.map((l) => l.client_id).filter(Boolean));
+  for (const d of deals) {
+    const src = d.returning_customer === true ? EXISTING : (d.client_id && of.get(d.client_id)) || (d.lead_source ?? "").trim() || (d.client_id && known.has(d.client_id) ? NOT_SET : EXISTING);
+    if (d.stage === "quote") row(src).quotes++;
+    else if (d.stage === "sold" && Number(d.value) > 0) { const x = row(src); x.sold++; x.revenue += Number(d.value); }
+  }
+  return [...by.values()].sort((a, b) => b.revenue - a.revenue || b.leads - a.leads).map((x) => ({ ...x, revenue: Math.round(x.revenue * 100) / 100, closeRate: x.quotes && x.sold <= x.quotes ? x.sold / x.quotes : null }));
 }
 
 /** The season week by week (Monday to Sunday), newest first. Pure. */
@@ -78,8 +86,9 @@ export async function board(env: Env) {
   const seasonAvg = { now: avgNow, last: avgLast, change: avgNow.value && avgLast.value ? avgNow.value / avgLast.value - 1 : null };
   // Lead sources this season: each new client's source, then the quotes and sales that belong to those clients.
   const sinceIso = encodeURIComponent(`${seasonStart}T00:00:00-08:00`);
-  const evs = await sbAll<{ stage: string; client_id: string | null; source: string | null; value: number }>(env, `sbd_events?select=stage,client_id,source,value&status=eq.active&stage=in.(lead,quote,sold)&occurred_at=gte.${sinceIso}&order=occurred_at`);
-  const sources = sourceTotals(evs);
+  const leadRows = await sbAll<{ client_id: string | null; lead_source: string | null; occurred_at: string }>(env, `sbd_events?select=client_id,lead_source,occurred_at&status=eq.active&stage=eq.lead&occurred_at=gte.${encodeURIComponent(`${salesStart}T00:00:00-08:00`)}&order=occurred_at`);
+  const deals = await sbAll<{ stage: string; client_id: string | null; value: number; returning_customer: boolean | null; lead_source: string | null }>(env, `sbd_events?select=stage,client_id,value,returning_customer,lead_source&status=eq.active&stage=in.(quote,sold)&occurred_at=gte.${sinceIso}&occurred_at=lt.${encodeURIComponent(`${today}T23:59:59-08:00`)}&order=occurred_at`);
+  const sources = sourceTotals(leadRows, deals, seasonStart);
   const weeks = weekTotals(rows as never, seasonStart, today);
   const week = mondayOf(today);
   const syncs = cfgRows.filter((r) => r.key.startsWith("last_sync_")).map((r) => ({ what: r.key.slice(10), at: (r.body as { at?: string }).at ?? r.updated_at, errors: ((r.body as { errors?: string[] }).errors ?? []).length }));

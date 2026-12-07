@@ -1,18 +1,19 @@
 import { expect, it } from "vitest";
 import { repTotals, sourceTotals, weekTotals } from "../src/sbd/board";
 
-it("puts quotes and sales under the lead source of the client they belong to", () => {
-  const r = sourceTotals([
-    { stage: "lead", client_id: "a", source: "Yard Signs", value: 0 },
-    { stage: "lead", client_id: "b", source: null, value: 0 },
-    { stage: "quote", client_id: "a", source: null, value: 0 },
-    { stage: "sold", client_id: "a", source: null, value: 1500 },
-    { stage: "quote", client_id: "z", source: null, value: 0 },
-    { stage: "sold", client_id: "z", source: null, value: 900 },
-  ]);
+it("puts sales under the client's lead source, and returning customers under existing customers", () => {
+  const r = sourceTotals(
+    [{ client_id: "a", lead_source: "Yard Signs", occurred_at: "2026-10-02T18:00:00Z" }, { client_id: "b", lead_source: null, occurred_at: "2026-10-03T18:00:00Z" }, { client_id: "c", lead_source: "Google", occurred_at: "2026-03-03T18:00:00Z" }],
+    [
+      { stage: "quote", client_id: "a", value: 0 }, { stage: "sold", client_id: "a", value: 1500 },
+      { stage: "quote", client_id: "z", value: 0 }, { stage: "sold", client_id: "z", value: 900, returning_customer: true },
+      { stage: "sold", client_id: "c", value: 700, returning_customer: false },
+      { stage: "sold", client_id: "b", value: 0 },
+    ], "2026-07-01");
   expect(r[0]).toMatchObject({ source: "Yard Signs", leads: 1, quotes: 1, sold: 1, revenue: 1500, closeRate: 1 });
-  expect(r.find((x) => x.source.startsWith("Existing"))).toMatchObject({ leads: 0, quotes: 1, sold: 1, revenue: 900 });
-  expect(r.find((x) => x.source === "No source")).toMatchObject({ leads: 1, quotes: 0 });
+  expect(r.find((x) => x.source === "Existing customers")).toMatchObject({ leads: 0, quotes: 1, sold: 1, revenue: 900 });
+  expect(r.find((x) => x.source === "Google")).toMatchObject({ leads: 0, sold: 1, revenue: 700 });
+  expect(r.find((x) => x.source === "Not set")).toMatchObject({ leads: 1, sold: 0 });
 });
 
 it("adds the season up by week, newest first", () => {
