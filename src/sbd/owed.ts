@@ -79,3 +79,12 @@ handlers.raw = async (env, _req, url) => {
   }
   return { nodes, after };
 };
+/** The stored scoreboard rows since a day, for the same check. Read only, admin only. */
+handlers.stored = async (env, _req, url) => {
+  const { sbAll } = await import("./data");
+  const since = encodeURIComponent(`${url.searchParams.get("since") ?? "2026-01-01"}T00:00:00-08:00`);
+  return {
+    events: await sbAll<Row>(env, `sbd_events?select=stage,external_id,occurred_at,value,status,client_id,quote_status,lead_source,returning_customer&occurred_at=gte.${since}&order=id`),
+    sales: await sbAll<Row>(env, `sbd_sales_activity?select=stage,external_id,occurred_at,value,status,salesperson&occurred_at=gte.${since}&order=external_id`),
+  };
+};
