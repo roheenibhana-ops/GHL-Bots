@@ -46,6 +46,7 @@ export default {
     // The customer report address shows report pages and nothing else.
     if (offLimits(url.hostname, url.pathname)) return new Response("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     // The control panel page is static. Everything else sees the settings you changed on the dashboard.
+    if (url.pathname === "/dashboard/sbd.js") return new Response((await import("./sbd/page")).SBD_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });
     if (url.pathname === "/dashboard") return new Response(DASH_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     const rawEnv = env;
     if (!["/health", "/sim", "/app", "/stats"].includes(url.pathname)) env = await applySettings(env);

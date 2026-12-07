@@ -126,3 +126,15 @@ create or replace view sbd_daily_totals with (security_invoker = true) as
   from ev full join sbd_manual_daily m on m.date = ev.date;
 
 grant all on sbd_events, sbd_sales_activity, sbd_sale_splits, sbd_manual_daily, sbd_config, sbd_sales_credit, sbd_sales_daily, sbd_daily_totals to service_role;
+
+create table if not exists sbd_slips (
+  id uuid primary key default gen_random_uuid(),
+  employee text not null,
+  slip_date date not null,
+  note text not null default '',
+  created_at timestamptz not null default now(),
+  created_by text,
+  external_id text unique
+);
+alter table sbd_slips enable row level security;
+grant all on sbd_slips to service_role;

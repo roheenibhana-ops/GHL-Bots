@@ -323,6 +323,11 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     // The scoreboard inside the app: its page, and its own read of Jobber (a dry run unless write=1).
     if (p.startsWith("/admin/dash/sbd")) {
       try {
+        if (p.startsWith("/admin/dash/sbd/")) {
+          const [group, name] = p.slice("/admin/dash/sbd/".length).split("/");
+          const h = await (await import("./sbd/api")).sbdHandler(group ?? "", name ?? "");
+          return h ? json(await h(env, req, url)) : json({ error: "not found" }, 404);
+        }
         if (p === "/admin/dash/sbd") return json(await (await import("./sbd/board")).board(env));
         // Read only: one client's jobs as Jobber has them right now, for checking a number that differs from the old scoreboard.
         if (p === "/admin/dash/sbd-look") {
