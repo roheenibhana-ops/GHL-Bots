@@ -44,7 +44,7 @@ var RAW={};Object.keys(SBT).forEach(function(s){SBT[s].forEach(function(t){RAW[s
 '.sbx-p{margin:0 0 12px;font-size:14px;line-height:1.55}.sbx-p:last-child{margin-bottom:0}',
 '.sbv #seg,.sbv #status{display:none}',
 'details.sbx-tk>div>.sb-card>h3:first-child{display:none}details.sbx-tk[open]>div>.sb-card{margin-top:0}',
-'@media(min-width:820px){.sbv .sb-plan-row{flex-wrap:nowrap;border-bottom:0;padding:5px 0}.sbv .sb-plan-row+.sb-plan-row label:not(.sb-plan-ck),.sbv .sb-prow+.sb-prow label{font-size:0;gap:0}.sbv .sb-plan-row+.sb-plan-row label:not(.sb-plan-ck)>*,.sbv .sb-prow+.sb-prow label>*{font-size:14px}',
+'@media(min-width:820px){.sbv .sb-plan-row{flex-wrap:nowrap;border-bottom:0;padding:5px 0}.sbv .sb-plan-row+.sb-plan-row label:not(.sb-plan-ck),.sbv :is(.page,.kiosk) .sb-form.sb-prow+.sb-prow label{font-size:0;gap:0}.sbv .sb-plan-row+.sb-plan-row label:not(.sb-plan-ck)>*,.sbv :is(.page,.kiosk) .sb-form.sb-prow+.sb-prow label>*{font-size:14px}',
 '.sbv .sb-form.sb-prow{display:grid;grid-template-columns:minmax(160px,2fr) minmax(140px,1fr) minmax(140px,1fr) 140px auto;align-items:end;gap:12px;margin-top:8px}.sbv .sb-prow input[type=checkbox]{margin:10px 0}}',
 '.sbv .page{max-width:1320px;margin:0 auto;width:100%;box-sizing:border-box}',
 '.sbv :is(.page,.kiosk) .card{border-radius:20px;box-shadow:none}',
@@ -181,7 +181,7 @@ SBT.mkt=only([tab('channels','Channels',page([mktFront,['Channel table and where
 SBT.prod=only([keep('prod/numbers','Numbers'),keep('prod/screen'),keep('prod/slips')]);
 /* Setup forms that sit beside the numbers are tucked away until asked for. */
 var TUCK={'The sales agreement':'Change the sales agreement and who is on the team','Earlier base pay settings':'Earlier base pay settings','Plan inputs':'Change the plan','On site labor from payroll (Gusto)':'On site labor from payroll (Gusto)','Marketing budget':'Marketing budget','Last season\'s figures (from the books)':'Last season\'s figures (from the books)','How the numbers are worked out':'How the numbers are worked out'},TOPEN={},tq=0;
-function tuck(){document.querySelectorAll('.sbv .sb-card:not([data-tk])').forEach(function(c){c.setAttribute('data-tk','1');var h=c.firstElementChild;if(!h||h.tagName!=='H3')return;var t=h.textContent;if(!TUCK[t]||!c.parentNode)return;
+function tuck(){document.querySelectorAll('.sbv .sb-card:not([data-tk])').forEach(function(c){c.setAttribute('data-tk','1');var h=c.firstElementChild;if(!h||h.tagName!=='H3')return;var t=h.textContent;if(t.indexOf('How we are tracking')===0&&c.parentNode){var pl=c.parentNode.querySelector(':scope>details.sbx-tk');if(pl)c.parentNode.insertBefore(c,pl);return}if(!TUCK[t]||!c.parentNode)return;
  var d=el('details','sbx-fold sbx-tk');d.appendChild(el('summary',null,TUCK[t]));var b=el('div');d.appendChild(b);c.parentNode.insertBefore(d,c);b.appendChild(c);d.open=!!TOPEN[t];d.addEventListener('toggle',function(){TOPEN[t]=d.open})})}
 if(window.MutationObserver)new MutationObserver(function(){if(tq)return;tq=1;requestAnimationFrame(function(){tq=0;tuck()})}).observe(document.body,{childList:true,subtree:true});
 SBT.goals=only([keep('goals/goals'),keep('goals/edit'),keep('goals/links'),keep('goals/upkeep','Upkeep')]);
