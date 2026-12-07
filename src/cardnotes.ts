@@ -53,10 +53,16 @@ const HAD_DAYS = 120;
 export function hasCardAlready(have: Had[], notes: string, now: number): boolean {
   return have.some((c) => c.id !== notes && (now - Date.parse(c.created_at) < 18 * 3600_000 || ((c.status === "checked" || !!c.quote) && now - Date.parse(c.created_at) < HAD_DAYS * 86400_000)));
 }
-/** Reads the job's cards and says whether it already had its report card and quote. */
-export async function jobHadCard(env: Env, projectId: string): Promise<boolean> {
-  const have = await sb<Had[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,quote,created_at`);
-  return hasCardAlready(have, notesId(projectId), Date.now());
+/**
+ * Reads the job's cards and says whether it already had its report card and quote. Also looks by street, because a crew
+ * can open a new CompanyCam job for the visit back to the same house.
+ */
+export async function jobHadCard(env: Env, projectId: string, street?: string): Promise<boolean> {
+  const pick = "select=id,status,quote,created_at";
+  const have = await sb<Had[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&${pick}`);
+  const st = (street ?? "").replace(/[*%,()]/g, " ").trim();
+  const near = st.length >= 6 ? await sb<Had[]>(env, "GET", `report_cards?address=ilike.${encodeURIComponent(st + "*")}&${pick}`) : [];
+  return hasCardAlready([...have, ...near], notesId(projectId), Date.now());
 }
 /** Makes the stand in card for a job and saves it as a draft. Null when there is too little to go on, or a real card already exists. */
 export async function draftFromNotes(env: Env, projectId: string): Promise<ReportCard | null> {
