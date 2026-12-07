@@ -112,13 +112,15 @@ async function jobberFindClient(env: Env, a: Account, p: Person): Promise<string
   return null;
 }
 
-async function jobberCreateClient(env: Env, a: Account, p: Person): Promise<string> {
+async function jobberCreateClient(env: Env, a: Account, p: Person, source: string | null): Promise<string> {
   const n = split(p);
   const phone = normalizePhone(p.phone ?? "");
   const input: Record<string, unknown> = { firstName: n.firstName || "New", lastName: n.lastName || "Lead" };
   if (phone) input.phones = [{ number: phone, description: "MOBILE", primary: true }];
   if (p.email) input.emails = [{ address: p.email, primary: true }];
   if (p.street) input.properties = [{ address: { street1: p.street, city: p.city ?? "", province: p.province ?? "CA", postalCode: p.postalCode ?? "", country: "US" } }];
+  // The lead source from the tags: Jobber only takes one now, and otherwise writes the app's name there for good.
+  if (source) input.sourceAttribution = { sourceText: source };
   const d = await gql<{ clientCreate: { client: { id: string } | null; userErrors: { message: string }[] } }>(env, a, `mutation($input: ClientCreateInput!) { clientCreate(input: $input) { client { id } userErrors { message } } }`, { input });
   if (!d.clientCreate.client) throw new Error("Jobber did not create the client: " + d.clientCreate.userErrors.map((e) => e.message).join("; "));
   return d.clientCreate.client.id;
@@ -454,17 +456,19 @@ export async function runOne(env: Env, r: Run): Promise<string> {
           fromChat = `, address from the chat (${adr.street})`;
         }
       }
-      let clientId = await jobberFindClient(env, a, p);
-      const made = !clientId;
-      if (!clientId) clientId = await jobberCreateClient(env, a, p);
-      else if (p.street) {
-        // A client that is already in Jobber with no property gets this address as its property.
-        fromChat += ", " + (await jobberProperty(env, a, clientId, { street: p.street, city: p.city, state: p.province, zip: p.postalCode }));
-      }
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);
       if (fromForm.some((t) => !jobberOnly(t))) await addTags(c, o.contactId, fromForm.filter((t) => !jobberOnly(t))).catch(() => undefined);
       const tags = [...new Set([...(ct.tags ?? o.tags ?? []), ...fromForm].map((t) => t.trim()).filter(Boolean))].slice(0, 30);
+      let clientId = await jobberFindClient(env, a, p);
+      const made = !clientId;
+      const source = made ? (await import("./leadsource")).leadSourceFromTags(tags) : null;
+      if (!clientId) clientId = await jobberCreateClient(env, a, p, source);
+      else if (p.street) {
+        // A client that is already in Jobber with no property gets this address as its property.
+        fromChat += ", " + (await jobberProperty(env, a, clientId, { street: p.street, city: p.city, state: p.province, zip: p.postalCode }));
+      }
+      if (made) fromChat += source ? `, lead source ${source}` : ", NO LEAD SOURCE: no tag names one, so Jobber shows the app's name";
       if (tags.length) await gql(env, a, `mutation($id: EncodedId!, $input: ClientEditInput!) { clientEdit(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { tagsToAdd: tags } });
       const ids2 = await customFieldIds(c);
       const want = ids2[a === "dunzo" ? "quote_request_summary" : "latest_quote_summary"];
