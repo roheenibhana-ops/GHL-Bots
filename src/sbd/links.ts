@@ -12,7 +12,7 @@ export const LINK_VIEWS: Record<string, View> = {
   tv: { title: "Warehouse screen", what: "The warehouse TV. Shows numbers only, changes nothing.", allow: ["GET ops/warehouse"] },
   slips: { title: "Yellow slips", what: "The yellow slips page. Slips can be added and removed from it.", allow: ["GET ops/slips", "POST ops/slips"] },
   sales: { title: "Sales scoreboard", what: "The reps' own page: the team week, the weekly leaderboard and each rep's jobs.", allow: ["GET sales/rep", "GET sales/jobs"] },
-  marketing: { title: "Marketing", what: "Channels, Lead sources, New leads and Christmas vs permanent. Nothing can be changed from it.", allow: ["GET marketing/channels", "GET marketing/leadsources", "GET marketing/newleads", "GET kpis/products"] },
+  marketing: { title: "Marketing", what: "Channels, Lead sources, New leads and Christmas vs permanent. Nothing can be changed from it (the growth what if only adds up, it saves nothing).", allow: ["GET marketing/channels", "GET marketing/leadsources", "GET marketing/newleads", "GET kpis/products", "POST marketing/plan"] },
   sources: { title: "Lead sources", what: "Lead sources and the clients still missing one.", allow: ["GET marketing/leadsources"] },
 };
 /** The key the Word tracker sends with each yellow slip. Not a page. */
