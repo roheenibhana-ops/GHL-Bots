@@ -379,8 +379,8 @@ function vScore(p){
   function k(lab,n,line,tg,tcls){return el('div','card sb-k',null,[el('div','sb-lab',lab),el('div','n',n),el('div','l',line),tg?el('span','tag '+(tcls||''),tg):null])}
   var g=el('div','grid g4');g.style.marginTop='16px';
   g.appendChild(k('Close rate',sbPct(c.rate),sbNum(c.jobs)+' sold of '+sbNum(c.quotes)+' quotes since '+sbDay(d.settings.sales_start)+'. Goal '+c.goal+'%.',c.ok?'At or above goal':'Below goal',c.ok?'g':'r'));
-  var ch=a.change!=null&&a.lastJobs>=5?(Math.abs(a.change)<0.01?'Level with last season':(a.change>=0?'Up ':'Down ')+Math.abs(Math.round(a.change*100))+'% on last season'):null;
-  g.appendChild(k('Average job',a.jobs?sbMoney(a.value):'-',a.jobs?sbMoney(a.revenue)+' sold across '+sbNum(a.jobs)+' jobs since '+sbDay(d.settings.sales_start)+'.'+(a.lastJobs?' Last season '+sbMoney(a.lastValue)+'.':''):'No jobs sold yet this season.',ch,a.change>-0.01?'g':'r'));
+  var sa=d.seasonAvg||{now:{jobs:0},last:{jobs:0}};var ch=sa.change!=null&&sa.last.jobs>=5?(Math.abs(sa.change)<0.01?'Level with last season':(sa.change>=0?'Up ':'Down ')+Math.abs(Math.round(sa.change*100))+'% on last season'):null;
+  g.appendChild(k('Average job',sa.now.jobs?sbMoney(sa.now.value):'-',sa.now.jobs?sbMoney(sa.now.revenue)+' sold across '+sbNum(sa.now.jobs)+' jobs since '+sbDay(sa.now.from)+'.'+(sa.last.jobs?' Same days last year '+sbMoney(sa.last.value)+' across '+sbNum(sa.last.jobs)+' jobs.':''):'No jobs sold yet this season.',ch,sa.change>-0.01?'g':'r'));
   g.appendChild(k('Labor rate',l.tracked?sbPct(l.rate):'Not tracked',l.tracked?sbMoney(l.labor)+' labor on '+sbMoney(l.costed)+' of jobs with timesheets. Target '+l.target+'% or less.':'Fills in as crews log time in Jobber.',l.tracked?(l.ok?'Within target':'Over target'):null,l.ok?'g':'r'));
   g.appendChild(k('Margin',m.tracked?sbPct(m.pct):'Not tracked',m.tracked?sbMoney(m.profit)+' profit on '+sbMoney(m.revenue)+' of jobs with costs.':'Needs finished jobs with timesheets or costs.'));
   g.appendChild(k('Backlog',b.days.toFixed(1)+' days',sbMoney(b.dollars)+' of work still to finish, at '+sbMoney(b.capacity)+' a day.',b.message,b.ok?'g':'o'));
