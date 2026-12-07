@@ -448,7 +448,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-approve") return json(await (await import("./cardnotes")).approveNotes(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-make") { const d = await (await import("./cardnotes")).draftFromNotes(env, String((b as { project?: string }).project ?? "")); return json(d ? { made: d.id, card: d.card, flags: d.flags } : { made: null }); }
-          if (p === "/admin/dash/card-send-held") return json(await (await import("./cardauto")).sendHeld(env, String(b.id ?? ""), (b as { client?: string }).client || undefined));
+          if (p === "/admin/dash/card-send-held") return json(await (await import("./cardauto")).sendHeld(env, String(b.id ?? ""), (b as { client?: string }).client || undefined, typeof (b as { textDone?: string }).textDone === "string" ? "text: sent to " + String((b as { textDone?: string }).textDone).replace(/[^+\d]/g, "").slice(0, 16) : undefined));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));
           if (p === "/admin/dash/card-requote") {
             // Rewrites the card's own draft quote in Jobber from the card as it now stands: same quote number, new lines.

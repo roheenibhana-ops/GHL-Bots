@@ -483,13 +483,14 @@ export function dueSoon(awaiting: Record<string, { at: number }>, now: number): 
 }
 
 /** Sends one checkup to its customer, by text and by email. The team only hears about it when the customer got nothing. */
-async function sendToCustomer(env: Env, cardId: string, clientId: string): Promise<Record<string, unknown>> {
+async function sendToCustomer(env: Env, cardId: string, clientId: string, textDone?: string): Promise<Record<string, unknown>> {
   const [rc] = await sb<(ReportCard & { share_id?: string | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&limit=1`);
   if (!rc?.share_id) return { skipped: "the card or its link is gone" };
   const link = `${reportOrigin(env)}/c/${rc.share_id}`;
   const how: string[] = [];
   let inJobber = "";
-  how.push(await sendCheckup(env, cardId, ORIGIN(env)).then((t) => `text: sent to ${t.to}`, (e) => `text: not sent (${(e as Error).message})`));
+  // textDone: the text already went by hand, so only the email is still owed and the text is never sent twice.
+  if (textDone) how.push(textDone); else how.push(await sendCheckup(env, cardId, ORIGIN(env)).then((t) => `text: sent to ${t.to}`, (e) => `text: not sent (${(e as Error).message})`));
   try {
     const { gql } = await import("./jobber");
     const { ghlRaw } = await import("./ghl");
@@ -594,12 +595,12 @@ export async function queueCard(env: Env, cardId: string): Promise<void> {
 }
 
 /** Sends one held report card to its customer now, by text and email, when the owner asks for that one. Taken off the list first, so it never goes twice. */
-export async function sendHeld(env: Env, cardId: string, clientId?: string): Promise<Record<string, unknown>> {
+export async function sendHeld(env: Env, cardId: string, clientId?: string, textDone?: string): Promise<Record<string, unknown>> {
   const { id, w } = await getWatch(env);
   const held = (w.awaiting ?? {})[cardId] ?? (clientId ? { client: clientId } : undefined);
   if (!held) throw new Error("That card is not waiting to be sent.");
   await putWatch(env, id, { ...w, awaiting: Object.fromEntries(Object.entries(w.awaiting ?? {}).filter(([c]) => c !== cardId)) });
-  return { why: "sent by hand", ...(await sendToCustomer(env, cardId, held.client)) };
+  return { why: "sent by hand", ...(await sendToCustomer(env, cardId, held.client, textDone)) };
 }
 
 /** What is waiting to go to customers, and what would happen to one card right now. Sends nothing. */
