@@ -324,6 +324,16 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     if (p.startsWith("/admin/dash/sbd")) {
       try {
         if (p === "/admin/dash/sbd") return json(await (await import("./sbd/board")).board(env));
+        // Read only: one client's jobs as Jobber has them right now, for checking a number that differs from the old scoreboard.
+        if (p === "/admin/dash/sbd-look") {
+          const { sbdGql } = await import("./sbd/run");
+          const out: unknown[] = [];
+          for (const id of (url.searchParams.get("clients") ?? "").split(",").filter(Boolean).slice(0, 12)) {
+            const r = await sbdGql(env)(`query($id:EncodedId!){ client(id:$id){ name jobs(first:20){ nodes{ jobNumber jobStatus jobType startAt endAt completedAt total } } } }`, { id });
+            out.push(r.errors ? { id, errors: r.errors } : (r.data as { client: unknown }).client);
+          }
+          return json(out);
+        }
         if (p === "/admin/dash/sbd-sync") {
           const q = url.searchParams;
           return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1" }));
