@@ -120,7 +120,7 @@ function salesFront(p){sbLoad(p,Promise.all([sbGet('sales/team'),sbGet('sales/re
 function owedCard(p){sbLoad(p,sbGet('money/owed'),function(d){if(d.error){p.appendChild(card([el('div','sbx-h','Money owed'),el('div','sbx-ks',d.error)]));return}
  function kv(l,v,tone){var b=el('b',null,v);if(tone)b.style.color='var(--red,#c0262d)';return el('div','sbx-kv',null,[el('span',null,l),b])}
  var late=d.buckets[0],hd=el('div','sbx-top',null,[el('div','sbx-lab','Money owed, from Jobber invoices')]);hd.style.marginBottom='0';if(late.count)hd.appendChild(el('span','sbx-pill r',late.count+' late'));
- var big=el('div','sbx-kn',sbMoney(d.total));big.appendChild(el('small',null,'  on '+d.count+(d.count===1?' invoice':' invoices')));
+ var big=el('div','sbx-kn',sbMoney(d.total));var sm0=el('small',null,' on '+d.count+(d.count===1?' invoice':' invoices'));sm0.style.cssText='font-size:15px;font-weight:600;color:var(--mute);letter-spacing:0';big.appendChild(sm0);
  var kids=[hd,big];d.buckets.forEach(function(b){if(b.count||b.key==='late')kids.push(kv(b.label+' ('+b.count+')',sbMoney(b.total),b.key==='late'&&b.count))});
  var det=el('details'),sm=el('summary',null,'Show the invoices');sm.style.cssText='cursor:pointer;padding:12px 0;font-weight:600';det.appendChild(sm);
  d.invoices.forEach(function(i){var l=el('span');var a=el('a',null,i.client+', invoice '+i.number);if(i.url){a.href=i.url;a.target='_blank';a.rel='noopener'}l.appendChild(a);l.appendChild(document.createTextNode(i.due?(i.daysLate?', due '+sbDay(i.due)+', '+i.daysLate+' days late':', due '+sbDay(i.due)):''));det.appendChild(el('div','sbx-kv',null,[l,el('b',null,sbMoney(i.balance))]))});
