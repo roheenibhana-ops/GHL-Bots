@@ -124,3 +124,5 @@ create or replace view sbd_daily_totals with (security_invoker = true) as
     coalesce(ev.revenue_sold_returning, 0) as revenue_sold_returning, coalesce(ev.revenue_sold_known, 0) as revenue_sold_known,
     coalesce(ev.labor_hours_unrated, 0) as labor_hours_unrated
   from ev full join sbd_manual_daily m on m.date = ev.date;
+
+grant all on sbd_events, sbd_sales_activity, sbd_sale_splits, sbd_manual_daily, sbd_config, sbd_sales_credit, sbd_sales_daily, sbd_daily_totals to service_role;

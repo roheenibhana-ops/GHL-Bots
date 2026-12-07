@@ -58,7 +58,7 @@ export async function sbdSync(env: Env, o: SbdSyncOptions): Promise<Record<strin
     excludedPeople: String(s.labor_excluded ?? "").split(",").map((n) => n.trim()).filter(Boolean),
     laborRates: String(s.labor_rates ?? ""), tagRules: String(s.lead_tag_rules ?? ""),
     since: since.toISOString(), until: until?.toISOString(), byUpdated: o.byUpdated, returningBefore: rb.toISOString(),
-    types, maxPages: o.maxPages ?? 18, deadline: now + 25_000, skipCancelledJobs: o.skipCancelledJobs,
+    types, maxPages: o.maxPages ?? 18, deadline: now + 80_000, skipCancelledJobs: o.skipCancelledJobs,
   });
   let stored = 0;
   if (o.write && result.errors.length === 0) {
