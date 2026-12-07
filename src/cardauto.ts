@@ -189,6 +189,8 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   const fix = "If the crew photographs the card, front then back, into the same CompanyCam job, the app picks it up by itself.";
   // With no card, the app makes a stand in from the crew's photos and notes, and holds it for a person (owner, 2026-12-04).
   const N = await import("./cardnotes");
+  // A job that already had its report card and quote gets no second one and no email: the crew is back doing the work (owner, 2026-12-07).
+  if (await N.jobHadCard(env, j.project).catch(() => false)) return { job: j.name, skipped: "already had its report card and quote" };
   const draft = await N.draftFromNotes(env, j.project).catch(() => null);
   if (!draft) {
     const sent = await emailTeam(env, `No report card for ${j.name}`, [first, "There was too little in the photos to make one from. The customer gets no report and no draft quote is made.", fix]);

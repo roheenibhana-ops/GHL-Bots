@@ -42,11 +42,27 @@ export function parseNotesCard(raw: string): Record<string, unknown> | null {
 /** Whether there is enough to make a stand in card from: a typed note, or a few photos. Pure. */
 export const enoughForNotes = (photos: number, notes: number) => notes >= 1 || photos >= 3;
 
+type Had = { id: string; status: string; quote?: unknown; created_at: string };
+/** How long a job's report card and quote stand before a new visit can get a stand in of its own. */
+const HAD_DAYS = 120;
+/**
+ * True when the job needs no stand in: its real card came in within 18 hours, or it already had a report card that was
+ * approved or quoted. A crew going back to do the quoted work uploads photos with no card, and that is not a new report
+ * or a second quote (owner, 2026-12-07). Pure.
+ */
+export function hasCardAlready(have: Had[], notes: string, now: number): boolean {
+  return have.some((c) => c.id !== notes && (now - Date.parse(c.created_at) < 18 * 3600_000 || ((c.status === "checked" || !!c.quote) && now - Date.parse(c.created_at) < HAD_DAYS * 86400_000)));
+}
+/** Reads the job's cards and says whether it already had its report card and quote. */
+export async function jobHadCard(env: Env, projectId: string): Promise<boolean> {
+  const have = await sb<Had[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,quote,created_at`);
+  return hasCardAlready(have, notesId(projectId), Date.now());
+}
 /** Makes the stand in card for a job and saves it as a draft. Null when there is too little to go on, or a real card already exists. */
 export async function draftFromNotes(env: Env, projectId: string): Promise<ReportCard | null> {
   const id = notesId(projectId);
-  const have = await sb<{ id: string; status: string; quote?: unknown; created_at: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,quote,created_at`);
-  if (have.some((c) => c.id !== id && Date.now() - Date.parse(c.created_at) < 18 * 3600_000)) return null; // the real card came in
+  const have = await sb<Had[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(projectId)}&select=id,status,quote,created_at`);
+  if (hasCardAlready(have, id, Date.now())) return null; // the real card came in, or the job already had its report and quote
   if (have.some((c) => c.id === id && (c.status === "checked" || c.quote))) return null; // already approved: left alone
   const project = await ccProject(env, projectId);
   const all = (await ccProjectPhotos(env, projectId, 60)).slice(0, 20);

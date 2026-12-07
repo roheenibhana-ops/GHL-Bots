@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { approvePage, enoughForNotes, notesId, notesLines, parseNotesCard } from "../src/cardnotes";
+import { describe, expect, it } from "vitest";
+import { hasCardAlready, approvePage, enoughForNotes, notesId, notesLines, parseNotesCard } from "../src/cardnotes";
 import { cardFlags, cleanCard } from "../src/reportcard";
 
 it("a card from photo notes keeps its mark, is flagged as held, and lists what it says", () => {
@@ -25,4 +25,22 @@ it("the approval page has one button, and none once it is done", () => {
   const done = approvePage("Lawrence Gonzi", null, [], "Approved.");
   expect(done).not.toMatch(/<button/);
   expect(done).toMatch(/Approved\./);
+});
+
+describe("a job that already had its report card", () => {
+  const now = Date.parse("2026-12-07T20:00:00Z");
+  const real = { id: "119477754-1-2", status: "checked", quote: { quoteNumber: "1" }, created_at: "2026-12-03T20:00:00Z" };
+  it("gets no stand in when the crew comes back days later", () => {
+    expect(hasCardAlready([real], "119477754-notes", now)).toBe(true);
+    expect(hasCardAlready([{ ...real, status: "draft", quote: { quoteNumber: "1" } }], "119477754-notes", now)).toBe(true);
+  });
+  it("still gets one when there is no earlier card, only an old unread draft, or only its own stand in", () => {
+    expect(hasCardAlready([], "119477754-notes", now)).toBe(false);
+    expect(hasCardAlready([{ ...real, status: "draft", quote: null }], "119477754-notes", now)).toBe(false);
+    expect(hasCardAlready([{ ...real, id: "119477754-notes" }], "119477754-notes", now)).toBe(false);
+    expect(hasCardAlready([{ ...real, created_at: "2026-06-01T20:00:00Z" }], "119477754-notes", now)).toBe(false);
+  });
+  it("still stands back when the real card came in within 18 hours", () => {
+    expect(hasCardAlready([{ ...real, status: "draft", quote: null, created_at: "2026-12-07T10:00:00Z" }], "119477754-notes", now)).toBe(true);
+  });
 });
