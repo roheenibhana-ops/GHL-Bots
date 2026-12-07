@@ -210,10 +210,13 @@ export function quoteRows(q: {
   const sent = iso(q.sentAt);
   // A quote that was sent still counts as sent when it is later archived (lost or declined);
   // only revenue sold is taken back, below.
-  if (sent) out.push(row("quote", id, sent, { client_id, returning_customer, value: money(q.amounts?.total), quote_status: q.quoteStatus ?? null }));
-
   const approvedAt = iso(q.lastTransitioned?.approvedAt) ?? iso(q.lastTransitioned?.convertedAt);
   const isSold = q.quoteStatus === "approved" || q.quoteStatus === "converted";
+  // A quote approved without ever being emailed from Jobber (agreed in person or by phone) has no sent date. Jobber's own
+  // Salesperson performance report counts it as a sent quote, so it counts here too, on the day it was made (owner, 2026-12-07).
+  const asSent = sent ?? (isSold ? createdAt ?? approvedAt ?? iso(q.transitionedAt) : null);
+  if (asSent) out.push(row("quote", id, asSent, { client_id, returning_customer, value: money(q.amounts?.total), quote_status: q.quoteStatus ?? null }));
+
   if (isSold) {
     const value = money(q.amounts?.total);
     // An approved quote worth $0 is a mistake (or a placeholder), not a closed job: keep the row but don't count it as sold.

@@ -29,3 +29,12 @@ it("merges a first name into the full name and totals each salesperson", () => {
   ], "2026-07-01", "2026-12-07");
   expect(r).toEqual([expect.objectContaining({ name: "Kristina Stewart", quotes: 4, sold: 2, revenue: 4000, closeRate: 0.5, avgJob: 2000 })]);
 });
+
+import { quoteRows } from "../src/sbd/sync";
+it("counts a quote approved without being emailed as a quote sent, the way Jobber's report does", () => {
+  const rows = quoteRows({ quoteNumber: 1501, quoteStatus: "converted", createdAt: "2026-10-20T18:00:00Z", amounts: { total: 4000 }, lastTransitioned: { approvedAt: "2026-10-21T18:00:00Z" } });
+  expect(rows.map((r) => r.stage)).toEqual(["quote", "sold"]);
+  expect(rows[0].occurred_at.slice(0, 10)).toBe("2026-10-20");
+  // A draft that was never sent and never approved is still not a quote sent.
+  expect(quoteRows({ quoteNumber: 1502, quoteStatus: "draft", createdAt: "2026-10-20T18:00:00Z", amounts: { total: 900 } })).toEqual([]);
+});
