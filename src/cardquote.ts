@@ -186,15 +186,19 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
       const q = `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { id name clientProperties(first: 25) { nodes { address { street1 } } } } } }`;
       const last = name.split(/\s+/).slice(-1)[0] ?? "";
       const found = new Map<string, C>();
-      for (const term of [...new Set([name, last].filter((t) => t.length >= 3))]) for (const c of (await gql<{ clients: { nodes: C[] } }>(env, "dunzo", q, { q: term })).clients.nodes) found.set(c.id, c);
+      // The street is searched too: a name the crew spelled differently from Jobber still finds its client there.
+      const streetTerm = street.trim().split(/\s+/).slice(0, 3).join(" ");
+      for (const term of [...new Set([name, last, streetTerm].filter((t) => t.length >= 3))]) for (const c of (await gql<{ clients: { nodes: C[] } }>(env, "dunzo", q, { q: term })).clients.nodes) found.set(c.id, c);
       const want = addressKey(street, "").split("|")[0];
       const atStreet = [...found.values()].filter((c) => c.clientProperties.nodes.some((p) => addressKey(p.address.street1, "").split("|")[0] === want));
       matches = atStreet.map((h) => ({ id: h.id, name: h.name }));
       const pick = pickClient(atStreet, name.split(/\s+/)[0] ?? "", name);
       // A household: exactly one client at this street with the same surname (a partner or family member on the account).
       const family = atStreet.filter((c) => last.length >= 3 && c.name.toLowerCase().split(/\s+/).includes(last.toLowerCase()));
-      const chosen = pick.client ?? (atStreet.length === 1 && family.length === 1 ? family[0] : null);
-      if (chosen) client = { id: chosen.id, name: pick.client ? chosen.name : `${chosen.name} (same surname and street as ${name})` };
+      // A spelling slip: the only client at this street, same first name, surname a letter or two out (Mcarty for McCarty).
+      const near = atStreet.length === 1 && nearName(atStreet[0].name, name) ? atStreet[0] : null;
+      const chosen = pick.client ?? (atStreet.length === 1 && family.length === 1 ? family[0] : null) ?? near;
+      if (chosen) client = { id: chosen.id, name: pick.client ? chosen.name : chosen === near ? `${chosen.name} (same street, spelled ${name} in CompanyCam)` : `${chosen.name} (same surname and street as ${name})` };
       else problems.push(atStreet.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name}, or with that surname, has a property at ${street}. Check the client in Jobber.`);
     }
   } else {
@@ -360,4 +364,16 @@ export async function addLinePhotos(env: Env, cardId: string): Promise<{ added: 
   await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(cardId)}`, { quote: { ...rest, linePhotos } }, "return=minimal");
   await (await import("./cardauto")).queueLinePhotos(env, cardId);
   return { added: linePhotos.length, detail: `${linePhotos.length} photos sent to quote ${rc.quote.quoteNumber}; they go on the lines within a few minutes` };
+}
+
+/** Two full names that are the same person bar a spelling slip: same first name, surnames at most two letters apart. Pure. */
+export function nearName(a: string, b: string): boolean {
+  const w = (x: string) => x.toLowerCase().replace(/[^a-z\s]/g, "").split(/\s+/).filter(Boolean);
+  const x = w(a), y = w(b);
+  if (x.length < 2 || y.length < 2 || x[0] !== y[0]) return false;
+  const s = x[x.length - 1], t = y[y.length - 1];
+  if (s.length < 4 || t.length < 4 || Math.abs(s.length - t.length) > 2) return false;
+  let row = Array.from({ length: t.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= s.length; i++) { const next = [i]; for (let j = 1; j <= t.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1)); row = next; }
+  return row[t.length] <= 2;
 }
