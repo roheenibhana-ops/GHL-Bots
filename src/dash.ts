@@ -413,7 +413,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
               noCardsOut = (noCardsOut as { name: string; address: string; at: number }[]).filter((j) => { const g = byDay[day(j.at)]; return !(g?.length && CA.matchesVisit(j.name, (j.address ?? "").split(",")[0], g, key)); });
             } catch { waiting = []; }
           }
-          return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.filter((c) => !(offJobber[c.id] && c.card?.fromNotes)).map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, visitAt: visitAt[c.id] ?? null, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
+          // A visit back for work from an earlier report card is tagged as that, not as a job with no card (owner, 2026-12-07).
+          const back = (project: string, address: string, at: number) => CN.earlierCard(cards as never, project, (address ?? "").split(",")[0], at);
+          noCardsOut = (noCardsOut as { project: string; address: string; at: number }[]).map((j) => ({ ...j, earlier: back(j.project, j.address, j.at) }));
+          return json({ priceBook: PRICE_BOOK.version, noCards: noCardsOut, waiting, cards: cards.filter((c) => !(offJobber[c.id] && c.card?.fromNotes)).map((c) => { const s = c as { shared?: boolean; share_id?: string | null }; const pv = previews[c.id]; return { ...c, earlier: c.card?.fromNotes ? back(String(c.project_id ?? ""), c.address ?? "", Date.parse(c.created_at ?? "")) : null, visitAt: visitAt[c.id] ?? null, reportLink: s.shared && s.share_id ? `${ro}/c/${s.share_id}` : pv ?? null, reportNotSent: !(s.shared && s.share_id) && !!pv, priced: priceCard(c.card, RC.cleanFacts(c.quote_facts ?? {})) }; }) });
         }
         if (p === "/admin/dash/report") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ report: r, link: url.origin + "/r/" + r.id }) : json({ error: "Report not found" }, 404); }
         if (p === "/admin/dash/report-preview") { const r = await R.getReport(env, url.searchParams.get("id") ?? ""); return r ? json({ html: R.reportHtml(r) }) : json({ error: "Report not found" }, 404); }

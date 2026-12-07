@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasCardAlready, approvePage, enoughForNotes, notesId, notesLines, parseNotesCard } from "../src/cardnotes";
+import { earlierCard, hasCardAlready, approvePage, enoughForNotes, notesId, notesLines, parseNotesCard } from "../src/cardnotes";
 import { cardFlags, cleanCard } from "../src/reportcard";
 
 it("a card from photo notes keeps its mark, is flagged as held, and lists what it says", () => {
@@ -42,5 +42,22 @@ describe("a job that already had its report card", () => {
   });
   it("still stands back when the real card came in within 18 hours", () => {
     expect(hasCardAlready([{ ...real, status: "draft", quote: null, created_at: "2026-12-07T10:00:00Z" }], "119477754-notes", now)).toBe(true);
+  });
+});
+
+describe("a visit back for work from an earlier report card", () => {
+  const at = Date.parse("2026-12-07T19:35:00Z");
+  const real = { id: "119477754-1-2", project_id: "119477754", address: "640 Loon Lake Lane, Lincoln, 95648", status: "checked", created_at: "2026-12-03T22:09:00Z", quote: { quoteNumber: "1113", jobberWebUri: "https://x/1" }, card: {} };
+  const standIn = { ...real, id: "119477754-notes", created_at: "2026-12-07T19:35:00Z", quote: { quoteNumber: "1141" }, card: { fromNotes: true } };
+  it("points at the real card and its quote, never at a stand in", () => {
+    expect(earlierCard([standIn, real], "119477754", "640 Loon Lake Lane", at)).toEqual({ day: "Dec 3", quoteNumber: "1113", jobberWebUri: "https://x/1" });
+    expect(earlierCard([standIn], "119477754", "640 Loon Lake Lane", at)).toBeNull();
+  });
+  it("finds it by street when the crew opened a new job", () => {
+    expect(earlierCard([real], "999", "640 loon lake lane", at)?.quoteNumber).toBe("1113");
+    expect(earlierCard([real], "999", "12 Other St", at)).toBeNull();
+  });
+  it("is not a visit back when the card is from the same day", () => {
+    expect(earlierCard([{ ...real, created_at: "2026-12-07T17:00:00Z" }], "119477754", "", at)).toBeNull();
   });
 });

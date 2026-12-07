@@ -53,6 +53,22 @@ const HAD_DAYS = 120;
 export function hasCardAlready(have: Had[], notes: string, now: number): boolean {
   return have.some((c) => c.id !== notes && (now - Date.parse(c.created_at) < 18 * 3600_000 || ((c.status === "checked" || !!c.quote) && now - Date.parse(c.created_at) < HAD_DAYS * 86400_000)));
 }
+export interface Earlier { day: string; quoteNumber?: string; jobberWebUri?: string }
+type Seen = { id: string; project_id?: string | number | null; address?: string | null; status?: string; created_at?: string; quote?: { quoteNumber?: string; jobberWebUri?: string } | null; card?: { fromNotes?: boolean } | null };
+/**
+ * The real report card a visit goes back to: same job or same street, approved or quoted, more than 18 hours and less
+ * than 120 days before the visit. The day's list tags such a visit as a visit back, not as a job with no card (owner, 2026-12-07). Pure.
+ */
+export function earlierCard(cards: Seen[], project: string, street: string, at: number): Earlier | null {
+  const st = street.trim().toLowerCase();
+  const hit = cards.filter((c) => !c.card?.fromNotes && (c.status === "checked" || !!c.quote))
+    .filter((c) => String(c.project_id ?? "") === project || (st.length >= 6 && (c.address ?? "").toLowerCase().startsWith(st)))
+    .filter((c) => { const t = Date.parse(c.created_at ?? ""); return at - t > 18 * 3600_000 && at - t < HAD_DAYS * 86400_000; })
+    .sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""))[0];
+  if (!hit) return null;
+  const day = new Date(hit.created_at ?? "").toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
+  return { day, ...(hit.quote?.quoteNumber ? { quoteNumber: hit.quote.quoteNumber } : {}), ...(hit.quote?.jobberWebUri ? { jobberWebUri: hit.quote.jobberWebUri } : {}) };
+}
 /**
  * Reads the job's cards and says whether it already had its report card and quote. Also looks by street, because a crew
  * can open a new CompanyCam job for the visit back to the same house.
