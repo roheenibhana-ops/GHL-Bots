@@ -1053,6 +1053,8 @@ export default {
       else await checkFlows(env).catch(() => undefined);
       return;
     }
+    // The scoreboard reads Jobber on its own run, one kind of record each quarter hour.
+    if (event.cron === "7,22,37,52 * * * *") { await (await import("./sbd/run")).sbdCron(env, new Date(event.scheduledTime).getUTCMinutes()).catch(() => undefined); return; }
     if (event.cron === "5,15,25,35,45,55 * * * *") { await (await import("./agentlive")).agentCron(env).catch(() => undefined); return; }
     await sendQueuedReplies(env).catch(() => undefined); // bot replies held overnight
     await syncApprovals(env).catch(() => undefined);
