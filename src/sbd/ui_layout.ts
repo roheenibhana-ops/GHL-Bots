@@ -117,6 +117,14 @@ function salesFront(p){sbLoad(p,Promise.all([sbGet('sales/team'),sbGet('sales/re
  draw()})}
 
 /* ---- Today ---- */
+function owedCard(p){sbLoad(p,sbGet('money/owed'),function(d){if(d.error){p.appendChild(card([el('div','sbx-h','Money owed'),el('div','sbx-ks',d.error)]));return}
+ function kv(l,v,tone){var b=el('b',null,v);if(tone)b.style.color='var(--red,#c0262d)';return el('div','sbx-kv',null,[el('span',null,l),b])}
+ var late=d.buckets[0],hd=el('div','sbx-top',null,[el('div','sbx-lab','Money owed, from Jobber invoices')]);hd.style.marginBottom='0';if(late.count)hd.appendChild(el('span','sbx-pill r',late.count+' late'));
+ var big=el('div','sbx-kn',sbMoney(d.total));big.appendChild(el('small',null,'  on '+d.count+(d.count===1?' invoice':' invoices')));
+ var kids=[hd,big];d.buckets.forEach(function(b){if(b.count||b.key==='late')kids.push(kv(b.label+' ('+b.count+')',sbMoney(b.total),b.key==='late'&&b.count))});
+ var det=el('details'),sm=el('summary',null,'Show the invoices');sm.style.cssText='cursor:pointer;padding:12px 0;font-weight:600';det.appendChild(sm);
+ d.invoices.forEach(function(i){var l=el('span');var a=el('a',null,i.client+', invoice '+i.number);if(i.url){a.href=i.url;a.target='_blank';a.rel='noopener'}l.appendChild(a);l.appendChild(document.createTextNode(i.due?(i.daysLate?', due '+sbDay(i.due)+', '+i.daysLate+' days late':', due '+sbDay(i.due)):''));det.appendChild(el('div','sbx-kv',null,[l,el('b',null,sbMoney(i.balance))]))});
+ kids.push(det);var c=card(kids);c.style.marginTop='16px';p.appendChild(c)})}
 function todayFront(p){sbLoad(p,api('/admin/dash/sbd'),function(d){if(!d.ready){p.appendChild(el('div','empty',d.why||'Not ready yet.'));return}
  var s=d.score,r=s.revenue,inn=d.periods.inn,tn=TONE[r.status]||'',a=d.seasonAvg||{},jt=d.jobTime||{};
  var hd=el('div','sbx-top',null,[el('div','sbx-lab','Work completed this season'),el('span','sbx-pill '+(tn||'g'),r.statusText)]);hd.lastChild.style.marginLeft='0';hd.style.marginBottom='0';
@@ -136,7 +144,7 @@ function todayFront(p){sbLoad(p,api('/admin/dash/sbd'),function(d){if(!d.ready){
  function kv(l,v){return el('div','sbx-kv',null,[el('span',null,l),el('b',null,v)])}
  var f=card([el('div','sbx-h','From lead to paid, this season'),fn('New leads',leads),fn('Quotes sent',inn.quotes),fn('Jobs sold',inn.jobs),kv('Work completed',sbMoney(inn.completed)),kv('Payments in',sbMoney(inn.payments))],'w');
  var o=card([el('div','sbx-h','Also today'),kv('New leads today',String((s.recentLeads||{}).today||0)),kv('Returning customers',sbNum(s.returning.jobs)+' jobs, '+pc(s.returning.pct)),kv('Hours per job',jt.hours!=null?String(jt.hours):'-'),kv('Google reviews this season',s.reviews.count+' of '+s.reviews.goal),kv('Backlog',s.backlog.message||'-')]);
- p.appendChild(el('div','sbx-two',null,[f,o]));p.querySelectorAll('.sbx-card>.sbx-h').forEach(function(x){x.style.marginTop='0'});
+ p.appendChild(el('div','sbx-two',null,[f,o]));var ow=el('div');p.appendChild(ow);owedCard(ow);p.querySelectorAll('.sbx-card>.sbx-h').forEach(function(x){x.style.marginTop='0'});
  var sy=(d.syncs||[]).map(function(x){return x.what+' '+ago(x.at)}).join(', ');if(sy)p.appendChild(el('div','sb-note','Read from Jobber: '+sy+'.'))})}
 
 /* ---- Marketing: channels ---- */
