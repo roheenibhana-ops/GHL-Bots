@@ -19,7 +19,7 @@ var RAW={};Object.keys(SBT).forEach(function(s){SBT[s].forEach(function(t){RAW[s
 '.sbx-bar.o i{background:var(--warn)}.sbx-bar.r i{background:var(--bad)}.sbx-bar b{position:absolute;top:-5px;width:2px;height:24px;background:var(--ink)}.sbx-bar.s{height:8px;margin-top:0}',
 '.sbx-under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute);margin-top:8px}',
 '.sbx-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:20px}.sbx-stats b{display:block;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}.sbx-stats span{font-size:13px;color:var(--mute)}',
-'.sbx-hero{display:flex;flex-wrap:wrap;gap:28px;align-items:center}.sbx-hero>div:first-child{flex:2 1 380px;min-width:0}.sbx-hero>.sbx-stats{flex:1 1 280px}',
+'.sbx-hero{display:flex;flex-wrap:wrap;gap:28px;align-items:center}.sbx-hero>div:first-child{flex:2 1 380px;min-width:0}.sbx-hero>.sbx-stats{flex:1 1 280px;grid-template-columns:repeat(3,minmax(0,1fr))}',
 '.sbx-line{border-top:1px solid var(--line);margin-top:24px;padding-top:22px}',
 '.sbx-h{font-size:15px;font-weight:700;margin:26px 0 12px}',
 '.sbx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}',
@@ -71,7 +71,7 @@ function salesFront(p){sbLoad(p,Promise.all([sbGet('sales/team'),sbGet('sales/re
    left.appendChild(bar(t.goal?tot.r/t.goal:0,tone,t.share));left.appendChild(el('div','sbx-under',null,[el('span',null,pc(t.goal?tot.r/t.goal:0)+' of the weekly target'+(t.pace?'. '+t.pace.text:'')),el('span',null,tot.r>=t.goal?'Target reached':sbMoney(t.goal-tot.r)+' to go')]))}
   box.appendChild(card([el('div','sbx-hero',null,[left,el('div','sbx-stats',null,[stat(sbNum(tot.q),'quotes sent'),stat(sbNum(tot.j),'jobs sold'),stat(tot.q?pc(tot.j/tot.q):'-','close rate')])])]));
   box.appendChild(h('The team'));var topRev=Math.max.apply(null,rows.map(function(r){return r.revenue}).concat([1]));
-  box.appendChild(el('div','sbx-grid',null,rows.map(function(r,i){var tn=TONE[r.rTone]||'';
+  box.appendChild(el('div','sbx-grid',null,rows.map(function(r,i){var tn=tot.r>0?(TONE[r.rTone]||''):'';
    var hd=el('div','hd',null,[el('div','rk'+(i===0&&r.revenue>0?' one':''),String(i+1)),el('div','nm',r.name),tn?el('span','sbx-pill '+tn,TTXT[tn]):null]);
    var meta=el('div','sbx-meta');[[sbNum(r.quotes),'quotes'],[sbNum(r.sold),'sold'],[pc(r.closeRate),'close']].forEach(function(m){var s=el('span');s.appendChild(el('b',null,m[0]));s.appendChild(document.createTextNode(' '+m[1]));meta.appendChild(s)});
    var ft=el('div','ft');if(v.showPay&&r.pay&&r.pay.total!=null){ft.appendChild(document.createTextNode('Pay for this period '));ft.appendChild(el('b',null,sbMoney(r.pay.total)))}else ft.textContent='Not on commission';
@@ -101,7 +101,7 @@ function todayFront(p){sbLoad(p,api('/admin/dash/sbd'),function(d){if(!d.ready){
   k('', 'Sold this season',sbMoney(inn.revSold),sbNum(inn.jobs)+' jobs since '+sbDay(inn.from)+'.'),
   k(cg&&inn.closeRate*100<cg?'o':'','Close rate',pc(inn.closeRate),sbNum(inn.jobs)+' sold from '+sbNum(inn.quotes)+' quotes.'+(cg?' Goal '+cg+'%.':'')),
   k(s.labor.ok?'':'r','Labor rate',s.labor.tracked?sbPct(s.labor.rate):'-',lt?'Target is '+lt+'%.':'Labor against work completed.'),
-  k(a.change!=null&&a.change<0?'o':'','Average job',sbMoney(a.now),a.last?'Last year '+sbMoney(a.last)+' over the same days.':'Since '+sbDay(inn.from)+'.')]));
+  k(a.change!=null&&a.change<0?'o':'','Average job',sbMoney((a.now||{}).value),a.last&&a.last.value?'Last year '+sbMoney(a.last.value)+' over the same days.':'Since '+sbDay(inn.from)+'.')]));
  var leads=s.strip.leads||0,top=Math.max(leads,inn.quotes,inn.jobs,1);
  function fn(l,n){var i=el('i');i.style.width=(n/top*100)+'%';return el('div','sbx-fn',null,[el('span',null,l),el('div',null,null,[i]),el('b',null,sbNum(n))])}
  function kv(l,v){return el('div','sbx-kv',null,[el('span',null,l),el('b',null,v)])}
@@ -121,7 +121,7 @@ function mktFront(p){sbLoad(p,sbGet('marketing/channels'),function(d){var box=el
   var list=card([el('div','sbx-h','Where the money came from')]);list.firstChild.style.marginTop='0';
   cs.forEach(function(c){var i=el('i');i.style.width=(c.revenue/mx*100)+'%';var cr=c.closeRate,tn=cr==null?'':cr>=0.2?'g':cr<0.1?'r':'o';
    list.appendChild(el('div','sbx-row',null,[el('div','n',null,[el('b',null,c.channel),el('span',null,sbNum(c.leads)+' leads, '+sbNum(c.sold)+' jobs')]),el('div','t',null,[i]),el('div','v',sbMoney(c.revenue)),el('div','c '+tn,cr==null?(c.channel==='Existing customers'?'Repeat work':'-'):pc(cr)+' close')]))});
-  box.appendChild(list);
+  list.style.marginTop='16px';box.appendChild(list);
   function para(b,t){var x=el('p','sbx-p');x.appendChild(el('b',null,b));x.appendChild(document.createTextNode(' '+t));return x}
   var real=cs.filter(function(c){return c.leads>=20&&c.closeRate!=null}),good=real.filter(function(c){return c.closeRate>=0.2}).sort(function(a,b){return b.closeRate-a.closeRate}).slice(0,2),bad=real.filter(function(c){return c.closeRate<0.1});
   var w=card([el('div','sbx-h','Working')]),n=card([el('div','sbx-h','Not working')]),t=card([el('div','sbx-h','To tidy')]);
