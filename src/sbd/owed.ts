@@ -29,6 +29,8 @@ export function owedView(invoices: Row[], day: string) {
   const sum = (rows: typeof list) => Math.round(rows.reduce((s, r) => s + r.balance, 0) * 100) / 100;
   return {
     day, count: list.length, total: sum(list),
+    /** The invoices' full amounts, before payments. Jobber's Projected Income overview adds these up, not what is still owed. */
+    invoiced: Math.round(list.reduce((s, r) => s + r.total, 0) * 100) / 100,
     buckets: BUCKETS.map(([key, label]) => { const rows = list.filter((r) => r.bucket === key); return { key, label, count: rows.length, total: sum(rows) }; }),
     invoices: list,
   };

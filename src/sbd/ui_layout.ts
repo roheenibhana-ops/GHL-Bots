@@ -124,7 +124,7 @@ function owedCard(p){sbLoad(p,sbGet('money/owed'),function(d){if(d.error){p.appe
  var kids=[hd,big];d.buckets.forEach(function(b){if(b.count||b.key==='late')kids.push(kv(b.label+' ('+b.count+')',sbMoney(b.total),b.key==='late'&&b.count))});
  var det=el('details'),sm=el('summary',null,'Show the invoices');sm.style.cssText='cursor:pointer;padding:12px 0;font-weight:600';det.appendChild(sm);
  d.invoices.forEach(function(i){var l=el('span');var a=el('a',null,i.client+', invoice '+i.number);if(i.url){a.href=i.url;a.target='_blank';a.rel='noopener'}l.appendChild(a);l.appendChild(document.createTextNode(i.due?(i.daysLate?', due '+sbDay(i.due)+', '+i.daysLate+' days late':', due '+sbDay(i.due)):''));det.appendChild(el('div','sbx-kv',null,[l,el('b',null,sbMoney(i.balance))]))});
- kids.push(det);var c=card(kids);c.style.marginTop='16px';p.appendChild(c)})}
+ kids.push(det);if(d.invoiced>d.total)kids.push(el('div','sbx-ks','Jobber\'s Projected Income page shows '+sbMoney(d.invoiced)+' at the top. That adds up the full invoices, including what has already been paid. What is still owed is '+sbMoney(d.total)+', the Balance column.'));var c=card(kids);c.style.marginTop='16px';p.appendChild(c)})}
 function todayFront(p){sbLoad(p,api('/admin/dash/sbd'),function(d){if(!d.ready){p.appendChild(el('div','empty',d.why||'Not ready yet.'));return}
  var s=d.score,r=s.revenue,inn=d.periods.inn,tn=TONE[r.status]||'',a=d.seasonAvg||{},jt=d.jobTime||{};
  var hd=el('div','sbx-top',null,[el('div','sbx-lab','Work completed this season'),el('span','sbx-pill '+(tn||'g'),r.statusText)]);hd.lastChild.style.marginLeft='0';hd.style.marginBottom='0';
