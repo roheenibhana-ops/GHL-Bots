@@ -320,6 +320,16 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     // ---------- Call grades: Quo calls marked against the sales playbook ----------
+    // The scoreboard inside the app: its page, and its own read of Jobber (a dry run unless write=1).
+    if (p.startsWith("/admin/dash/sbd")) {
+      try {
+        if (p === "/admin/dash/sbd") return json(await (await import("./sbd/board")).board(env));
+        if (p === "/admin/dash/sbd-sync") {
+          const q = url.searchParams;
+          return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1" }));
+        }
+      } catch (e) { return json({ error: (e as Error).message }, 500); }
+    }
     if (p.startsWith("/admin/dash/calls")) {
       const CG = await import("./callgrade");
       try {
@@ -344,12 +354,6 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/cc-photos") {
           const list = await CC.ccProjectPhotos(env, url.searchParams.get("project") ?? "", 60);
           return json({ photos: list.map((x) => ({ id: x.id, thumb: CC.photoUrl(x, "thumb"), sizes: (x.uris ?? []).map((u) => u.type), note: x.description?.plain_text_content ?? "", taken: x.captured_at ?? null })).filter((x) => x.thumb) });
-        }
-        // The scoreboard inside the app: its page, and its own read of Jobber (a dry run unless write=1).
-        if (p === "/admin/dash/sbd") return json(await (await import("./sbd/board")).board(env));
-        if (p === "/admin/dash/sbd-sync") {
-          const q = url.searchParams;
-          return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1" }));
         }
         if (p === "/admin/dash/reports") return json({ reports: await R.listReports(env) });
         if (p === "/admin/dash/card-learn") return json(await (await import("./quotelearn")).learnSummary(env));
