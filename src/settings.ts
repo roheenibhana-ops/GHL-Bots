@@ -128,6 +128,8 @@ export const CONNECTORS: Connector[] = [
     fields: [{ env: "COMPANYCAM_TOKEN", label: "Access token", ph: "CompanyCam access token", secret: true }] },
   { id: "scoreboard", title: "Santa's Lights scoreboard", name: "Scoreboard", need: false, help: "The ingest secret the scoreboard Zaps send (INGEST_SECRET in the scoreboard's Supabase project, Edge Functions, Secrets). With it, the app sends new leads, quotes, sales and installs to the scoreboard as they happen. Without it, the scoreboard's own Refresh from Jobber still picks them up.",
     fields: [{ env: "SCOREBOARD_INGEST_SECRET", label: "Ingest secret", ph: "Scoreboard ingest secret", secret: true }] },
+  { id: "google", title: "Google reviews", name: "Google", need: false, help: "A Google Maps Platform key with the Places API (New) switched on, from console.cloud.google.com under APIs and Services, Credentials. With it the scoreboard reads the Santa's Lights review count once a day.",
+    fields: [{ env: "GOOGLE_PLACES_KEY", label: "Google API key", ph: "AIza...", secret: true }] },
   { id: "quo", title: "Phone system (Quo)", name: "Quo", need: false, help: "In Quo go to Workspace Settings, then API, and generate a key (owner or admin only). The app only reads from Quo: it copies texts and call transcripts into GoHighLevel.",
     fields: [{ env: "QUO_API_KEY", label: "Quo API key", ph: "Quo API key", secret: true }] },
 ];

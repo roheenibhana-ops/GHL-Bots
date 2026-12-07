@@ -321,6 +321,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
  .tabs button{border:0;background:none;color:var(--mute);font-size:10.5px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;flex:0 0 70px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .tabs button.on{color:var(--brand)}.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 }
+.kiosk{max-width:1280px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}.kiosk.tv{max-width:none;padding:0}.kiosk-h{display:flex;align-items:baseline;gap:12px;margin:4px 0 16px;font-size:20px}.kiosk-h span{color:var(--mute);font-size:15px}
 </style></head><body>
 <div class="gate" id="gate"><div class="card"><div class="logo" style="justify-content:center"><i>P</i>The Partridge Standard</div>
 <div style="color:var(--mute)">Enter your admin token to open the control panel.</div>
@@ -344,15 +345,16 @@ function $(i){return document.getElementById(i)}
 function el(tag,cls,txt,kids){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;(kids||[]).forEach(function(k){if(k)e.appendChild(k)});return e}
 function svg(n){var s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.innerHTML=ICON[n];return s}
 function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none'},2800)}
-function api(path,body){var o={headers:{'Authorization':'Bearer '+T,'Content-Type':'application/json'}};if(body!==undefined){o.method='POST';o.body=JSON.stringify(body)}
- return fetch(path,o).then(function(r){return r.json().then(function(j){if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})})}
+var KIOSK=location.pathname.match(/^\/board\/([a-z]+)\/([a-f0-9]+)$/);
+function api(path,body){var o={headers:{'Authorization':'Bearer '+T,'Content-Type':'application/json'}};if(KIOSK){path=path.replace('/admin/dash/sbd/','/board/api/'+KIOSK[1]+'/'+KIOSK[2]+'/');o={headers:{'Content-Type':'application/json'}}}if(body!==undefined){o.method='POST';o.body=JSON.stringify(body)}
+ return fetch(path,o).then(function(r){return r.json().then(function(j){if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})})}
 function ago(iso){var s=(Date.now()-new Date(iso).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
 function lock(){sessionStorage.removeItem('t');T='';$('app').style.display='none';$('gate').classList.add('on');clearInterval(timer)}
 function nav(){var n=$('nav'),tb=$('tabs');n.textContent='';tb.textContent='';var grp='';VIEWS.forEach(function(v){
  if(v[2]!==grp){if(grp==='How it is going'){var sl=el('a','nav');sl.id='sblink';sl.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';sl.target='_blank';sl.rel='noopener';sl.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';sl.appendChild(document.createTextNode('Old scoreboard'));n.appendChild(sl)}grp=v[2];n.appendChild(el('div','navh',grp))}
  var b=el('button','nav'+(v[0]===view?' on':''),null,[svg(v[0]),el('span',null,v[1])]);b.title=v[1];if(v[0]==='inbox'&&pendingCount)b.appendChild(el('b',null,String(pendingCount)));b.onclick=function(){go(v[0])};n.appendChild(b);
  var t=el('button',v[0]===view?'on':'',null,[svg(v[0]),el('span',null,v[1]==='Approvals'?'Approve':v[1]==='Practice chat'?'Practice':v[1])]);t.onclick=function(){go(v[0])};tb.appendChild(t)})}
-function go(v){document.body.classList.toggle('mini',v==='agents');view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();var vw=VIEWS.filter(function(x){return x[0]===v})[0]||[0,'',''];$('title').textContent=(vw[2]==='Scoreboard'?'Scoreboard: ':'')+vw[1];render()}
+function go(v){document.body.classList.toggle('mini',v==='agents'||v==='score'||v.indexOf('sb')===0);view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();var vw=VIEWS.filter(function(x){return x[0]===v})[0]||[0,'',''];$('title').textContent=(vw[2]==='Scoreboard'?'Scoreboard: ':'')+vw[1];render()}
 function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true';
  var sending=s.SENDING_ENABLED==='true'&&Number(s.DAILY_CAP)>0;
  var txt,cls;if(pa){txt='Paused';cls='bd'}else if(s.BOT_MODE==='live'){txt=sending?'Live and sending':'Live';cls='ok'}else if(s.BOT_MODE==='test'){txt='Test mode';cls='wr'}else{txt='Bot is off';cls='bl'}
@@ -1345,5 +1347,13 @@ $('theme').onclick=function(){var t=document.documentElement.getAttribute('data-
 function start(){$('gate').classList.remove('on');$('app').style.display='grid';seg();go(view)}
 $('enter').onclick=function(){var v=$('tok').value.trim();if(!v)return;T=v;$('gerr').textContent='';api('/admin/dash/overview').then(function(){sessionStorage.setItem('t',T);start()}).catch(function(e){$('gerr').textContent=e.message==='Wrong token'?'That token is not right.':e.message;lock()})};
 $('tok').onkeydown=function(e){if(e.key==='Enter')$('enter').onclick()};
-if(T){api('/admin/dash/overview').then(start).catch(function(){lock()})}else{lock()}
+var KVIEWS={tv:['Warehouse screen',[['prod','screen']]],slips:['Yellow slips',[['prod','slips']]],sales:['Sales scoreboard',[['sales','rep']]],marketing:['Marketing',[['mkt','channels'],['mkt','leadsources'],['mkt','newleads'],['sales','products']]],sources:['Lead sources',[['mkt','leadsources']]]};
+function kiosk(){$('gate').classList.remove('on');$('app').style.display='none';var kv=KVIEWS[KIOSK[1]];var w=el('div','kiosk'+(KIOSK[1]==='tv'?' tv':''));document.body.appendChild(w);
+ if(!kv){w.appendChild(el('div','empty','This link does not open anything.'));return}document.title='Santa\'s Lights: '+kv[0];
+ var tabs=kv[1].map(function(x){return SBT[x[0]].filter(function(t){return t.k===x[1]})[0]}).filter(Boolean);if(!tabs.length){w.appendChild(el('div','empty','This screen is not available.'));return}
+ if(KIOSK[1]!=='tv')w.appendChild(el('div','kiosk-h',null,[el('b',null,'Santa\'s Lights'),el('span',null,kv[0])]));
+ var bar=el('div','seg sb-tabs'),body=el('div'),cur=0;if(tabs.length>1)w.appendChild(bar);w.appendChild(body);
+ function draw(){bar.textContent='';tabs.forEach(function(t,i){var b=el('button',i===cur?'on':'',t.l);b.onclick=function(){cur=i;draw()};bar.appendChild(b)});var nb=el('div');w.replaceChild(nb,body);body=nb;try{tabs[cur].fn(body)}catch(e){body.appendChild(el('div','empty',e.message))}}
+ draw()}
+if(KIOSK){window.addEventListener('load',kiosk)}else if(T){api('/admin/dash/overview').then(start).catch(function(){lock()})}else{lock()}
 </script><script src="/dashboard/sbd.js"></script></body></html>`;

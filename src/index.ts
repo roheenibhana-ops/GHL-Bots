@@ -47,9 +47,29 @@ export default {
     if (offLimits(url.hostname, url.pathname)) return new Response("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     // The control panel page is static. Everything else sees the settings you changed on the dashboard.
     if (url.pathname === "/dashboard/sbd.js") return new Response((await import("./sbd/page")).SBD_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });
+    // One scoreboard screen on its own link, no login: the page is the dashboard's, and the key in the link is checked on every call it makes.
+    if (/^\/board\/[a-z]+\/[a-f0-9]+$/.test(url.pathname)) return new Response(DASH_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" } });
     if (url.pathname === "/dashboard") return new Response(DASH_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     const rawEnv = env;
     if (!["/health", "/sim", "/app", "/stats"].includes(url.pathname)) env = await applySettings(env);
+    if (url.pathname.startsWith("/board/api/")) {
+      const [view, key, group, name] = url.pathname.slice("/board/api/".length).split("/");
+      const L = await import("./sbd/links");
+      try {
+        if (!(await L.keyOk(env, view ?? "", key ?? ""))) return json({ error: "This link no longer works. Ask for the new one." }, 401);
+        if (!L.linkAllows(view, req.method, group ?? "", name ?? "")) return json({ error: "This link cannot do that." }, 403);
+        const h = await (await import("./sbd/api")).sbdHandler(group, name);
+        return h ? json(await h(env, req, url)) : json({ error: "not found" }, 404);
+      } catch (e) { return json({ error: (e as Error).message }, 500); }
+    }
+    // Yellow slips from the Word tracker (a Microsoft flow), with the key shown on the Share links tab.
+    if (url.pathname === "/hooks/sbd/slip") {
+      const L = await import("./sbd/links");
+      try {
+        if (!(await L.keyOk(env, L.FEED, req.headers.get("x-ingest-secret") ?? ""))) return json({ error: "unauthorized" }, 401);
+        return json(await (await import("./sbd/api_ops")).slipIngest(env, req, url));
+      } catch (e) { return json({ error: (e as Error).message }, 400); }
+    }
     if (url.pathname.startsWith("/admin/dash/")) {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const r = await handleDash(req, env, url, rawEnv);
@@ -1055,6 +1075,8 @@ export default {
       return;
     }
     // The scoreboard reads Jobber on its own run, one kind of record each quarter hour.
+    // Google reviews, read once a day just before midnight Pacific.
+    if (event.cron === "7,22,37,52 * * * *" && new Date(event.scheduledTime).getUTCHours() === 7 && new Date(event.scheduledTime).getUTCMinutes() === 52) await (await import("./sbd/reviews")).reviewsNow(env).catch(() => undefined);
     if (event.cron === "7,22,37,52 * * * *") { await (await import("./sbd/run")).sbdCron(env, new Date(event.scheduledTime).getUTCMinutes()).catch(() => undefined); return; }
     if (event.cron === "5,15,25,35,45,55 * * * *") { await (await import("./agentlive")).agentCron(env).catch(() => undefined); return; }
     await sendQueuedReplies(env).catch(() => undefined); // bot replies held overnight

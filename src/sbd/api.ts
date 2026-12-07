@@ -7,6 +7,7 @@ const GROUPS: Record<string, () => Promise<{ handlers: Record<string, Handler> }
   plan: () => import("./api_plan"),
   marketing: () => import("./api_marketing"),
   ops: () => import("./api_ops"),
+  links: () => import("./links"),
 };
 
 export async function sbdHandler(group: string, name: string): Promise<Handler | null> {

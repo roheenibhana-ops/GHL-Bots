@@ -26,7 +26,7 @@ export const newReviews = (previous: number | null, total: number): number => (p
 export async function snapshotReviews(d: ReviewDeps): Promise<ReviewResult> {
   const placeId = String(d.placeId ?? "").trim();
   if (!placeId) return { ok: false, skipped: "Add the Google Place ID in Goals and settings first." };
-  if (!d.apiKey) return { ok: false, skipped: "The Google key is not set (GOOGLE_PLACES_KEY, a secret in Cloudflare)." };
+  if (!d.apiKey) return { ok: false, skipped: "The Google key is not set. Add it in Settings, under Connections, Google reviews." };
   const doFetch = d.fetchFn ?? ((url, init) => fetch(url, init));
   let body: { rating?: number; userRatingCount?: number; error?: { message?: string } };
   try {
