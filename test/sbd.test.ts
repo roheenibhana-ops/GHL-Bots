@@ -38,3 +38,6 @@ it("counts a quote approved without being emailed as a quote sent, the way Jobbe
   // A draft that was never sent and never approved is still not a quote sent.
   expect(quoteRows({ quoteNumber: 1502, quoteStatus: "draft", createdAt: "2026-10-20T18:00:00Z", amounts: { total: 900 } })).toEqual([]);
 });
+it("keeps a quote's total below zero as Jobber has it", () => {
+  expect(quoteRows({ quoteNumber: 1812, quoteStatus: "archived", sentAt: "2026-11-01T18:00:00Z", amounts: { total: -189 } })[0].value).toBe(-189);
+});

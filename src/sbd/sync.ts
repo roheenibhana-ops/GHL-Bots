@@ -215,7 +215,9 @@ export function quoteRows(q: {
   // A quote approved without ever being emailed from Jobber (agreed in person or by phone) has no sent date. Jobber's own
   // Salesperson performance report counts it as a sent quote, so it counts here too, on the day it was made (owner, 2026-12-07).
   const asSent = sent ?? (isSold ? createdAt ?? approvedAt ?? iso(q.transitionedAt) : null);
-  if (asSent) out.push(row("quote", id, asSent, { client_id, returning_customer, value: money(q.amounts?.total), quote_status: q.quoteStatus ?? null }));
+  // A quote's own total is kept as Jobber has it, even below zero (a credit), so quote value adds up to Jobber's report.
+  const quoted = Number(q.amounts?.total);
+  if (asSent) out.push(row("quote", id, asSent, { client_id, returning_customer, value: Number.isFinite(quoted) ? Math.round(quoted * 100) / 100 : 0, quote_status: q.quoteStatus ?? null }));
 
   if (isSold) {
     const value = money(q.amounts?.total);
