@@ -259,7 +259,7 @@ textarea.big{width:100%;min-height:380px;margin-top:12px;border:1px solid var(--
 @media(max-width:820px){.cg-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.cg-x{grid-template-columns:minmax(0,1fr)}.cg-bar{grid-template-columns:110px minmax(0,1fr) 40px}}
 .sb-lab{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
 .sb-hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:26px;align-items:center;padding:24px}
-.sb-top{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.sb-hd{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .sb-big{font-size:56px;font-weight:800;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums;margin-top:12px}.sb-big small{font-size:18px;font-weight:600;color:var(--mute);letter-spacing:0;margin-left:10px}
 .sb-bar{position:relative;height:16px;border-radius:99px;background:var(--bg);margin:18px 0 8px}.sb-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--brand)}.sb-bar.orange i{background:var(--warn)}.sb-bar.red i{background:var(--bad)}.sb-bar b{position:absolute;top:-6px;bottom:-6px;width:3px;margin-left:-1px;border-radius:2px;background:var(--ink)}
 .sb-scale{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--mute)}
@@ -328,7 +328,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
 <aside class="side"><div class="logo"><i>P</i>The Partridge Standard</div><div id="nav"></div><div class="spacer"></div>
 <button class="nav" id="lock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Lock</button></aside>
 <div class="main"><div class="top"><h1 id="title">Overview</h1><div class="seg" id="seg"></div><span class="pill ok" id="status"><i></i>Loading</span><span class="spacer"></span>
-<a class="btn sb-top" href="https://santas-lights-scoreboard.roheeni-bhana.workers.dev/" target="_blank" rel="noopener">Scoreboard</a><button class="btn theme" id="theme" title="Switch light or dark"></button><button class="btn" id="refresh">Refresh</button><button class="btn dng" id="panic">Pause everything</button></div>
+<a class="btn sb-top" href="https://santas-lights-scoreboard.roheeni-bhana.workers.dev/" target="_blank" rel="noopener">Old scoreboard</a><button class="btn theme" id="theme" title="Switch light or dark"></button><button class="btn" id="refresh">Refresh</button><button class="btn dng" id="panic">Pause everything</button></div>
 <div class="page" id="page"></div></div></div>
 <div class="tabs" id="tabs"></div><div class="toast" id="toast"></div>
 <script>
@@ -375,12 +375,12 @@ function vScore(p){
   var bar=el('div','sb-bar '+r.status);var fill=el('i');fill.style.width=Math.max(0,Math.min(100,r.pct*100))+'%';var mark=el('b');mark.style.left=Math.min(100,r.seasonShare*100)+'%';mark.title='Where the calendar says the season should be';bar.appendChild(fill);bar.appendChild(mark);
   var side=el('div','sb-side',null,[el('div',null,null,[el('b',null,sbMoney(r.remaining)),el('span',null,'to go')]),el('div',null,null,[el('b',null,sbMoney(r.dailyPace)),el('span',null,'needed per day')]),el('div',null,null,[el('b',null,String(r.daysLeft)),el('span',null,'days left')]),el('div',null,null,[el('b',null,sbMoney(r.booked)),el('span',null,'sold, not finished yet')])]);
   var big=el('div','sb-big',sbMoney(r.installed));big.appendChild(el('small',null,'of '+sbMoney(r.goal)));
-  p.appendChild(el('div','card sb-hero',null,[el('div',null,null,[el('div','sb-top',null,[el('div','sb-lab','Work completed this season'),el('span','tag '+tone,r.statusText)]),big,bar,el('div','sb-scale',null,[el('span',null,Math.round(r.pct*100)+'% of goal'),el('span',null,'Marker: the calendar says '+Math.round(r.seasonShare*100)+'%')])]),side]));
+  p.appendChild(el('div','card sb-hero',null,[el('div',null,null,[el('div','sb-hd',null,[el('div','sb-lab','Work completed this season'),el('span','tag '+tone,r.statusText)]),big,bar,el('div','sb-scale',null,[el('span',null,Math.round(r.pct*100)+'% of goal'),el('span',null,'Marker: the calendar says '+Math.round(r.seasonShare*100)+'%')])]),side]));
   function k(lab,n,line,tg,tcls){return el('div','card sb-k',null,[el('div','sb-lab',lab),el('div','n',n),el('div','l',line),tg?el('span','tag '+(tcls||''),tg):null])}
   var g=el('div','grid g4');g.style.marginTop='16px';
-  g.appendChild(k('Close rate',sbPct(c.rate),sbNum(c.jobs)+' sold of '+sbNum(c.quotes)+' quotes. Goal '+c.goal+'%.',c.ok?'At or above goal':'Below goal',c.ok?'g':'r'));
+  g.appendChild(k('Close rate',sbPct(c.rate),sbNum(c.jobs)+' sold of '+sbNum(c.quotes)+' quotes since '+sbDay(d.settings.sales_start)+'. Goal '+c.goal+'%.',c.ok?'At or above goal':'Below goal',c.ok?'g':'r'));
   var ch=a.change!=null&&a.lastJobs>=5?(Math.abs(a.change)<0.01?'Level with last season':(a.change>=0?'Up ':'Down ')+Math.abs(Math.round(a.change*100))+'% on last season'):null;
-  g.appendChild(k('Average job',a.jobs?sbMoney(a.value):'-',a.jobs?sbMoney(a.revenue)+' sold across '+sbNum(a.jobs)+' jobs.'+(a.lastJobs?' Last season '+sbMoney(a.lastValue)+'.':''):'No jobs sold yet this season.',ch,a.change>-0.01?'g':'r'));
+  g.appendChild(k('Average job',a.jobs?sbMoney(a.value):'-',a.jobs?sbMoney(a.revenue)+' sold across '+sbNum(a.jobs)+' jobs since '+sbDay(d.settings.sales_start)+'.'+(a.lastJobs?' Last season '+sbMoney(a.lastValue)+'.':''):'No jobs sold yet this season.',ch,a.change>-0.01?'g':'r'));
   g.appendChild(k('Labor rate',l.tracked?sbPct(l.rate):'Not tracked',l.tracked?sbMoney(l.labor)+' labor on '+sbMoney(l.costed)+' of jobs with timesheets. Target '+l.target+'% or less.':'Fills in as crews log time in Jobber.',l.tracked?(l.ok?'Within target':'Over target'):null,l.ok?'g':'r'));
   g.appendChild(k('Margin',m.tracked?sbPct(m.pct):'Not tracked',m.tracked?sbMoney(m.profit)+' profit on '+sbMoney(m.revenue)+' of jobs with costs.':'Needs finished jobs with timesheets or costs.'));
   g.appendChild(k('Backlog',b.days.toFixed(1)+' days',sbMoney(b.dollars)+' of work still to finish, at '+sbMoney(b.capacity)+' a day.',b.message,b.ok?'g':'o'));
@@ -390,11 +390,11 @@ function vScore(p){
   g.appendChild(k('Install speed',jt.hours!=null?jt.hours.toFixed(1)+' hrs':'Not tracked',jt.hours!=null?'Typical hours per person on a job, '+jt.jobs+' jobs.'+(kinds.length?' '+kinds.join(', ')+'.':''):'Shows once finished jobs have timesheets.',jt.recentJobs?'Last 14 days '+jt.recentHours.toFixed(1)+' hrs':null));
   p.appendChild(g);
   var fun=el('div','sb-fun');function step(n,lab,conv){fun.appendChild(el('div','sb-st',null,[el('b',null,n),el('span',null,lab),el('em',null,conv||'')]))}
-  step(sbNum(st.leads),'New clients','');step(sbNum(st.quotes),'Quotes sent',st.leads?Math.round(st.quotes/st.leads*100)+'% of new clients':'');step(sbNum(st.jobs),'Jobs sold',st.quotes?Math.round(st.jobs/st.quotes*100)+'% of quotes':'');step(sbMoney(st.revSold),'Revenue sold',st.jobs?sbMoney(st.revSold/st.jobs)+' a job':'');step(sbMoney(st.payments),'Payments received',st.revSold?Math.round(st.payments/st.revSold*100)+'% of sold':'');
+  var si=(d.periods||{}).inn||{quotes:0,jobs:0,revSold:0,payments:0};step(sbNum(st.leads),'New clients','');step(sbNum(si.quotes),'Quotes sent','');step(sbNum(si.jobs),'Jobs sold',si.quotes?Math.round(si.jobs/si.quotes*100)+'% of quotes':'');step(sbMoney(si.revSold),'Revenue sold',si.jobs?sbMoney(si.revSold/si.jobs)+' a job':'');step(sbMoney(si.payments),'Payments received','');
   var foot=el('div','sb-foot');function fb(lab,val){var x=el('span',null,lab+' ');x.appendChild(el('b',null,val));foot.appendChild(x)}
   fb('New clients today',String(rl.today||0));fb('Since Saturday',String(rl.sinceSaturday||0));if(d.budget>0){fb('Marketing budget',sbMoney(d.budget));if(st.leads)fb('Budget per new client',sbMoney(d.budget/st.leads))}
-  var fc=el('div','card',null,[el('h3',null,'This season, start to finish'),fun,foot]);fc.style.marginTop='16px';p.appendChild(fc);
-  var two=el('div','grid g2');two.style.marginTop='16px';
+  var fc=el('div','card',null,[el('h3',null,'This season, '+sbDay(d.settings.season_start)+' to today'),fun,foot]);fc.style.marginTop='16px';p.appendChild(fc);
+  var two=el('div','grid');two.style.marginTop='16px';
   var reps=el('div','card');var rh=el('div','sb-h',null,[el('h3',null,'Sales team')]);var sg=el('div','seg');rh.appendChild(sg);reps.appendChild(rh);var rb=el('div','sb-tw');reps.appendChild(rb);
   function drawReps(){sg.textContent='';[['week','This week'],['season','Season'],['year','Year']].forEach(function(x){var bt=el('button',SBR===x[0]?'on':'',x[1]);bt.onclick=function(){SBR=x[0];drawReps()};sg.appendChild(bt)});
    rb.textContent='';var list=d.reps[SBR]||[];if(!list.length){rb.appendChild(el('div','empty','Nothing sold or quoted in this stretch yet.'));return}
@@ -411,7 +411,7 @@ function vScore(p){
   pc.appendChild(el('div','sb-tw',null,[el('table','sb-t',null,[el('thead',null,null,[el('tr',null,null,[el('th',null,''),hd('Out of season',P.out),hd('In season',P.inn),hd('Year to date',P.year)])]),pb])]));two.appendChild(pc);
   p.appendChild(two);
   var sy=(d.syncs||[]).map(function(x){return x.what+' '+ago(x.at)+(x.errors?' (had a problem)':'')}).join(', ');
-  var note=el('div','sb-note','Read straight from Jobber'+(sy?': '+sy:'')+'. This page runs beside the old scoreboard until the numbers are proven to match. ');var ol=el('a',null,'Open the old scoreboard');ol.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';ol.target='_blank';ol.rel='noopener';note.appendChild(ol);p.appendChild(note);
+  var note=el('div','sb-note','Santa\'s Lights only. Read straight from Jobber'+(sy?': '+sy:'')+'. This page runs beside the old scoreboard until the numbers are proven to match. ');var ol=el('a',null,'Open the old scoreboard');ol.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';ol.target='_blank';ol.rel='noopener';note.appendChild(ol);p.appendChild(note);
  }).catch(function(e){p.textContent='';p.appendChild(el('div','empty',e.message))})}
 function kpi(n,l,tone){return el('div','card kpi',null,[el('div','n',String(n)),el('div','l',l)])}
 function who(r){return (r.name||'C').charAt(0).toUpperCase()}
