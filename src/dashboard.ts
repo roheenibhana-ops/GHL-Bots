@@ -347,7 +347,11 @@ function svg(n){var s=document.createElementNS('http://www.w3.org/2000/svg','svg
 function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';setTimeout(function(){t.style.display='none'},2800)}
 var KIOSK=location.pathname.match(/^\/board\/([a-z]+)\/([a-f0-9]+)$/);
 function api(path,body){var o={headers:{'Authorization':'Bearer '+T,'Content-Type':'application/json'}};if(KIOSK){path=path.replace('/admin/dash/sbd/','/board/api/'+KIOSK[1]+'/'+KIOSK[2]+'/');o={headers:{'Content-Type':'application/json'}}}if(body!==undefined){o.method='POST';o.body=JSON.stringify(body)}
- return fetch(path,o).then(function(r){return r.json().then(function(j){if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})})}
+ var tries=0;
+ // Cloudflare now and then answers with an error page, not data. A read is tried again twice by itself; a save or send never is, so nothing happens twice.
+ function go(){return fetch(path,o).then(function(r){return r.text().then(function(t){var j;try{j=JSON.parse(t)}catch(e){if(body===undefined&&tries<2){tries++;return new Promise(function(ok){setTimeout(ok,1500*tries)}).then(go)}throw new Error(body===undefined?'The server was busy and did not answer. Press Refresh to try again.':'The server was busy and did not answer. Check whether it went through before trying again.')}return fin(r,j)})})}
+ return go();
+ function fin(r,j){return Promise.resolve(j).then(function(j){if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})}}
 function ago(iso){var s=(Date.now()-new Date(iso).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
 function lock(){sessionStorage.removeItem('t');T='';$('app').style.display='none';$('gate').classList.add('on');clearInterval(timer)}
 function nav(){var n=$('nav'),tb=$('tabs');n.textContent='';tb.textContent='';var grp='';VIEWS.forEach(function(v){
