@@ -53,3 +53,29 @@ export const handlers: Record<string, Handler> = {
     return owedView(all, today());
   },
 };
+
+/** Plain lists straight from Jobber, for checking the stored scoreboard rows against the source. Read only, admin only. */
+const RAW: Record<string, { field: string; type: string; nodes: string }> = {
+  quotes: { field: "quotes", type: "QuoteFilterAttributes", nodes: "quoteNumber quoteStatus createdAt sentAt transitionedAt salesperson{ name{ full } } amounts{ total } client{ id } lastTransitioned{ approvedAt convertedAt }" },
+  jobs: { field: "jobs", type: "JobFilterAttributes", nodes: "jobNumber jobStatus jobType createdAt startAt endAt completedAt total salesperson{ name{ full } } client{ id } quote{ quoteNumber }" },
+  payments: { field: "paymentRecords", type: "PaymentRecordFilterAttributes", nodes: "id amount entryDate adjustmentType client{ id }" },
+  clients: { field: "clients", type: "ClientFilterAttributes", nodes: "id createdAt leadSource name isLead isArchived" },
+  invoices: { field: "invoices", type: "InvoiceFilterAttributes", nodes: "invoiceNumber invoiceStatus issuedDate dueDate createdAt amounts{ total invoiceBalance paymentsTotal } client{ id }" },
+};
+handlers.raw = async (env, _req, url) => {
+  const spec = RAW[url.searchParams.get("type") ?? ""];
+  if (!spec) return { error: `type must be one of ${Object.keys(RAW).join(", ")}` };
+  const filter = JSON.parse(url.searchParams.get("filter") ?? "{}");
+  const gql = sbdGql(env);
+  let after: string | null = url.searchParams.get("after");
+  const nodes: Row[] = [];
+  const stop = Date.now() + 20_000;
+  for (let page = 0; page < 12; page++) {
+    const r = (await gql(`query($after:String,$filter:${spec.type}){ ${spec.field}(first:50,after:$after,filter:$filter){ nodes{ ${spec.nodes} } pageInfo{ hasNextPage endCursor } } }`, { after, filter })) as { data?: any; errors?: any[] };
+    if (r.errors || !r.data?.[spec.field]) return { error: JSON.stringify(r.errors ?? "no data").slice(0, 400), nodes, after };
+    nodes.push(...r.data[spec.field].nodes);
+    after = r.data[spec.field].pageInfo.hasNextPage ? r.data[spec.field].pageInfo.endCursor : null;
+    if (!after || Date.now() > stop) break;
+  }
+  return { nodes, after };
+};
