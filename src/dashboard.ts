@@ -388,7 +388,7 @@ function sbTable(heads,rows,foot){var tb=el('tbody');function cells(r,tag){retur
  if(foot)kids.push(el('tfoot',null,null,[el('tr',null,null,foot.map(function(c){return el('td',null,c==null?'':String(c))}))]));return el('div','sb-tw',null,[el('table','sb-t',null,kids)])}
 function sbBar(v,top){var bi=el('i');bi.style.width=Math.round((Number(v)||0)/(top||1)*70)+'px';return {hi:1,v:el('div','sb-rev',null,[bi,el('span',null,sbMoney(v))])}}
 function sbK(lab,n,line,tg,tcls){return el('div','card sb-k',null,[el('div','sb-lab',lab),el('div','n',n),el('div','l',line),tg?el('span','tag '+(tcls||''),tg):null])}
-sbTab('today','board','Scoreboard',function(p){sbPage(sbToday)(p)},0);sbTab('sales','team','Sales team',function(p){sbPage(sbSales)(p)},0);sbTab('mkt','sources','Lead sources',function(p){sbPage(sbMkt)(p)},10);sbTab('prod','numbers','Production numbers',function(p){sbPage(sbProd)(p)},0);sbTab('goals','settings','Settings',function(p){sbPage(sbGoals)(p)},10);
+sbTab('today','board','Scoreboard',function(p){sbPage(sbToday)(p)},0);sbTab('sales','team','Season totals',function(p){sbPage(sbSales)(p)},30);sbTab('prod','numbers','Production numbers',function(p){sbPage(sbProd)(p)},0);
 function sbToday(p,d){
   var s=d.score,r=s.revenue,c=s.close,l=s.labor,m=s.margin,a=s.avgJob,b=s.backlog,v=s.reviews,ret=s.returning,st=s.strip,jt=d.jobTime||{},rl=s.recentLeads||{};
   var tone={green:'g',orange:'o',red:'r'}[r.status]||'';
