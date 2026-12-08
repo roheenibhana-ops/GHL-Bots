@@ -428,7 +428,7 @@ const OPEN_QUOTE = ["draft", "awaiting_response", "changes_requested"];
 type AfterOut = { looked: number; written: number; stopped: number; why: string[]; drafts?: { who: string; text: string }[] };
 
 /** The last checks and the text itself, shared by both aftercare agents. Returns what happened in a few words. */
-async function aftercareText(env: Env, jc: JClient, kind: string, situation: string, mode: AgentMode, dry: boolean, out: AfterOut): Promise<"stop" | "wait" | "written"> {
+async function aftercareText(env: Env, jc: JClient, kind: string, situation: string, mode: AgentMode, dry: boolean, out: AfterOut, now = Date.now()): Promise<"stop" | "wait" | "written"> {
   const c = credsFor(env, "dunzo");
   const phone = normalizePhone(jc.phones.find((x) => x.primary)?.number ?? jc.phones[0]?.number ?? "");
   if (!phone) { out.why.push("no mobile number in Jobber"); return "stop"; }
@@ -439,7 +439,7 @@ async function aftercareText(env: Env, jc: JClient, kind: string, situation: str
   if (await had(env, ct.id, kind, 150)) { out.why.push("already followed up"); return "stop"; }
   const th = await thread(c, ct.id);
   // Someone is talking to them this week: leave it, and look again tomorrow.
-  if (th.some((m) => Date.now() - at(m) < 7 * DAY)) { out.why.push("in a conversation this week"); return "wait"; }
+  if (th.some((m) => now - at(m) < 7 * DAY)) { out.why.push("in a conversation this week"); return "wait"; }
   const text = await writeText(env, "dunzo", situation, lines(th));
   if (!text) { out.why.push("the writer chose to send nothing"); return "stop"; }
   if (dry) { (out.drafts ??= []).push({ who: ct.firstName || "customer", text }); return "written"; }
@@ -475,7 +475,7 @@ export async function upgradeFollowups(env: Env, max = 2, dry = false, now = Dat
       const took = q.lineItems.nodes.map((l) => l.name).filter((n) => !left.includes(n) && boughtLines(q.lineItems.nodes, q.amounts.subtotal)?.includes(n));
       const found = (rc.card?.recommendations ?? []).filter((r) => r.why && r.why.length > 3).map((r) => `${r.area}: ${r.why}`).slice(0, 5).join("; ");
       const situation = `SITUATION: ${q.client.firstName || "This customer"} had us out about ${Math.round((now - approved) / DAY)} days ago and got their Dunzo Health Report Card. They went ahead with: ${took.join(", ") || "part of the quote"}. They left these for later: ${left.join(", ")}.${found ? ` What the crew wrote on the card: ${found}.` : ""} This is the one and only check in about what they left. Name the thing they left and what the crew saw on their house, ask if they want us to sort it, and make it easy to say not now. Do not mention a price.`;
-      const r = await aftercareText(env, q.client, "upgrade", situation, mode, dry, out);
+      const r = await aftercareText(env, q.client, "upgrade", situation, mode, dry, out, now);
       if (r === "written") { out.written++; stopIt(); out.stopped--; } else if (r === "stop") stopIt();
     } catch (e) { out.why.push(`${rc.project_name}: ${(e as Error).message.slice(0, 80)}`); }
   }
@@ -503,7 +503,7 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
       if (!clean) { out.why.push(`job ${j.jobNumber}: not a clean`); stopIt(); continue; }
       if (!quietSince(j, j.client.jobs.nodes)) { out.why.push(`job ${j.jobNumber}: something done or booked since, or on a plan`); stopIt(); continue; }
       const situation = `SITUATION: we did ${clean.toLowerCase()} for ${j.client.firstName || "this customer"} about six months ago and nothing has been booked since. This is the one six month reminder. Say it has been about six months since we did it, that it is about due again, and ask if they would like us to come back out. Easy to say not now. Do not mention a price or a date.`;
-      const r = await aftercareText(env, j.client, "clean", situation, mode, dry, out);
+      const r = await aftercareText(env, j.client, "clean", situation, mode, dry, out, now);
       if (r === "written") { out.written++; stopIt(); out.stopped--; } else if (r === "stop") stopIt();
     } catch (e) { out.why.push(`job ${j.jobNumber}: ${(e as Error).message.slice(0, 80)}`); }
   }
