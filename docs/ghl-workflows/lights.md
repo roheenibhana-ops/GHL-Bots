@@ -66,3 +66,20 @@ Created, so whether a move into New Lead starts it is not confirmed.
 
 Not visible: the tags on the other four branches (taken as the same pattern), the Update opportunity under Opportunity Not Found and under None, and the full
 stage name in Find opportunity.
+
+## 03A. Update Pipeline When A Booking Is Made - Lights (published), read 2026-12-08
+
+Four triggers, any of them:
+- Appointment Status: event type Normal, status confirmed, calendar "Clark's Walkthrough" (contact only).
+- Appointment Status (a copy): event type Normal, contact only, calendar not opened (presumably "Austen's Walkthrough").
+- Customer Booked Appointment: contact only, calendar "Austen's Walkthrough".
+- Customer Booked Appointment: contact only, calendar "Clark's Walkthrough".
+
+1. Find Opportunity: the most recently created one in the Christmas Lighting pipeline (any stage).
+2. Found: Update opportunity to stage Appointment Set (Christmas Lighting Nurture, allowed to move backwards). Ends.
+3. Not found: Create or update opportunity (an action GoHighLevel says it is retiring): pipeline Christmas Lighting Nurture,
+   stage Appointment Set, name = contact full name, source "Web Lead", status open, no duplicates. Then Update opportunity to
+   Appointment Set again. Ends.
+
+Nothing is sent to the customer or the team. It only moves the pipeline.
+Austen's calendar is still a trigger; the sales team is going (owner, 2026-12-08).
