@@ -531,6 +531,34 @@ export default {
       }
       return json({ page, read: (d.contacts ?? []).length, total: d.total ?? null, counts, respelled, list });
     }
+    // Status tag fix for up to 8 contacts a call: the open lead's stage decides, and only the tags that stage has left behind come off.
+    if (url.pathname === "/admin/ghl/tag-fix" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; ids?: string[] };
+      const { removeTags, listOpportunities } = await import("./ghl");
+      const { staleTags } = await import("./flowlive");
+      const { stageIds } = await import("./flowwatch");
+      const { STAGES } = await import("./flows");
+      const a = b.account === "lights" ? "lights" : "dunzo";
+      const creds = credsFor(env, a);
+      const st = await stageIds(env, a);
+      const TAG: Record<string, string> = { "job scheduled": "job scheduled", "job unscheduled": "job unscheduled", "quote sent": "quote sent", "quote approved": "quote approved" };
+      const out: Record<string, string> = {};
+      for (const id of (b.ids ?? []).filter((x) => /^[A-Za-z0-9]{10,40}$/.test(x)).slice(0, 8)) {
+        try {
+          const open = (await listOpportunities(creds, id)).filter((o) => o.pipelineId === STAGES[a].pipeline && o.status === "open");
+          const stage = open.length === 1 ? Object.keys(st).find((k) => st[k] === open[0].pipelineStageId) ?? "" : "";
+          const tag = TAG[stage];
+          if (!tag) { out[id] = open.length ? "left: the lead is in " + (stage || "more than one place") : "left: no open lead"; continue; }
+          const tags = ((await getContact(creds, id)).tags ?? []).map((t) => t.trim().toLowerCase());
+          const off = staleTags(a, tag).filter((t) => tags.includes(t));
+          if (off.length) await removeTags(creds, id, off);
+          if (!tags.includes(tag)) await addTags(creds, id, [tag]);
+          out[id] = `${stage}: ${off.length ? "took off " + off.join(", ") : "nothing to take off"}${tags.includes(tag) ? "" : ", added " + tag}`;
+        } catch (e) { out[id] = "failed: " + (e as Error).message.slice(0, 80); }
+      }
+      return json(out);
+    }
     // Read only: which of up to 30 phones already have a contact in one company's GoHighLevel.
     if (url.pathname === "/admin/ghl/has" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
