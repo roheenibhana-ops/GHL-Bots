@@ -12,7 +12,7 @@ export function classify(rawTags: string[] | undefined, source: Account = "light
   const tags = (rawTags ?? []).map((t) => t.toLowerCase().trim());
   if (source === "dunzo") {
     // Gutter offer to Dunzo's own database. Service tags (gutter cleaning, repair...) only say what they had, so they are not exclusions.
-    if (anyOf(tags, ["job scheduled", "quote approved", "new lead 2026", "new lead 2027", "phone-engaged-positive", "quote-nurture-negative", "newsletter - unsubscribed"])) return "excluded";
+    if (anyOf(tags, ["job scheduled", "job unscheduled", "quote approved", "new lead 2026", "new lead 2027", "phone-engaged-positive", "quote-nurture-negative", "newsletter - unsubscribed"])) return "excluded";
     if (has(tags, "dunzo won")) return "customer";
     if (has(tags, "dunzo lost")) return "lost";
     return "other";
@@ -20,7 +20,7 @@ export function classify(rawTags: string[] | undefined, source: Account = "light
   // Gutter offer to Santa's Lights contacts: exclude anyone already in the gutter pipeline, talking to a human,
   // an active new lead, or a cold Facebook ad lead (their consent was for a different offer).
   if (anyOf(tags, ["gutter cleaning", "gutter repair", "dunzo-gutters", "phone-engaged-positive", "new lead 2026", "new lead 2027", "early bird lights 2026", "facebook funnel leads"])) return "excluded";
-  if (anyOf(tags, ["lights won", "job scheduled", "quote approved"])) return "customer";
+  if (anyOf(tags, ["lights won", "job scheduled", "job unscheduled", "quote approved"])) return "customer";
   if (anyOf(tags, ["lights lost", "dunzo lost"])) return "lost";
   return "other";
 }

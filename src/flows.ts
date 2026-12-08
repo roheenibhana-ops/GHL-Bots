@@ -65,8 +65,8 @@ function forCompany(a: Account): FlowDef[] {
       "Keeps the lead in step when a job's schedule changes in Jobber.",
       { app: "Jobber", title: "A job changes" },
       [{ app: "Filter", title: "Which way did it change?", paths: [
-        { label: "It now has a date", steps: [ghlContact("job scheduled"), ghlStage("Job Scheduled")] },
-        { label: "Its date was removed", steps: [ghlContact("job unscheduled"), ghlStage("Job Unscheduled")] }] }]),
+        { label: "It now has a date", steps: [ghlContact("job scheduled"), { app: "GoHighLevel", title: "Take off the tag job unscheduled" }, ghlStage("Job Scheduled")] },
+        { label: "Its date was removed", steps: [ghlContact("job unscheduled"), { app: "GoHighLevel", title: "Take off the tag job scheduled" }, ghlStage("Job Unscheduled")] }] }]),
     f("job_completed", "Job completed", `${a === "dunzo" ? "Dunzo 2027 - Job Completed Jobber To GHL" : "Santas Lights - Job Completed Jobber To GHL"}`,
       "When a job is closed in Jobber, the contact is tagged so GoHighLevel can follow up.",
       { app: "Jobber", title: "A job is completed" }, [{ ...ghlContact("job closed"), detail: "Name, phone, email and address from Jobber, and the tag job closed. The lead is not moved to another stage." }]),

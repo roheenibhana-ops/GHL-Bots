@@ -97,3 +97,23 @@ Two triggers: Appointment Status, event type Normal, contact mode "any of c… +
 Nothing is sent to the customer or the team.
 Owner, 2026-12-08: the Appointment Cancelled stage was removed because nobody used it and it was clutter. So today a cancelled
 booking does nothing useful: the lead stays in Appointment Set. Dunzo's pipeline still has an Appointment Cancelled stage.
+
+## 04D. Job UnScheduled and ReScheduled - Lights (published), read 2026-12-08
+
+Trigger: Pipeline Stage Changed, in pipeline Christmas Lighting Nurture (any stage).
+
+Condition:
+- Branch "Job Is Scheduled": pipeline stage is a Christmas Lighting Nurture stage (name cut off; by the branch name, Job Scheduled)
+  AND tags include "job unscheduled". Then: Update opportunity to Job Unscheduled (allowed backwards), remove tag "quote approved",
+  remove tag "job unscheduled", remove from workflow.
+- Branch "Job Is UnScheduled": pipeline stage is a Christmas Lighting Nurture stage (name cut off; by the branch name, Job Unscheduled).
+  Then: remove tag "job scheduled", remove from workflow.
+- None: ends.
+
+Nothing is sent to anyone. It is tag and stage housekeeping behind the Zaps.
+Owner, 2026-12-08: after a quote is approved a job can be scheduled then unscheduled many times, so the lead keeps moving
+between the two stages until the job is closed.
+
+In the app: the live flow "Job scheduled or unscheduled" already moves the stage and adds the tag straight from Jobber. From
+2026-12-08 it also takes off the opposite tag, so only the tag for where the job is now is kept. It does not remove "quote
+approved": that tag is one of the ways the promo knows someone is a customer.

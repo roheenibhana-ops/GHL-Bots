@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 8, job_schedule: 8, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -377,6 +377,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const j = d as unknown as JJob;
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
       await addTags(c, id, ["job scheduled"]);
+      await removeTags(c, id, ["job unscheduled"]).catch(() => undefined);
       const moved = await setOppStage(c, id, ids.pipeline, ids.jobScheduled, contactName);
       return `Tagged job scheduled, lead ${moved} (Job Scheduled)`;
     }
@@ -386,6 +387,9 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (!dated && j.jobStatus !== "unscheduled") throw new Error("SKIP: the job is neither scheduled nor unscheduled now");
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
       await addTags(c, id, [dated ? "job scheduled" : "job unscheduled"]);
+      // A job can go back and forth many times before it is closed. Only the tag for where it is now is kept, which is
+      // what the GoHighLevel workflow "Job UnScheduled and ReScheduled" tidied up afterwards.
+      await removeTags(c, id, [dated ? "job unscheduled" : "job scheduled"]).catch(() => undefined);
       const moved = await setOppStage(c, id, ids.pipeline, dated ? ids.jobScheduled : ids.jobUnscheduled, contactName);
       return `Tagged ${dated ? "job scheduled" : "job unscheduled"}, lead ${moved}`;
     }
