@@ -25,8 +25,10 @@ export function sbdGql(env: Env, account: "lights" | "dunzo" = "lights"): Gql {
 }
 
 export type SbdSettings = Record<string, string | number | null>;
-export async function sbdConfig<T>(env: Env, key: string, fallback: T): Promise<T> {
-  const rows = await sb<{ body: T }[]>(env, "GET", `sbd_config?key=eq.${key}&select=body`);
+/** Each company's scoreboard has its own tables: sbd_ for Santa's Lights, sbz_ for Dunzo Gutters. */
+export const sbdPrefix = (account?: "lights" | "dunzo") => (account === "dunzo" ? "sbz_" : "sbd_");
+export async function sbdConfig<T>(env: Env, key: string, fallback: T, account?: "lights" | "dunzo"): Promise<T> {
+  const rows = await sb<{ body: T }[]>(env, "GET", `${sbdPrefix(account)}config?key=eq.${key}&select=body`);
   return rows[0]?.body ?? fallback;
 }
 
@@ -49,23 +51,22 @@ export interface SbdSyncOptions { since?: string; until?: string; types?: SyncTy
 /** One read of Jobber for the given days and record types. Stores nothing unless write is set, and nothing when Jobber gave an error. */
 export async function sbdSync(env: Env, o: SbdSyncOptions): Promise<Record<string, unknown>> {
   const now = Date.now();
-  const s = await sbdConfig<SbdSettings>(env, "settings", {});
+  const s = await sbdConfig<SbdSettings>(env, "settings", {}, o.account);
+  const pre = sbdPrefix(o.account);
   const since = o.since ? pacificMidnight(o.since) : new Date(now - 3 * 86_400_000);
   const until = o.until ? pacificMidnight(o.until) : null;
   const rb = pacificMidnight(String(s.sales_start ?? s.season_start ?? "2026-09-01"));
   const types = o.types?.length ? o.types : [...SYNC_TYPES];
-  const dz = o.account === "dunzo";
-  const result = await collect(sbdGql(env, o.account), {
+    const result = await collect(sbdGql(env, o.account), {
     excludedPeople: String(s.labor_excluded ?? "").split(",").map((n) => n.trim()).filter(Boolean),
     laborRates: String(s.labor_rates ?? ""), tagRules: String(s.lead_tag_rules ?? ""),
     since: since.toISOString(), until: until?.toISOString(), byUpdated: o.byUpdated, returningBefore: rb.toISOString(),
     types, maxPages: o.maxPages ?? 18, deadline: now + 80_000, skipCancelledJobs: o.skipCancelledJobs,
   });
   let stored = 0;
-  // Dunzo is read only here until its own tables exist: a look at the data, nothing stored.
-  if (o.write && !dz && result.errors.length === 0) {
-    await upsert(env, "sbd_events", "external_id,stage", result.rows as EventRow[]);
-    await upsert(env, "sbd_sales_activity", "external_id,stage", (result.sales as SalesRow[]).map((r) => ({ ...r, updated_at: new Date().toISOString() })));
+  if (o.write && result.errors.length === 0) {
+    await upsert(env, pre + "events", "external_id,stage", result.rows as EventRow[]);
+    await upsert(env, pre + "sales_activity", "external_id,stage", (result.sales as SalesRow[]).map((r) => ({ ...r, updated_at: new Date().toISOString() })));
     stored = result.rows.length;
   }
   // How complete the rows are, by stage: what share carry a value, a lead source, labour hours and costs.
@@ -86,17 +87,17 @@ export async function sbdSync(env: Env, o: SbdSyncOptions): Promise<Record<strin
   for (const r of result.rows as EventRow[]) if (r.stage === "lead") sources[r.lead_source ?? r.source ?? "(none)"] = (sources[r.lead_source ?? r.source ?? "(none)"] ?? 0) + 1;
   return {
     account: o.account ?? "lights", quality, sources,
-    mode: o.write && !dz ? (result.errors.length ? "write skipped (errors)" : "write") : "dry run, nothing stored",
+    mode: o.write ? (result.errors.length ? "write skipped (errors)" : "write") : "dry run, nothing stored",
     since: since.toISOString(), until: until?.toISOString(), types, counts: result.counts, breakdown: result.breakdown,
     total_rows: result.rows.length, sales_rows: result.sales.length, stored, errors: result.errors,
   };
 }
 
 /** The hourly turn: one kind of record each quarter hour, the last three days of changes, the way the scoreboard's nightly sync reads them. */
-export async function sbdCron(env: Env, minute: number): Promise<void> {
+export async function sbdCron(env: Env, minute: number, account: "lights" | "dunzo" = "lights"): Promise<void> {
   const types: SyncType[] = minute < 15 ? ["clients", "requests"] : minute < 30 ? ["quotes"] : minute < 45 ? ["jobs"] : ["payments"];
-  const r = await sbdSync(env, { types, write: true }).catch((e) => ({ errors: [(e as Error).message] }));
-  await sb(env, "POST", "sbd_config?on_conflict=key", { key: `last_sync_${types[0]}`, body: { at: new Date().toISOString(), ...r }, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal").catch(() => undefined);
+  const r = await sbdSync(env, { types, write: true, account }).catch((e) => ({ errors: [(e as Error).message] }));
+  await sb(env, "POST", `${sbdPrefix(account)}config?on_conflict=key`, { key: `last_sync_${types[0]}`, body: { at: new Date().toISOString(), ...r }, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal").catch(() => undefined);
 }
 
 export { sbAll };

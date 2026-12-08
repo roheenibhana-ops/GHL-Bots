@@ -1113,6 +1113,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
+      // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 10) { await (await import("./sbd/run")).sbdCron(env, new Date(event.scheduledTime).getUTCMinutes(), "dunzo").catch(() => undefined); return; }
       // Every ten minutes the booking calendars are read on a run of their own, so the main look stays inside the call limit.
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 8) { await (await import("./booking")).watchBookings(env).catch(() => undefined); return; }
       const { watchFlows, checkFlows } = await import("./flowwatch");
