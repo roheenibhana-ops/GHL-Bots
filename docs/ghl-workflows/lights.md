@@ -58,6 +58,9 @@ Trigger: Form Submitted, form is "Internal Lead Capture" (the form the team fill
       stage New Lead, allowed to move back to an earlier stage. Then ends.
    4. None: Update opportunity, then ends.
 
+Owner's rule (2026-12-08): an internal lead goes to Photos Received when the form has photos on it, otherwise to New Lead.
+The branch that was opened moves it to New Lead; the step that sends a lead with photos to Photos Received was not seen.
+
 How it joins 01A: the opportunity lands in New Lead with the service tag on the contact. 01A only starts on Opportunity
 Created, so whether a move into New Lead starts it is not confirmed.
 
