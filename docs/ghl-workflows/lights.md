@@ -172,3 +172,17 @@ Triggers: Pipeline Stage Changed, pipeline Christmas Lighting Nurture, stage Quo
 Nothing else happens in GoHighLevel. Whatever the bot did, it did in a Make.com scenario, which has not been seen.
 Owner, 2026-12-08: could not remember what this one does.
 In the app: quote follow up after Quote Sent is the agent "Quote follow up" (approve mode).
+
+## Remove Dodgey Contacts (published), read 2026-12-08
+
+Trigger: Contact Created, no filters.
+
+Condition, branches in this order:
+- Branch 1: full name does not contain "English". Then: Add Tag, which is DISABLED. Ends.
+- Branch 2: email is empty AND phone is (cut off; presumably empty). Then: Delete contact. Ends.
+- None: ends.
+
+As built, branch 1 is true for nearly every contact (hardly any name contains the word "English"), and GoHighLevel takes the
+first branch that matches. So almost every new contact ends at the disabled tag step and branch 2 (the delete) is only
+reached by a contact whose name contains "English". In practice this workflow does nothing. Not confirmed against its
+execution logs.
