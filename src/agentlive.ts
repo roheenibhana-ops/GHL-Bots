@@ -428,7 +428,7 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
   if (mode === "off") return res;
   const today = pacific().date;
   const { id, s } = await getState(env);
-  const runs = await sb<{ id: number; account: Account; data: { id?: string; contactId?: string } | null }[]>(env, "GET", `flow_runs?flow=eq.ag_photos&mode=eq.done&verdict_note=like.Photo%20request*&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=200`);
+  const runs = await sb<{ id: number; account: Account; data: { id?: string; contactId?: string } | null }[]>(env, "GET", `flow_runs?flow=eq.ag_photos&mode=in.(done,skipped)&or=(verdict_note.like.Photo%20request*,verdict_note.like.they%20were%20asked%20for%20photos*)&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=200`);
   for (const r of runs) {
     const cid = r.data?.contactId, key = "p" + r.id;
     if (!cid || s.checked[key] === today || s.stopped[key]) continue;
@@ -437,8 +437,14 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
     const stopIt = () => { s.stopped[key] = true; res.stopped++; };
     try {
       const mine = await sb<Mine[]>(env, "GET", `messages?contact_id=eq.${enc(cid)}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.photos*&select=contact_id,segment,status,sent_at,created_at&order=created_at.asc`);
-      const first = mine.find((m) => m.segment === "photos:request" && m.status === "sent" && m.sent_at);
-      if (!first || mine.some((m) => WAITING.includes(m.status))) continue;
+      if (mine.some((m) => WAITING.includes(m.status))) continue;
+      // The first ask may be ours, or GoHighLevel's or the team's (then the app stepped back): the reminders count from whichever came first.
+      let first: { sent_at: string } | undefined = mine.find((m) => m.segment === "photos:request" && m.status === "sent" && m.sent_at) as { sent_at: string } | undefined;
+      if (!first) {
+        const ask = (await thread(credsFor(env, r.account), cid)).find((m) => m.direction === "outbound" && ABOUT_PHOTOS.test(m.body ?? ""));
+        if (!ask) continue;
+        first = { sent_at: new Date(at(ask)).toISOString() };
+      }
       const done = mine.filter((m) => m.segment === "photos:remind" && m.status === "sent").length;
       const due = reminderDue(done, daysBetween(first.sent_at as string, today));
       if (due === "wait") continue;
@@ -451,7 +457,7 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       if (!opp || !inNewLead) { stopIt(); continue; }
       const ev = await photoEvidence(c, cid);
       if (ev.found || tags.includes("photos received")) { await markPhotos(env, a, c, ct, opp.id, ev.bySms ? mode : null); res.photosFound++; stopIt(); continue; }
-      const lastOurs = Math.max(...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
+      const lastOurs = Math.max(Date.parse(first.sent_at), ...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
       const reply = ev.th.find((m) => m.direction === "inbound" && at(m) > lastOurs && (m.body ?? "").trim().length > 12);
       // They wrote back without photos. The team was told when it came in. Give it a day, then carry on the way a person would, picking up from what they said.
       if (reply && Date.now() - at(reply) < 20 * HOUR) continue;
