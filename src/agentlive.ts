@@ -14,7 +14,7 @@ import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { livePlaybook, salesInsights } from "./library";
 import { HOUSE_VOICE } from "./playbook";
 import { voiceBlock } from "./voice";
-import { OUR_NOTE_PREFIX, ghlNotes } from "./profile";
+import { OUR_NOTE_PREFIX, blockingNote, ghlNotes } from "./profile";
 import { inSendWindow, isSmsDnd, normalizePhone } from "./safety";
 import type { Account, Env, GhlCreds } from "./types";
 
@@ -78,7 +78,12 @@ async function unsafe(env: Env, ct: GhlContactFull): Promise<string | null> {
   if (isSmsDnd(ct)) return "they are on do not disturb";
   if (NEVER.some((t) => lc(ct.tags).includes(t))) return "they are marked do not text";
   const out = await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${enc(ct.id)}&select=contact_id&limit=1`);
-  return out.length ? "they opted out" : null;
+  if (out.length) return "they opted out";
+  // The notes are read before every text, fixed wording or written (owner, 2026-12-08). A note saying not to contact them wins.
+  const loc = (ct as { locationId?: string }).locationId;
+  const acc: Account | null = loc === env.GHL_LOCATION_DUNZO ? "dunzo" : loc === env.GHL_LOCATION_LIGHTS ? "lights" : null;
+  const block = acc ? blockingNote(await ghlNotes(credsFor(env, acc), ct.id)) : null;
+  return block ? `a note on them says not to contact them: "${block.slice(0, 90)}"` : null;
 }
 
 /** Has one of our own agent texts of this kind been written for them lately (waiting, or sent)? */

@@ -9,6 +9,7 @@ import { livePlaybook } from "./library";
 import { dialsText, HOUSE_VOICE, loadAgent, type Dials } from "./playbook";
 import { inSendWindow, isSmsDnd } from "./safety";
 import { quoteStatuses } from "./stats";
+import { blockingNote, ghlNotes } from "./profile";
 import type { Account, Env } from "./types";
 
 export const DASH_CAMPAIGN = "followup";
@@ -65,7 +66,7 @@ export function pickTargets(o: { promos: Promo[]; convs: Conv[]; msgs: Msg[]; no
 
 const OFFER = "The offer: one time gutter cleaning, $259 for a single story home or $359 for two stories, with a 50% deposit when the quote is approved online. It includes hand cleared gutters, a downspout flush, a photo report and a 30 day no clog guarantee. Over half of Sacramento's rain falls November to February.";
 
-export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firstName?: string | null; nth: number; history: string[]; stories?: number; deadline?: string | null }, override?: { instructions: string; dials: Dials }): Promise<{ text: string; problems: string[]; skip?: boolean }> {
+export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firstName?: string | null; nth: number; history: string[]; notes?: string[]; stories?: number; deadline?: string | null }, override?: { instructions: string; dials: Dials }): Promise<{ text: string; problems: string[]; skip?: boolean }> {
   const live = override ?? (await loadAgent(env, "dash"));
   const system = [
     "You write ONE short follow up text message for Dunzo Gutters to a customer who has gone quiet.",
@@ -82,7 +83,8 @@ export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firs
     ? `SITUATION: we texted ${t.firstName || "this customer"} the offer a few days ago and they have not replied. This is the one and only follow up. Give them one new, genuinely useful reason to look at it, and ask one easy question (for example whether the home is one story or two).`
     : `SITUATION: ${t.firstName || "this customer"} asked for a quote${t.stories ? ` for a ${t.stories} story home` : ""}, we texted them the quote link, and they have gone quiet. This is follow up number ${t.nth}. Do not resend or mention a link. Check in like a mate would, add something new, and make it easy to ask a question or say not now. IMPORTANT: if the customer's last messages say they want to wait, will get back to us, are thinking it over, or gave a reason and a rough time (for example waiting for the leaves to drop), do NOT nudge them: reply with only the single word SKIP.`;
   const convo = t.history.length ? "THE CONVERSATION SO FAR:\n" + t.history.join("\n") : "There has been no conversation beyond our first text.";
-  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${convo}\n\nWrite the follow up text.` }]);
+  const notes = t.notes?.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first. Read all of it before you write so you know the whole history. These are internal: never quote them, never mention that notes exist, and never state a price from them. If a note shows a person is already handling them or they should be left alone, reply with exactly SKIP.\n" + t.notes.join("\n") + "\n\n" : "";
+  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes}${convo}\n\nWrite the follow up text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) return { text: "", problems: [], skip: true };
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
   const problems = replyProblems(text);
@@ -171,7 +173,10 @@ export async function runDash(env: Env): Promise<Record<string, unknown>> {
     const history = msgs.filter((m) => m.contact_id === t.contactId && m.body && ["sent", "received"].includes(m.status)).slice(-12).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
     const first = (t.name ?? conv?.facts?.firstName ?? "").split(" ")[0];
     const opening = msgs.find((m) => m.contact_id === t.contactId && m.direction === "outbound" && m.campaign === campaign)?.body;
-    const w = await writeFollowUp(env, { kind: t.kind, firstName: first, nth: t.nth, history, stories: conv?.facts?.stories, deadline: deadlineFor(opening, env.PROMO_DEADLINE) });
+    const got = await ghlNotes(credsFor(env, t.account), t.contactId);
+    if (blockingNote(got)) continue;
+    const notes = got.filter((n) => (n.body ?? "").trim()).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? ""))).slice(-25).map((n) => `${(n.dateAdded ?? "").slice(0, 10)}: ${(n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500)}`);
+    const w = await writeFollowUp(env, { kind: t.kind, firstName: first, nth: t.nth, history, notes, stories: conv?.facts?.stories, deadline: deadlineFor(opening, env.PROMO_DEADLINE) });
     if (w.skip && conv) {
       // The customer asked for time. Hold off for a week instead of checking again every few minutes.
       await sb(env, "PATCH", `conversations?contact_id=eq.${enc(t.contactId)}`, { facts: { ...(conv.facts ?? {}), dashHoldUntil: now.getTime() + 7 * DAY } }, "return=minimal").catch(() => undefined);
