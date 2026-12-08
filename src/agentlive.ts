@@ -310,7 +310,8 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     const why = await unsafe(env, ct);
     if (why) throw skip(why);
     if (await had(env, ct.id, "followup", 7)) throw skip("already checked in with them this week");
-    if (await had(env, ct.id, "requote", 3)) throw skip("this is their repeat quote for next season: the text went with it");
+    // A repeat quote already went with its own text. No second text now, but it is kept for the usual follow ups (owner, 2026-12-08).
+    if (await had(env, ct.id, "requote", 3)) return "Quote check not needed: the repeat quote went with its own text. The usual follow ups run from here";
     const phone = normalizePhone(ct.phone) as string;
     const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(sent).toISOString()}&select=id&limit=1`);
     if (quo.length) throw skip("the team is already texting them from Quo");
@@ -462,8 +463,8 @@ export async function quoteNudges(env: Env, max = 3): Promise<Record<string, num
     const stopIt = () => { s.stopped[key] = true; res.stopped++; };
     try {
       const a = r.account, c = credsFor(env, a);
-      const mine = await sb<Mine[]>(env, "GET", `messages?phone_e164=eq.${enc(phone)}&account=eq.${a}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.followup*&select=contact_id,segment,status,sent_at,created_at&order=created_at.asc`);
-      const first = mine.find((m) => m.segment === "followup:confirm" && m.status === "sent" && m.sent_at);
+      const mine = await sb<Mine[]>(env, "GET", `messages?phone_e164=eq.${enc(phone)}&account=eq.${a}&campaign=eq.${AGENT_CAMPAIGN}&or=(segment.like.followup*,segment.eq.requote)&select=contact_id,segment,status,sent_at,created_at&order=created_at.asc`);
+      const first = mine.find((m) => (m.segment === "followup:confirm" || m.segment === "requote") && m.status === "sent" && m.sent_at);
       if (!first || mine.some((m) => WAITING.includes(m.status))) continue;
       const done = mine.filter((m) => m.segment === "followup:nudge" && m.status === "sent").length;
       if (done >= 2) { stopIt(); continue; }
@@ -479,7 +480,7 @@ export async function quoteNudges(env: Env, max = 3): Promise<Record<string, num
       if (quo.length || th.some((m) => m.direction === "inbound" && at(m) > Date.parse(first.sent_at as string))) { stopIt(); continue; }
       if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
       const items = (r.data.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
-      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${Math.round((Date.now() - Date.parse(r.data.sentAt ?? first.sent_at as string)) / DAY)} days ago${items ? " for: " + items : ""}. It is still open and they have been quiet. This is follow up number ${done + 1} of 2. Check in like a mate would, add one useful thing, and make it easy to ask a question or to say not now. Do not mention the price and do not resend anything.`, lines(th));
+      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${Math.round((Date.now() - Date.parse(r.data.sentAt ?? first.sent_at as string)) / DAY)} days ago${items ? " for: " + items : ""}. ${first.segment === "requote" ? "It is the same display again for next Christmas, sent after we took their lights down, and a $100 deposit holds their place on the install list. " : ""}It is still open and they have been quiet. This is follow up number ${done + 1} of 2. Check in like a mate would, add one useful thing, and make it easy to ask a question or to say not now. Do not mention the price and do not resend anything.`, lines(th));
       if (!text) { stopIt(); continue; }
       await queue(env, a, ct, "followup:nudge", text, mode);
       res.written++;
