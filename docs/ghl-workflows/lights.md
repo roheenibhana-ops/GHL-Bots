@@ -161,3 +161,14 @@ In the app (from 2026-12-08): the Quo flows no longer create a contact for an un
 phone; if there is none, the number is checked in Jobber and only added, with its name, when Jobber knows it. Otherwise the
 run is skipped. So the app no longer makes the nameless contacts this workflow deletes. Nameless contacts made by anything
 else (GoHighLevel's own phone or chat features) are not covered by this.
+
+## GHL Bot (published), read 2026-12-08
+
+Triggers: Pipeline Stage Changed, pipeline Christmas Lighting Nurture, stage Quote Sent; Customer Replied, has tag
+"heard: chatgpt / gemini (ai)".
+
+1. Webhook: POST to a Make.com hook (hook.us1.make.com; address not copied here), standard contact data, no custom data or headers.
+
+Nothing else happens in GoHighLevel. Whatever the bot did, it did in a Make.com scenario, which has not been seen.
+Owner, 2026-12-08: could not remember what this one does.
+In the app: quote follow up after Quote Sent is the agent "Quote follow up" (approve mode).
