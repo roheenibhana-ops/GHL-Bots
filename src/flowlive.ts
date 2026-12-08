@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 8, job_schedule: 8, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -110,6 +110,30 @@ async function jobberFindClient(env: Env, a: Account, p: Person): Promise<string
     if (hit) return hit.id;
   }
   return null;
+}
+
+const lostTag = (a: Account) => (a === "dunzo" ? "dunzo lost" : "lights lost");
+/**
+ * Where a lead is up to is one tag, not a pile of them. When a lead reaches a point, the tags for the points it has left come
+ * off. A sent quote only clears "lost", because a customer with a job booked can be sent a second quote and both are then true.
+ * Lead sources, services and everything else are never touched. Pure.
+ */
+export function staleTags(a: Account, tag: string): string[] {
+  const lost = lostTag(a);
+  switch (tag) {
+    case "quote sent": return [lost];
+    case "quote approved": return ["quote sent", lost];
+    case "job scheduled": return ["quote sent", "quote approved", "job unscheduled", lost];
+    case "job unscheduled": return ["quote sent", "quote approved", "job scheduled", lost];
+    case "dunzo lost": case "lights lost": return ["quote sent", "quote approved", "job scheduled", "job unscheduled"];
+    default: return [];
+  }
+}
+/** Adds the tag for where the lead is now and takes off the ones it has left behind. */
+async function statusTag(c: GhlCreds, a: Account, contactId: string, tag: string): Promise<void> {
+  await addTags(c, contactId, [tag]);
+  const off = staleTags(a, tag);
+  if (off.length) await removeTags(c, contactId, off).catch(() => undefined);
 }
 
 /** Adds a note to a Jobber client unless the very same note is already there. True when it was added. */
@@ -360,7 +384,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     case "quote_sent": {
       const q = d as unknown as JQuote;
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (q.sentAt ?? q.createdAt ?? "").slice(0, 10), message: q.quoteNumber } });
-      await addTags(c, id, ["quote sent"]);
+      await statusTag(c, a, id, "quote sent");
       const moved = await setOppStage(c, id, ids.pipeline, ids.quoteSent, contactName);
       // Looks for the old Zap wording as well, so a quote noted before is never noted twice.
       const noted = await noteOnce(c, id, quoteNote({ ...q, person }), [`Quote Number ${q.quoteNumber},`, `Quote Number${q.quoteNumber} |`]);
@@ -369,15 +393,14 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     case "quote_approved": {
       const q = d as unknown as JQuote;
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (q.createdAt ?? "").slice(0, 10), message: q.quoteNumber } });
-      await addTags(c, id, ["quote approved"]);
+      await statusTag(c, a, id, "quote approved");
       const moved = await setOppStage(c, id, ids.pipeline, ids.quoteApproved, contactName);
       return `Tagged quote approved, lead ${moved} (Quote Approved)`;
     }
     case "job_created": {
       const j = d as unknown as JJob;
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_client_url: person.jobberUrl, jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
-      await addTags(c, id, ["job scheduled"]);
-      await removeTags(c, id, ["job unscheduled"]).catch(() => undefined);
+      await statusTag(c, a, id, "job scheduled");
       const moved = await setOppStage(c, id, ids.pipeline, ids.jobScheduled, contactName);
       return `Tagged job scheduled, lead ${moved} (Job Scheduled)`;
     }
@@ -386,10 +409,9 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const dated = j.jobStatus === "upcoming" || j.jobStatus === "today";
       if (!dated && j.jobStatus !== "unscheduled") throw new Error("SKIP: the job is neither scheduled nor unscheduled now");
       const id = await upsertContact(c, person, { source: "jobber", fields: { jobber_created_date: (j.createdAt ?? "").slice(0, 10) } });
-      await addTags(c, id, [dated ? "job scheduled" : "job unscheduled"]);
       // A job can go back and forth many times before it is closed. Only the tag for where it is now is kept, which is
       // what the GoHighLevel workflow "Job UnScheduled and ReScheduled" tidied up afterwards.
-      await removeTags(c, id, [dated ? "job unscheduled" : "job scheduled"]).catch(() => undefined);
+      await statusTag(c, a, id, dated ? "job scheduled" : "job unscheduled");
       const moved = await setOppStage(c, id, ids.pipeline, dated ? ids.jobScheduled : ids.jobUnscheduled, contactName);
       return `Tagged ${dated ? "job scheduled" : "job unscheduled"}, lead ${moved}`;
     }
@@ -397,7 +419,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const j = d as unknown as JJob;
       if (j.completedAt) throw new Error("SKIP: the job was completed, so this is a finished customer, not a lost lead");
       const id = await upsertContact(c, person, {});
-      await addTags(c, id, [a === "dunzo" ? "dunzo lost" : "lights lost"]);
+      await statusTag(c, a, id, lostTag(a));
       const moved = await setOppStage(c, id, ids.pipeline, ids.lost, contactName);
       return `Tagged ${a === "dunzo" ? "dunzo lost" : "lights lost"}, lead ${moved} (Lost)`;
     }
