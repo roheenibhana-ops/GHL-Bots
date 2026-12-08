@@ -36,3 +36,24 @@ Not confirmed: the wording in the None branch, and whether the internal lead bra
 (taken as the same unless the owner says otherwise).
 
 Against the app's rules: the customer text and email sign as "Clark", an individual. The app signs as the team.
+
+## 01B. Internal Lead Capture - Lights (published), read 2026-12-08
+
+Trigger: Form Submitted, form is "Internal Lead Capture" (the form the team fills in for a lead they took themselves).
+
+1. Internal Notification To Clark, by SMS, to Austen Moore, Clark Partridge, Kristina Stewart and Roheeni Bhana:
+   "New internal lead captured by {opportunity.lead captured by} for {full name} - {phone} They interested in {opportunity.what kind of magic are we creating}"
+   (both opportunity fields show in red in GoHighLevel, which usually means the field no longer resolves)
+2. Find opportunity: the most recently created one in the Christmas Lighting pipeline, stage "Internal Lea..." (cut off).
+3. Opportunity not found: Update opportunity (settings not opened), then ends.
+4. Opportunity found:
+   1. Update contact field latest_quote_summary to "Quote Request from {first name} (Internal) Service: ..." (rest cut off).
+   2. Condition on the form answer "What kind of magic are we creating": Christmas Lights, Permanent Lights, Commercial Lights,
+      Bistro Lights, Event Lights, or None.
+   3. Each service branch: Add Tag (the service tag, not opened), then Update opportunity (settings not opened), then ends.
+   4. None: Update opportunity, then ends.
+
+How it joins 01A: the Update opportunity step presumably moves the opportunity to New Lead with the service tag on the
+contact, and that is what starts 01A's internal branches. Not confirmed: the Update opportunity settings were not opened.
+
+Not visible: the tag each branch adds, what each Update opportunity changes, and the full stage name in Find opportunity.
