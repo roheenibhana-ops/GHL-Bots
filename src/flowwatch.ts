@@ -63,13 +63,20 @@ export function movedOn(a: Account, opps: Opp[], since: string): Plan[] {
 /**
  * A lead who sends photos straight away is moved to Photos Received within seconds, before the watcher's next look at New Lead.
  * The Zap fired the instant they entered New Lead, so they still have to reach Jobber (found 2026-12-03).
+ * A lead who books a walkthrough from the website chat is created straight into Appointment Set and never sits in New Lead at all,
+ * so those never reached Jobber either (owner, 2026-12-08). Both stages are read here.
  */
+export const MOVED_ON_STAGES = ["photos received", "appointment set"];
 async function movedOnPlans(env: Env, a: Account, since: string): Promise<Plan[]> {
-  const stageId = (await stageIds(env, a))["photos received"];
-  if (!stageId) return [];
+  const ids = await stageIds(env, a);
   const creds = credsFor(env, a);
-  const d = await ghlRaw<{ opportunities?: Opp[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${stageId}&order=added_desc&limit=20`);
-  return movedOn(a, d.opportunities ?? [], since);
+  const out: Plan[] = [];
+  for (const name of MOVED_ON_STAGES) {
+    if (!ids[name]) continue;
+    const d = await ghlRaw<{ opportunities?: Opp[] }>(creds, "GET", `/opportunities/search?location_id=${creds.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${ids[name]}&order=added_desc&limit=20`);
+    out.push(...movedOn(a, d.opportunities ?? [], since).map((x) => (name === "appointment set" ? { ...x, summary: "Booked a walkthrough before reaching New Lead" } : x)));
+  }
+  return out;
 }
 
 const stageCache = new Map<string, Record<string, string>>();

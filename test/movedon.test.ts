@@ -6,3 +6,9 @@ it("still sends a lead to Jobber when they left New Lead before the watcher look
   const plans = movedOn("lights", opps, "2026-12-03T01:00:00Z");
   expect(plans.map((p) => [p.flow, p.key])).toEqual([["new_lead", "new_lead:lights:a:2026-12-03T01:46:41Z"]]);
 });
+
+it("reads Appointment Set as well, for leads who book from the website chat and never sit in New Lead", async () => {
+  const { MOVED_ON_STAGES } = await import("../src/flowwatch");
+  expect(MOVED_ON_STAGES).toContain("appointment set");
+  expect(MOVED_ON_STAGES).toContain("photos received");
+});
