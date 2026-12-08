@@ -450,7 +450,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-approve") return json(await (await import("./cardnotes")).approveNotes(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-make") { const d = await (await import("./cardnotes")).draftFromNotes(env, String((b as { project?: string }).project ?? "")); return json(d ? { made: d.id, card: d.card, flags: d.flags } : { made: null }); }
-          if (p === "/admin/dash/takedown-preview") {
+          if (p === "/admin/dash/card-takedown-preview") {
             const T = await import("./takedown");
             const o = b as unknown as { clientId?: string; season?: number; photos?: string[] };
             if (o.photos?.length) return json(await T.lookForBistro(env, o.photos.slice(0, 12)));
