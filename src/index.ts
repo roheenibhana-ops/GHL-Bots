@@ -511,6 +511,26 @@ export default {
       for (const id of tag) out[id] = await addTags(creds, id, [b.tag || "no-contact-details"]).then(() => "tagged", (e) => "failed: " + (e as Error).message.slice(0, 80));
       return json(out);
     }
+    // Status tag look: one page of 100 contacts a call. Read only unless apply=1, which only swaps a second spelling of the lost tag for the proper one.
+    if (url.pathname === "/admin/ghl/tag-look") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const { ghlRaw, removeTags } = await import("./ghl");
+      const { tagLook } = await import("./tagtidy");
+      const { LOST_TAGS } = await import("./flowlive");
+      const a = url.searchParams.get("account") === "lights" ? "lights" : "dunzo";
+      const creds = credsFor(env, a);
+      const page = Number(url.searchParams.get("page") ?? "1") || 1, apply = url.searchParams.get("apply") === "1";
+      const d = await ghlRaw<{ contacts?: { id: string; firstNameRaw?: string; lastNameRaw?: string; contactName?: string; tags?: string[] }[]; total?: number }>(creds, "POST", "/contacts/search", { locationId: creds.locationId, pageLimit: 100, page });
+      const counts: Record<string, number> = {}, list: { id: string; name: string; issues: string[] }[] = [];
+      let respelled = 0;
+      for (const ct of d.contacts ?? []) {
+        const look = tagLook(a, ct.tags);
+        if (look.respell.length) { counts["second spelling of lost"] = (counts["second spelling of lost"] ?? 0) + 1; if (apply && respelled < 20) { await addTags(creds, ct.id, [LOST_TAGS[a][0]]); await removeTags(creds, ct.id, look.respell); respelled++; } }
+        for (const i of look.issues) counts[i] = (counts[i] ?? 0) + 1;
+        if (look.issues.length) list.push({ id: ct.id, name: ct.contactName ?? "", issues: look.issues });
+      }
+      return json({ page, read: (d.contacts ?? []).length, total: d.total ?? null, counts, respelled, list });
+    }
     // Read only: which of up to 30 phones already have a contact in one company's GoHighLevel.
     if (url.pathname === "/admin/ghl/has" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
