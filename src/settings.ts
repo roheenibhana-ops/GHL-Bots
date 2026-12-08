@@ -23,6 +23,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "QUOTE_MODE", group: "Bot", label: "When a quote is ready", help: "Alert: tell the team only. Draft: make a draft quote in Jobber. Link: create it and text the customer the link.", type: "select", options: ["alert", "draft", "link"] },
   { key: "PHOTO_MODE", group: "Bot", label: "Photo handling", help: "Off, test, or live. Moves a lead to Photos Received when they send photos.", type: "select", options: ["off", "test", "live"] },
   { key: "QUO_CALL_PAUSE", group: "Bot", label: "Step back after a phone call", help: "On: if someone on the team has spoken to a customer by phone in the last 24 hours, or the customer left a voicemail, the bot does not reply to their text. It passes the conversation to the team with an alert. Needs Quo connected.", type: "select", options: ["on", "off"] },
+  { key: "LEAD_ALERT_PHONES", group: "Flows", label: "Who gets a text when a new lead comes in", help: "Mobile numbers, separated by commas. Each one must already be a contact in GoHighLevel, in both companies. Used by the flow New lead comes in. Leave empty for no text.", type: "text" },
   { key: "FLOWS_WATCH", group: "Flows", label: "Watch the flows", help: "On: every few minutes the app looks at what just happened in Jobber, GoHighLevel and Quo and writes down what each flow would have done. It only reads. Nothing is changed in any system, and no Zap is affected.", type: "select", options: ["on", "off"] },
   { key: "SENDING_ENABLED", group: "Promo texts", label: "Send approved promo texts", help: "Lets the daily sender release texts you have approved. Nothing goes out unless this is on and a daily limit is set.", type: "toggle" },
   { key: "DAILY_CAP", group: "Promo texts", label: "Promo texts per day", help: "The most promo texts sent in one day, spread across the sending window. 0 means none.", type: "number" },
@@ -81,6 +82,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.BRAKE_FROM !== undefined) o.BRAKE_FROM = map.BRAKE_FROM;
   if (map.PROMO_REST_DAY !== undefined) o.PROMO_REST_DAY = map.PROMO_REST_DAY;
   if (map.FLOWS_LIVE !== undefined) o.FLOWS_LIVE = map.FLOWS_LIVE;
+  if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
@@ -229,6 +231,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     DASH_PROMO_FOLLOWUPS: map.DASH_PROMO_FOLLOWUPS ?? e.DASH_PROMO_FOLLOWUPS ?? "off",
     BLACKOUT_DATES: map.BLACKOUT_DATES ?? e.BLACKOUT_DATES ?? "",
     PROMO_OWNER_ID: map.PROMO_OWNER_ID ?? e.PROMO_OWNER_ID ?? "",
+    LEAD_ALERT_PHONES: map.LEAD_ALERT_PHONES ?? "",
     WINDOW_START: map.WINDOW_START ?? e.BOT_START_HOUR ?? "8",
     WINDOW_END: map.WINDOW_END ?? e.BOT_END_HOUR ?? "20",
   };

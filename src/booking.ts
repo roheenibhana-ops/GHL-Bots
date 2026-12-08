@@ -156,6 +156,18 @@ export async function watchBookings(env: Env, now = Date.now()): Promise<{ seen:
         plans.push(...planLost(a, d.opportunities ?? [], since));
       }
     } catch (e) { errors.push(`${a} lost: ${(e as Error).message.slice(0, 160)}`); }
+    // And brand new leads, for the front door (owner, tags, stage, the team text and the customer's quote details).
+    try {
+      const { stageIds } = await import("./flowwatch");
+      const { planIntake, INTAKE_STAGES } = await import("./intake");
+      const ids = await stageIds(env, a);
+      const c = credsFor(env, a);
+      for (const name of INTAKE_STAGES) {
+        if (!ids[name]) continue;
+        const d = await ghlRaw<{ opportunities?: import("./intake").IOpp[] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${ids[name]}&status=open&order=added_desc&limit=20`);
+        plans.push(...planIntake(a, d.opportunities ?? [], name, since));
+      }
+    } catch (e) { errors.push(`${a} new leads: ${(e as Error).message.slice(0, 160)}`); }
   }
   let seen = 0;
   if (plans.length) {

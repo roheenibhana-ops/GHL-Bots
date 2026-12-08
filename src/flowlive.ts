@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, lead_lost: 12, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, lead_lost: 12, lead_intake: 20, ag_details: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -294,9 +294,11 @@ export async function spamLook(env: Env, a: Account, contactId: string) {
 // ---------- The internal lead form ----------
 /** The form the team fills in for a lead, per company: where the lead source and the service are on it. */
 export const LEAD_FORMS: Partial<Record<Account, { formId: string; source: string; service: string; by?: string }>> = {
+  // "Dunzo External Lead Capture Test": the form on the 01B. Internal Lead Capture - Dunzo workflow.
+  dunzo: { formId: "9HAmUg1QoqxrHOIYDtfM", source: "YWQTvtn20xbEJwRVWNSL", service: "YROvtHA9jkQSr6BYFSC2", by: "MlOnGqvVHSqNkMtJixD1" },
   lights: { formId: "SXu7NucKGYnDgmqgs3qj", source: "Pimxf50Ncdtwi3ZjG6l9", service: "9gMTJUqevVVNBxlfaE2x", by: "6uQlYH7BQueTMUkonfpD" },
 };
-const SERVICE_TAG: Record<string, string> = { "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent smart lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
+const SERVICE_TAG: Record<string, string> = { "combo package (10% off)": "combo package", "residential christmas lighting": "residential christmas lights", "permanent lighting": "permanent smart lighting", "commercial lighting": "commercial lighting", "bistro and patio lighting": "bistro and patio lighting" };
 
 /** Tags from one form submission: the lead source ("yard sign") and each service ("permanent lighting"). Pure. */
 /** Who captured the lead goes to Jobber only: see jobberOnly. */
@@ -312,13 +314,18 @@ export function formTags(others: Record<string, unknown>, f: { source: string; s
   return [...new Set(out)];
 }
 
-/** The lead source and service tags from the contact's newest internal form, or none. */
-export async function leadFormTags(c: GhlCreds, a: Account, contactId: string, find: string | undefined): Promise<string[]> {
+/** The contact's newest internal lead form, or null. */
+export async function leadFormSub(c: GhlCreds, a: Account, contactId: string, find: string | undefined): Promise<{ createdAt?: string; others: Record<string, unknown> } | null> {
   const f = LEAD_FORMS[a];
-  if (!f || !find) return [];
+  if (!f || !find) return null;
   const d = await ghlRaw<{ submissions?: { contactId?: string; createdAt?: string; others?: Record<string, unknown> }[] }>(c, "GET", `/forms/submissions?locationId=${c.locationId}&formId=${f.formId}&limit=10&q=${encodeURIComponent(find)}`).catch(() => ({ submissions: [] }));
   const mine = (d.submissions ?? []).filter((x) => x.contactId === contactId).sort((x, y) => String(y.createdAt ?? "").localeCompare(String(x.createdAt ?? "")))[0];
-  return mine?.others ? formTags(mine.others, f) : [];
+  return mine?.others ? { createdAt: mine.createdAt, others: mine.others } : null;
+}
+/** The lead source and service tags from the contact's newest internal form, or none. */
+export async function leadFormTags(c: GhlCreds, a: Account, contactId: string, find: string | undefined): Promise<string[]> {
+  const sub = await leadFormSub(c, a, contactId, find);
+  return sub ? formTags(sub.others, LEAD_FORMS[a]!) : [];
 }
 
 // ---------- CompanyCam and the scoreboard ----------
@@ -556,6 +563,73 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const bookingNote = String((d as { bookingNote?: string }).bookingNote ?? "").trim();
       if (bookingNote) noted += (await jobberNoteOnce(env, a, clientId, bookingNote)) ? ", visit noted" : ", visit already noted";
       return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}${spamNote}`;
+    }
+    case "lead_intake": {
+      const I = await import("./intake");
+      const { CLARK_USER } = await import("./booking");
+      const o = d as { id?: string; contactId?: string; createdAt?: string };
+      if (!o.id || !o.contactId) throw new Error("SKIP: no lead or contact to work on");
+      const age = Date.now() - Date.parse(o.createdAt ?? "");
+      if (!(age < 24 * 3600_000)) throw new Error("SKIP: the lead is more than a day old, so it is left as it is");
+      const { stageIds } = await import("./flowwatch");
+      const st = await stageIds(env, a);
+      const opp = (await ghlRaw<{ opportunity?: { id: string; status?: string; pipelineStageId?: string; assignedTo?: string | null } }>(c, "GET", `/opportunities/${o.id}`)).opportunity;
+      if (!opp || opp.status !== "open") throw new Error("SKIP: the lead is no longer open");
+      const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; address1?: string; city?: string; state?: string; postalCode?: string; assignedTo?: string | null; tags?: string[]; customFields?: { id: string; value?: unknown }[] } }>(c, "GET", `/contacts/${o.contactId}`);
+      const ct = full.contact ?? {};
+      const name = [ct.firstName, ct.lastName].filter(Boolean).join(" ");
+      if (!name && !ct.phone && !ct.email) throw new Error("SKIP: no name, phone or email, so this is not a lead");
+      const did: string[] = [];
+      // Clark owns every new lead. A lead someone else already holds is only changed in its first quarter hour, so a
+      // person who takes it over afterwards is never overruled.
+      const mayOwn = (cur: string | null | undefined) => cur !== CLARK_USER && (!cur || age < 15 * 60_000);
+      if (mayOwn(opp.assignedTo)) { await ghlRaw(c, "PUT", `/opportunities/${o.id}`, { assignedTo: CLARK_USER }); did.push("Clark made owner"); }
+      else did.push(opp.assignedTo === CLARK_USER ? "Clark is already owner" : "someone else holds it, left alone");
+      if (mayOwn(ct.assignedTo)) await ghlRaw(c, "PUT", `/contacts/${o.contactId}`, { assignedTo: CLARK_USER });
+      // The team's own lead form, when this lead came from it (filled in within the last day).
+      const f = LEAD_FORMS[a];
+      const sub0 = await leadFormSub(c, a, o.contactId, ct.email || ct.phone);
+      const sub = sub0 && Date.now() - Date.parse(sub0.createdAt ?? "") < 26 * 3600_000 ? sub0 : null;
+      const trigger = st["internal lead capture - trigger"];
+      const inTrigger = !!trigger && opp.pipelineStageId === trigger;
+      const internal = inTrigger || !!sub;
+      const ids = await customFieldIds(c);
+      const field = ids[I.SUMMARY_FIELD[a]];
+      let summary = String((ct.customFields ?? []).find((x) => x.id === field)?.value ?? "").trim();
+      let by = "";
+      if (sub && f) {
+        const all = formTags(sub.others, f);
+        by = (all.find(jobberOnly) ?? "").replace("captured by ", "");
+        const tags = [...all.filter((t) => !jobberOnly(t)), "internal lead"];
+        await addTags(c, o.contactId, tags);
+        did.push("tags added: " + tags.join(", "));
+        if (!summary && field) {
+          const sv = sub.others[f.service];
+          summary = I.internalSummary(ct.firstName ?? "", { service: (Array.isArray(sv) ? sv : sv ? [sv] : []).join(", "), source: String(sub.others[f.source] ?? ""), by, address: [ct.address1, ct.city, ct.postalCode].filter(Boolean).join(", ") });
+          await ghlRaw(c, "PUT", `/contacts/${o.contactId}`, { customFields: [{ id: field, field_value: summary }] });
+          did.push("request summary written");
+        }
+      } else if (internal) { await addTags(c, o.contactId, ["internal lead"]); did.push("tagged internal lead, no form found"); }
+      if (inTrigger) {
+        const photos = !!sub && I.formHasPhotos(sub.others);
+        const to = (photos && st["photos received"]) || st["new lead"];
+        if (to) { await moveOpportunity(c, o.id, to); did.push(photos ? "moved to Photos Received (the form has photos)" : "moved to New Lead"); }
+      }
+      // The team hears about it by text. Only numbers on the setting, and only ones already in GoHighLevel as contacts.
+      const phones = I.alertPhones((env as unknown as Record<string, string | undefined>).LEAD_ALERT_PHONES);
+      if (!phones.length) did.push("no team text: no numbers are set");
+      else {
+        const body = I.alertText(a, { name, phone: ct.phone, address: [ct.address1, ct.city, ct.state, ct.postalCode].filter(Boolean).join(", "), summary, internal, by });
+        let sent = 0;
+        for (const ph of phones) {
+          const dup = await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${encodeURIComponent(ph)}`).catch(() => null);
+          if (!dup?.contact?.id) continue;
+          await ghlRaw(c, "POST", "/conversations/messages", { type: "SMS", contactId: dup.contact.id, message: body });
+          sent++;
+        }
+        did.push(`team texted (${sent} of ${phones.length})`);
+      }
+      return did.join(", ");
     }
     case "lead_lost": {
       const o = d as { id?: string; contactId?: string };

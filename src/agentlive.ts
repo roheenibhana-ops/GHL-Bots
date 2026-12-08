@@ -25,7 +25,7 @@ import type { Account, Env, GhlCreds } from "./types";
  * disturb, sending hours, a promo customer (Gus has those), and whether anyone has already said the same thing.
  * That last check is what stops the app and a GoHighLevel agent that is still switched on from both texting someone.
  */
-export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean", "ag_rebook"];
+export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean", "ag_rebook", "ag_details"];
 /** The two that only write a report. They never text anyone, so they are simply on or off. */
 export const REPORT_AGENTS = ["ag_audit", "ag_rehash"];
 export type AgentMode = "off" | "approve" | "auto";
@@ -227,6 +227,45 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     const th = await thread(c, ct.id);
     if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 2 * DAY && /rebook|reschedul|new time|another time/i.test(m.body ?? ""))) throw skip("someone has already asked them to rebook");
     return "Rebook text written, " + (await queue(env, a, ct, "rebook:" + e.how, B.rebookText(a, ct.firstName, e.how), mode));
+  }
+
+  if (r.flow === "ag_details") {
+    const I = await import("./intake");
+    const o = d as { id?: string; contactId?: string; createdAt?: string };
+    if (!o.id || !o.contactId) throw skip("no lead or contact to work on");
+    const age = Date.now() - Date.parse(o.createdAt ?? "");
+    if (!(age < 24 * HOUR)) throw skip("the lead came in more than a day ago");
+    if (age < 2 * 60_000) throw wait("two minutes after the lead comes in, so its details are in place");
+    const { stageIds } = await import("./flowwatch");
+    const trigger = (await stageIds(env, a))["internal lead capture - trigger"];
+    const opp = (await ghlRaw<{ opportunity?: { status?: string; pipelineStageId?: string } }>(c, "GET", `/opportunities/${o.id}`)).opportunity;
+    if (!opp || opp.status !== "open") throw skip("the lead is no longer open");
+    if (trigger && opp.pipelineStageId === trigger) throw wait("the lead form is still being worked through");
+    const raw = (await ghlRaw<{ contact?: GhlContactFull & { email?: string; customFields?: { id: string; value?: unknown }[] } }>(c, "GET", `/contacts/${o.contactId}`)).contact;
+    if (!raw) throw skip("the contact is gone");
+    const why = await unsafe(env, raw);
+    if (why) throw skip(why);
+    if (isPromo(env, lc(raw.tags))) throw skip("promo customer: Gus has the conversation");
+    if (await had(env, raw.id, "details", 30)) throw skip("their details have already been sent");
+    const fields = await ghlRaw<{ customFields?: { id: string; fieldKey?: string }[] }>(c, "GET", `/locations/${c.locationId}/customFields`);
+    const fid = (fields.customFields ?? []).find((x) => x.fieldKey === "contact." + I.SUMMARY_FIELD[a])?.id;
+    const summary = String((raw.customFields ?? []).find((x) => x.id === fid)?.value ?? "").trim();
+    if (!summary) throw skip("there are no quote details on the contact to send");
+    const th = await thread(c, raw.id);
+    if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 2 * DAY && /details for the quote you requested|here is what we have/i.test(m.body ?? ""))) throw skip("their quote details have already gone out, from GoHighLevel or the team");
+    if (!inWindow(env)) throw wait("outside 8am to 8pm, it goes in the morning");
+    // A summary that breaks a rule for customer texts (a price that is not approved, a strange link) is left out, not sent.
+    let body = plainPunctuation(I.detailsText(a, raw.firstName, summary));
+    const clean = !replyProblems(body).length;
+    if (!clean) body = I.detailsText(a, raw.firstName, "");
+    const res = await queue(env, a, raw, "details", body, mode);
+    // The email goes with it only when the agent sends by itself: on approve, nothing leaves without a person.
+    let mail = "";
+    if (mode === "auto" && raw.email && !raw.dnd && !["active", "permanent"].includes(String((raw.dndSettings as Record<string, { status?: string }> | undefined)?.Email?.status ?? "").toLowerCase())) {
+      await ghlRaw(c, "POST", "/conversations/messages", { type: "Email", contactId: raw.id, subject: `Your ${I.COMPANY[a]} quote request`, html: I.detailsEmailHtml(a, raw.firstName, clean ? summary : "") });
+      mail = ", and the same by email";
+    }
+    return `Quote details written${clean ? "" : " (the summary was left out: it broke a rule for customer texts)"}, ${res}${mail}`;
   }
 
   if (r.flow === "ag_followup") {
