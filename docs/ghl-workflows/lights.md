@@ -5,7 +5,7 @@ Leave it out of the base and out of any other client's copy. Nothing here is swi
 
 ## 01A. Quote Requested From Website Or Internal Lead (published), read 2026-12-08
 
-Trigger: Opportunity Created, twice, both in the Christmas Lighting pipeline, each for one stage (stage names cut off in the screenshot).
+Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pipeline: one for the stage New Lead, one for the stage Photos Received.
 
 1. Wait (length not visible).
 2. Condition on the contact's tags. Ten branches seen, in pairs (a "website lead" one and an "Int..." one for internal leads):
@@ -28,7 +28,7 @@ Trigger: Opportunity Created, twice, both in the Christmas Lighting pipeline, ea
    6. Email Inquiry, to the customer: the same wording as the text.
 4. The None branch: Internal Notification To Clark, then Internal Notification Email, then ends. The customer gets nothing.
 
-Not visible yet: the two trigger stages, the wait length, who the owner and assigned user are in each branch, the wording in
+Not visible yet: the wait length, who the owner and assigned user are in each branch, the wording in
 the None branch, and whether the internal lead branches differ from the website ones.
 
 Against the app's rules: the customer text and email sign as "Clark", an individual. The app signs as the team.
