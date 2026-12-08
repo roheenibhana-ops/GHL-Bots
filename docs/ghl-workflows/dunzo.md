@@ -52,3 +52,12 @@ The same shape as the Lights one, with the nine Dunzo services in place of the f
 - Agent "Quote details to a new lead" (ag_details): the customer's text, and the email on auto, signed as the team.
 - Not replaced: the first half of 01A. The website posts to a GoHighLevel webhook and that workflow creates the contact and
   the opportunity. Until the website posts to the app, 01A has to stay on for those steps.
+
+## Where things stand (owner, 2026-12-08)
+
+- GoHighLevel keeps the first text and email when a lead submits: 01A, 01B and Chat Widget Lead stay on in both companies.
+  The app's "Quote details to a new lead" stays off.
+- Switched off by the owner in both companies: the booking made and cancelled workflows, Job Closed, Job UnScheduled and
+  ReScheduled, Objection Handling, Remove Dodgey Contacts, Remove quo tags, every Agent Studio bot, and the podcast ones.
+  On Lights also the Facebook and promo lead ones (01A Facebook, 01C, 01D, 01E).
+- Every agent text in the app sends by itself (no approving): "just do what you think, if it is wrong we can fix".
