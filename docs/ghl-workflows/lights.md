@@ -83,3 +83,17 @@ Four triggers, any of them:
 
 Nothing is sent to the customer or the team. It only moves the pipeline.
 Austen's calendar is still a trigger; the sales team is going (owner, 2026-12-08).
+
+## 03B. Update Pipeline When A Booking Is Cancelled (published), read 2026-12-08
+
+Screenshot title was cut off, so the company is not confirmed. The Lights pipeline no longer has the stage this moves to.
+
+Two triggers: Appointment Status, event type Normal, contact mode "any of c… + 2 more" (calendars and status not opened; presumably status cancelled on each walkthrough calendar).
+
+1. Find Opportunity.
+2. Found: Update opportunity to Appointment Cancelled. Ends.
+3. Not found: ends.
+
+Nothing is sent to the customer or the team.
+Owner, 2026-12-08: the Appointment Cancelled stage was removed because nobody used it and it was clutter. So today a cancelled
+booking does nothing useful: the lead stays in Appointment Set. Dunzo's pipeline still has an Appointment Cancelled stage.
