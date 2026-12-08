@@ -341,7 +341,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         }
         if (p === "/admin/dash/sbd-sync") {
           const q = url.searchParams;
-          return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1" }));
+          return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1", account: q.get("account") === "dunzo" ? "dunzo" : "lights" }));
         }
       } catch (e) { return json({ error: (e as Error).message }, 500); }
     }

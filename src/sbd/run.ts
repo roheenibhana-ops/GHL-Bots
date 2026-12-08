@@ -12,11 +12,11 @@ import type { EventRow, SalesRow, SyncType, Gql } from "./sync";
 const GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
 
 /** Jobber, answering with data and errors side by side the way the scoreboard's sync expects (it never throws on a GraphQL error). */
-export function sbdGql(env: Env): Gql {
+export function sbdGql(env: Env, account: "lights" | "dunzo" = "lights"): Gql {
   return async (query, variables) => {
     const res = await fetch(GRAPHQL_URL, {
       method: "POST",
-      headers: { Authorization: `Bearer ${await accessToken(env, "lights")}`, "Content-Type": "application/json", "X-JOBBER-GRAPHQL-VERSION": env.JOBBER_API_VERSION },
+      headers: { Authorization: `Bearer ${await accessToken(env, account)}`, "Content-Type": "application/json", "X-JOBBER-GRAPHQL-VERSION": env.JOBBER_API_VERSION },
       body: JSON.stringify({ query, variables }),
     });
     const body = (await res.json().catch(() => ({ errors: [{ message: `Jobber answered ${res.status}` }] }))) as { data?: unknown; errors?: unknown };
@@ -44,7 +44,7 @@ async function upsert(env: Env, table: string, conflict: string, rows: object[])
 
 const pacificMidnight = (day: string) => new Date(`${day}T00:00:00-08:00`);
 
-export interface SbdSyncOptions { since?: string; until?: string; types?: SyncType[]; write?: boolean; maxPages?: number; byUpdated?: boolean; skipCancelledJobs?: boolean }
+export interface SbdSyncOptions { since?: string; until?: string; types?: SyncType[]; write?: boolean; maxPages?: number; byUpdated?: boolean; skipCancelledJobs?: boolean; account?: "lights" | "dunzo" }
 
 /** One read of Jobber for the given days and record types. Stores nothing unless write is set, and nothing when Jobber gave an error. */
 export async function sbdSync(env: Env, o: SbdSyncOptions): Promise<Record<string, unknown>> {
@@ -54,20 +54,39 @@ export async function sbdSync(env: Env, o: SbdSyncOptions): Promise<Record<strin
   const until = o.until ? pacificMidnight(o.until) : null;
   const rb = pacificMidnight(String(s.sales_start ?? s.season_start ?? "2026-09-01"));
   const types = o.types?.length ? o.types : [...SYNC_TYPES];
-  const result = await collect(sbdGql(env), {
+  const dz = o.account === "dunzo";
+  const result = await collect(sbdGql(env, o.account), {
     excludedPeople: String(s.labor_excluded ?? "").split(",").map((n) => n.trim()).filter(Boolean),
     laborRates: String(s.labor_rates ?? ""), tagRules: String(s.lead_tag_rules ?? ""),
     since: since.toISOString(), until: until?.toISOString(), byUpdated: o.byUpdated, returningBefore: rb.toISOString(),
     types, maxPages: o.maxPages ?? 18, deadline: now + 80_000, skipCancelledJobs: o.skipCancelledJobs,
   });
   let stored = 0;
-  if (o.write && result.errors.length === 0) {
+  // Dunzo is read only here until its own tables exist: a look at the data, nothing stored.
+  if (o.write && !dz && result.errors.length === 0) {
     await upsert(env, "sbd_events", "external_id,stage", result.rows as EventRow[]);
     await upsert(env, "sbd_sales_activity", "external_id,stage", (result.sales as SalesRow[]).map((r) => ({ ...r, updated_at: new Date().toISOString() })));
     stored = result.rows.length;
   }
+  // How complete the rows are, by stage: what share carry a value, a lead source, labour hours and costs.
+  const quality: Record<string, Record<string, number>> = {};
+  for (const r of result.rows as EventRow[]) {
+    if (r.status && r.status !== "active") continue;
+    const q = (quality[r.stage] ??= { rows: 0, value: 0, with_value: 0, with_lead_source: 0, returning: 0, with_hours: 0, with_labor_cost: 0, with_materials: 0, with_expenses: 0 });
+    q.rows++; q.value += Number(r.value) || 0;
+    if (Number(r.value) > 0) q.with_value++;
+    if (r.lead_source) q.with_lead_source++;
+    if (r.returning_customer) q.returning++;
+    if (Number(r.labor_hours) > 0) q.with_hours++;
+    if (Number(r.labor_cost) > 0) q.with_labor_cost++;
+    if (Number(r.material_cost) > 0) q.with_materials++;
+    if (Number(r.expense_cost) > 0) q.with_expenses++;
+  }
+  const sources: Record<string, number> = {};
+  for (const r of result.rows as EventRow[]) if (r.stage === "lead") sources[r.lead_source ?? r.source ?? "(none)"] = (sources[r.lead_source ?? r.source ?? "(none)"] ?? 0) + 1;
   return {
-    mode: o.write ? (result.errors.length ? "write skipped (errors)" : "write") : "dry run, nothing stored",
+    account: o.account ?? "lights", quality, sources,
+    mode: o.write && !dz ? (result.errors.length ? "write skipped (errors)" : "write") : "dry run, nothing stored",
     since: since.toISOString(), until: until?.toISOString(), types, counts: result.counts, breakdown: result.breakdown,
     total_rows: result.rows.length, sales_rows: result.sales.length, stored, errors: result.errors,
   };
