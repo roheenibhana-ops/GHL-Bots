@@ -17,8 +17,8 @@ Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pi
    - Event Lights, twice ("event lighting, ...")
    - None (no condition met)
 3. Each service branch runs the same six steps:
-   1. Add owner to opportunity (who: not visible)
-   2. Assign to user (who: not visible)
+   1. Add owner to opportunity: Clark Partridge
+   2. Assign to user: Clark Partridge
    3. Internal Notification To Clark, by SMS, to Clark Partridge, Kristina Stewart and Roheeni Bhana:
       "New Quote Request from {full name} for Residential Christmas Lights - {phone}. {full address} - {latest_quote_summary}"
       (the service name changes per branch, presumably)
@@ -28,7 +28,11 @@ Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pi
    6. Email Inquiry, to the customer: the same wording as the text.
 4. The None branch: Internal Notification To Clark, then Internal Notification Email, then ends. The customer gets nothing.
 
-Not visible yet: who the owner and assigned user are in each branch, the wording in
-the None branch, and whether the internal lead branches differ from the website ones.
+Owner's rule for the app's version (2026-12-08): every new lead, in Santa's Lights and in Dunzo, gets Clark as the
+opportunity owner and the assigned user. The sales team is going. If Clark wants Kristina to take a web lead she changes
+it by hand, and the app must not change it back.
+
+Not confirmed: the wording in the None branch, and whether the internal lead branches differ from the website ones
+(taken as the same unless the owner says otherwise).
 
 Against the app's rules: the customer text and email sign as "Clark", an individual. The app signs as the team.
