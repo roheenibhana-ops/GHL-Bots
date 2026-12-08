@@ -43,7 +43,7 @@ it("plans jobs, clients, new leads and texts", () => {
 });
 
 it("rebuilds every GoHighLevel agent, and plans what each would send", () => {
-  expect(AGENT_FLOWS.filter((f) => f.account === "dunzo")).toHaveLength(5); // 6 GHL agents, two merged into one
+  expect(AGENT_FLOWS.filter((f) => f.account === "dunzo")).toHaveLength(7); // 6 GHL agents, two merged into one, plus the two aftercare agents that are new here
   expect(AGENT_FLOWS.filter((f) => f.account === "lights")).toHaveLength(6); // 7 GHL agents, two merged into one
   for (const f of AGENT_FLOWS) { expect(f.kind).toBe("agent"); expect(f.ours).toBeTruthy(); }
   const lead = { id: "o1", changedAt: "2026-11-25T11:00:00Z", person: p, tags: ["website lead"] };

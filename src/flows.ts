@@ -150,6 +150,18 @@ function agentsFor(a: Account): FlowDef[] {
       { app: "Clock", title: `Every day, ${dz ? "8pm" : "9pm"}` },
       [{ app: "GoHighLevel", title: "Read today's leads, stages and messages" }, { app: "AI", title: "Write the bottom line", detail: "What moved, what is stuck, what needs a person tomorrow." }, { app: "You", title: "Shown on the Director page" }]),
   ];
+  if (dz) list.push(
+    f("ag_upgrade", "Upgrades they left, 60 days on", "Dash", "New: not in GoHighLevel",
+      "When a customer approves a report card quote but leaves some of the upgrades, one text 60 days later asks about what they left. Written fresh from what the crew saw on their house. Once only.",
+      { app: "Clock", title: "60 days after a report card quote is approved" },
+      [{ app: "Jobber", title: "Which upgrades did they leave?", detail: "Stops if they took everything, or if anything has been quoted or booked since." }, SAFE,
+       { app: "AI", title: "Text one check in about what they left", detail: "Names the upgrade and what the crew saw. No price and no date. Never a second one." }]),
+    f("ag_clean", "Six month clean reminder", "Dash", "New: not in GoHighLevel",
+      "Six months after a clean, one text to say it is about due again. Only for customers who have had nothing done or booked since and are not on a repeating plan.",
+      { app: "Clock", title: "Six months after a clean is finished" },
+      [{ app: "Jobber", title: "Has anything happened since?", detail: "Stops if a later job is done or booked, they are on a repeating plan, or they have an open quote." }, SAFE,
+       { app: "AI", title: "Text one reminder that the clean is about due", detail: "No price and no date. Once only." }]),
+  );
   if (!dz) list.push(f("ag_review_post", "Install and review post", "Snap", "Install Review Publisher",
     "After a job is won, drafts a social post from the install photos and the customer's Google review, for you to approve. The GoHighLevel version asks for approval but has nobody to ask.",
     { app: "GoHighLevel", title: "The tag lights won is added" },

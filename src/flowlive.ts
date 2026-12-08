@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);

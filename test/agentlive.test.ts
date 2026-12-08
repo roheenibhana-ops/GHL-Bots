@@ -35,3 +35,27 @@ describe("the agents brought across from GoHighLevel", () => {
     expect(photoRequestText("lights", "", true)).toMatch(/The Santa's Lights team$/);
   });
 });
+
+import { cleanOf, leftUpgrades, quietSince } from "../src/agentlive";
+describe("aftercare", () => {
+  const L = (name: string, totalPrice: number) => ({ name, quantity: 1, unitPrice: totalPrice, totalPrice, optional: true });
+  it("finds the upgrades a customer left on an approved quote", () => {
+    const elise = [L("Downspout Filter", 360), L("Roof Soft Wash Cleaning", 700), L("Driveway Cleaning", 300), L("Walkway & Sidewalk Cleaning", 301), L("Roof tile replacement x 1", 100)];
+    expect(leftUpgrades(elise, 460)).toEqual(["Roof Soft Wash Cleaning", "Driveway Cleaning", "Walkway & Sidewalk Cleaning"]);
+    expect(leftUpgrades([L("Downspout Filter", 420), L("Roof Soft Wash Cleaning", 600)], 1020)).toEqual([]);
+    expect(leftUpgrades([L("A", 300), L("B", 300)], 300)).toBeNull();
+  });
+  it("knows a clean from other work", () => {
+    expect(cleanOf(["Downspout Filter", "Gutter Cleaning - One time"])).toBe("Gutter Cleaning");
+    expect(cleanOf(["Roof Soft Wash Cleaning"])).toBe("Roof Soft Wash Cleaning");
+    expect(cleanOf(["Downspout Filter", "Gutter Repair"])).toBeNull();
+  });
+  it("only reminds when nothing has happened since the clean", () => {
+    const job = { jobNumber: 5, jobType: "ONE_OFF", createdAt: "2026-05-20T00:00:00Z", completedAt: "2026-06-01T00:00:00Z" };
+    expect(quietSince(job, [job, { jobNumber: 2, createdAt: "2025-01-01T00:00:00Z", completedAt: "2025-01-05T00:00:00Z" }])).toBe(true);
+    expect(quietSince(job, [job, { jobNumber: 9, createdAt: "2026-09-01T00:00:00Z", completedAt: "2026-09-03T00:00:00Z" }])).toBe(false);
+    expect(quietSince(job, [job, { jobNumber: 9, createdAt: "2026-11-01T00:00:00Z", completedAt: null }])).toBe(false);
+    expect(quietSince({ ...job, jobType: "RECURRING" }, [job])).toBe(false);
+    expect(quietSince(job, [job, { jobNumber: 3, jobType: "RECURRING", createdAt: "2025-01-01T00:00:00Z", completedAt: null }])).toBe(false);
+  });
+});

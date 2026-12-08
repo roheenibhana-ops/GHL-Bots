@@ -7,6 +7,8 @@ import { AGENT_TEXT, STAGES, STAGE_IDS, type JQuote, type Person } from "./flows
 import { stageIds } from "./flowwatch";
 import { addNote, addTags, credsFor, getContact, ghlRaw, listOpportunities, moveOpportunity, opportunityStageId, sendSms, type GhlContactFull } from "./ghl";
 import { gql } from "./jobber";
+import { boughtLines, type QLine } from "./quotelearn";
+import { upsertByPhone } from "./ghl";
 import { photoThanks } from "./photo";
 import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { livePlaybook, salesInsights } from "./library";
@@ -23,7 +25,7 @@ import type { Account, Env, GhlCreds } from "./types";
  * disturb, sending hours, a promo customer (Gus has those), and whether anyone has already said the same thing.
  * That last check is what stops the app and a GoHighLevel agent that is still switched on from both texting someone.
  */
-export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash"];
+export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean"];
 /** The two that only write a report. They never text anyone, so they are simply on or off. */
 export const REPORT_AGENTS = ["ag_audit", "ag_rehash"];
 export type AgentMode = "off" | "approve" | "auto";
@@ -399,6 +401,115 @@ export async function quoteNudges(env: Env, max = 3): Promise<Record<string, num
   return res;
 }
 
+// ---------- Aftercare: upgrades left on a quote, and the six month clean reminder (owner, 2026-12-08). Dunzo only. ----------
+export const UPGRADE_DAYS = 60, CLEAN_DAYS = 182;
+/** The upgrades a customer was offered and did not take on an approved quote. Null when Jobber's total does not say which. Pure. */
+export function leftUpgrades(lines: QLine[], subtotal: number): string[] | null {
+  const bought = boughtLines(lines, subtotal);
+  if (!bought) return null;
+  const took = new Set(bought);
+  return lines.filter((l) => l.optional !== false && (l.totalPrice ?? l.quantity * l.unitPrice) > 0 && !took.has(l.name)).map((l) => l.name);
+}
+/** The clean a job was for, in plain words, or null when the job was not a clean. Pure. */
+export function cleanOf(names: string[]): string | null {
+  const hit = names.find((n) => /clean|wash/i.test(n) && !/filter|repair|guard|install/i.test(n));
+  return hit ? hit.split(/\s+-\s+/)[0].trim() : null;
+}
+type CJob = { jobNumber?: number | string; jobType?: string | null; createdAt?: string | null; completedAt?: string | null };
+/** True when nothing has happened since that clean: no later job done or booked, and not on a repeating plan. Pure. */
+export function quietSince(job: CJob, all: CJob[]): boolean {
+  if (/recurring/i.test(job.jobType ?? "")) return false;
+  const done = Date.parse(job.completedAt ?? "");
+  return !all.some((j) => String(j.jobNumber) !== String(job.jobNumber) && (/recurring/i.test(j.jobType ?? "") || Date.parse(j.completedAt ?? "") > done || (!j.completedAt && Date.parse(j.createdAt ?? "") > done)));
+}
+type JClient = { id: string; firstName?: string | null; phones: { number: string; primary: boolean }[]; quotes: { nodes: { quoteNumber?: string; quoteStatus: string; createdAt: string }[] }; jobs: { nodes: CJob[] } };
+const CLIENT_BITS = `id firstName phones { number primary } quotes(first: 15) { nodes { quoteNumber quoteStatus createdAt } } jobs(first: 20) { nodes { jobNumber jobType createdAt completedAt } }`;
+const OPEN_QUOTE = ["draft", "awaiting_response", "changes_requested"];
+type AfterOut = { looked: number; written: number; stopped: number; why: string[]; drafts?: { who: string; text: string }[] };
+
+/** The last checks and the text itself, shared by both aftercare agents. Returns what happened in a few words. */
+async function aftercareText(env: Env, jc: JClient, kind: string, situation: string, mode: AgentMode, dry: boolean, out: AfterOut): Promise<"stop" | "wait" | "written"> {
+  const c = credsFor(env, "dunzo");
+  const phone = normalizePhone(jc.phones.find((x) => x.primary)?.number ?? jc.phones[0]?.number ?? "");
+  if (!phone) { out.why.push("no mobile number in Jobber"); return "stop"; }
+  if (jc.quotes.nodes.some((q) => OPEN_QUOTE.includes(q.quoteStatus))) { out.why.push("they have an open quote"); return "stop"; }
+  const ct = await getContact(c, (await upsertByPhone(c, phone)).contact.id);
+  const bad = isPromo(env, lc(ct.tags)) ? "they are a promo customer" : await unsafe(env, ct);
+  if (bad) { out.why.push(bad); return "stop"; }
+  if (await had(env, ct.id, kind, 150)) { out.why.push("already followed up"); return "stop"; }
+  const th = await thread(c, ct.id);
+  // Someone is talking to them this week: leave it, and look again tomorrow.
+  if (th.some((m) => Date.now() - at(m) < 7 * DAY)) { out.why.push("in a conversation this week"); return "wait"; }
+  const text = await writeText(env, "dunzo", situation, lines(th));
+  if (!text) { out.why.push("the writer chose to send nothing"); return "stop"; }
+  if (dry) { (out.drafts ??= []).push({ who: ct.firstName || "customer", text }); return "written"; }
+  await queue(env, "dunzo", ct, kind + ":nudge", text, mode);
+  return "written";
+}
+
+/** One follow up, 60 days after a report card quote was approved, about the upgrades the customer left. Never a second one. */
+export async function upgradeFollowups(env: Env, max = 2, dry = false, now = Date.now()): Promise<AfterOut> {
+  const mode = agentMode(env, "ag_upgrade"), out: AfterOut = { looked: 0, written: 0, stopped: 0, why: [] };
+  if (mode === "off" && !dry) return out;
+  const today = pacific().date;
+  const { id, s } = await getState(env);
+  type RC = { id: string; project_name: string | null; quote: { id: string; at: string } | null; card: { fromNotes?: boolean; recommendations?: { area?: string; why?: string | null }[] } | null };
+  const cards = await sb<RC[]>(env, "GET", `report_cards?quote=not.is.null&created_at=lte.${new Date(now - UPGRADE_DAYS * DAY).toISOString()}&created_at=gte.${new Date(now - (UPGRADE_DAYS + 30) * DAY).toISOString()}&select=id,project_name,quote,card&order=created_at.asc&limit=200`);
+  for (const rc of cards) {
+    const key = "u" + rc.id;
+    if (!rc.quote?.id || s.checked[key] === today || s.stopped[key]) continue;
+    if (out.looked >= max) break;
+    out.looked++; if (!dry) s.checked[key] = today;
+    const stopIt = () => { if (!dry) s.stopped[key] = true; out.stopped++; };
+    try {
+      const q = (await gql<{ quote: { quoteNumber: string; quoteStatus: string; amounts: { subtotal: number }; lastTransitioned: { approvedAt: string | null; convertedAt: string | null } | null; lineItems: { nodes: QLine[] }; client: JClient } | null }>(env, "dunzo",
+        `query($id: EncodedId!) { quote(id: $id) { quoteNumber quoteStatus amounts { subtotal } lastTransitioned { approvedAt convertedAt } lineItems(first: 40) { nodes { name quantity unitPrice totalPrice optional recommended } } client { ${CLIENT_BITS} } } }`, { id: rc.quote.id })).quote;
+      if (!q || !["approved", "converted"].includes(q.quoteStatus)) { out.why.push(`${rc.project_name}: the quote was not approved`); stopIt(); continue; }
+      const approved = Date.parse(q.lastTransitioned?.approvedAt ?? q.lastTransitioned?.convertedAt ?? rc.quote.at);
+      if (now - approved < UPGRADE_DAYS * DAY) continue;
+      const left = leftUpgrades(q.lineItems.nodes, q.amounts.subtotal);
+      if (!left?.length) { out.why.push(`${rc.project_name}: ${left ? "they took every upgrade" : "Jobber does not say which lines they took"}`); stopIt(); continue; }
+      // Anything quoted or booked since then means a person already has it.
+      if (q.client.quotes.nodes.some((x) => x.quoteNumber !== q.quoteNumber && Date.parse(x.createdAt) > approved) || q.client.jobs.nodes.some((j) => Date.parse(j.createdAt ?? "") > approved + 14 * DAY)) { out.why.push(`${rc.project_name}: a newer quote or job`); stopIt(); continue; }
+      const took = q.lineItems.nodes.map((l) => l.name).filter((n) => !left.includes(n) && boughtLines(q.lineItems.nodes, q.amounts.subtotal)?.includes(n));
+      const found = (rc.card?.recommendations ?? []).filter((r) => r.why && r.why.length > 3).map((r) => `${r.area}: ${r.why}`).slice(0, 5).join("; ");
+      const situation = `SITUATION: ${q.client.firstName || "This customer"} had us out about ${Math.round((now - approved) / DAY)} days ago and got their Dunzo Health Report Card. They went ahead with: ${took.join(", ") || "part of the quote"}. They left these for later: ${left.join(", ")}.${found ? ` What the crew wrote on the card: ${found}.` : ""} This is the one and only check in about what they left. Name the thing they left and what the crew saw on their house, ask if they want us to sort it, and make it easy to say not now. Do not mention a price.`;
+      const r = await aftercareText(env, q.client, "upgrade", situation, mode, dry, out);
+      if (r === "written") { out.written++; stopIt(); out.stopped--; } else if (r === "stop") stopIt();
+    } catch (e) { out.why.push(`${rc.project_name}: ${(e as Error).message.slice(0, 80)}`); }
+  }
+  if (!dry) await saveState(env, id, s, today);
+  return out;
+}
+
+/** One reminder, six months after a clean, to anyone who has had nothing done or booked since. */
+export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.now()): Promise<AfterOut> {
+  const mode = agentMode(env, "ag_clean"), out: AfterOut = { looked: 0, written: 0, stopped: 0, why: [] };
+  if (mode === "off" && !dry) return out;
+  const today = pacific().date;
+  const { id, s } = await getState(env);
+  type J = CJob & { lineItems: { nodes: { name: string }[] }; client: JClient };
+  const d = await gql<{ jobs: { nodes: J[] } }>(env, "dunzo", `query($f: JobFilterAttributes) { jobs(first: 40, filter: $f) { nodes { jobNumber jobType createdAt completedAt lineItems(first: 15) { nodes { name } } client { ${CLIENT_BITS} } } } }`,
+    { f: { completedAt: { after: new Date(now - (CLEAN_DAYS + 10) * DAY).toISOString(), before: new Date(now - CLEAN_DAYS * DAY).toISOString() } } });
+  for (const j of d.jobs.nodes) {
+    const key = "c" + j.jobNumber;
+    if (s.checked[key] === today || s.stopped[key]) continue;
+    if (out.looked >= max) break;
+    out.looked++; if (!dry) s.checked[key] = today;
+    const stopIt = () => { if (!dry) s.stopped[key] = true; out.stopped++; };
+    try {
+      const clean = cleanOf(j.lineItems.nodes.map((l) => l.name));
+      if (!clean) { out.why.push(`job ${j.jobNumber}: not a clean`); stopIt(); continue; }
+      if (!quietSince(j, j.client.jobs.nodes)) { out.why.push(`job ${j.jobNumber}: something done or booked since, or on a plan`); stopIt(); continue; }
+      const situation = `SITUATION: we did ${clean.toLowerCase()} for ${j.client.firstName || "this customer"} about six months ago and nothing has been booked since. This is the one six month reminder. Say it has been about six months since we did it, that it is about due again, and ask if they would like us to come back out. Easy to say not now. Do not mention a price or a date.`;
+      const r = await aftercareText(env, j.client, "clean", situation, mode, dry, out);
+      if (r === "written") { out.written++; stopIt(); out.stopped--; } else if (r === "stop") stopIt();
+    } catch (e) { out.why.push(`job ${j.jobNumber}: ${(e as Error).message.slice(0, 80)}`); }
+  }
+  if (!dry) await saveState(env, id, s, today);
+  return out;
+}
+
 /**
  * A customer replied to one of the agents' texts. The team is told straight away. For a question after a quote, an answer is
  * also drafted, and it always waits on Approvals. Returns true when this was one of the agents' conversations.
@@ -503,6 +614,8 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   if (nzSundayEvening) await safe("newsletter", async () => { const N = await import("./newsletter"); const week = N.weekOf(new Date(Date.now() + 3 * 86_400_000)); if (N.skipWeek((env as unknown as Record<string, string | undefined>).NEWSLETTER_SKIP, week)) return "no newsletter that week"; const d = await N.draftNewsletter(env, "dunzo", { week }); return d.status === "written" ? d : N.draftNewsletter(env, "lights", { week }); });
   else if (hour === 9) await safe("photoReminders", () => photoReminders(env));
   else if (hour === 10 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
+  else if (hour === 13) await safe("upgradeFollowups", () => upgradeFollowups(env));
+  else if (hour === 15 || hour === 16) await safe("cleanReminders", () => cleanReminders(env));
   else if (hour === 20 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "dunzo"));
   else if (hour === 21 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "lights"));
   else if (day <= 5 && (hour === 11 || hour === 12) && agentMode(env, "ag_rehash") !== "off") await safe("rehash", () => rehashReview(env, hour === 11 ? "dunzo" : "lights"));
