@@ -1,0 +1,237 @@
+import { runAgent, type Turn } from "./agents";
+import { sb } from "./db";
+import type { Person, Plan } from "./flows";
+import { gql } from "./jobber";
+import type { Env } from "./types";
+
+/**
+ * Santa's Lights takedowns (owner, 2026-12-08). From January 2 the crew takes the lights down, looks over the outside of
+ * the home and fills in a Dunzo report card while they are there. Three things hang off a takedown being closed in Jobber:
+ *  1. The customer gets a repeat quote for next season with a $100 deposit, by text and email (ag_requote).
+ *  2. The takedown photos are looked at for somewhere bistro lighting would suit. If there is, a bistro quote is made and
+ *     left as a draft. Nothing about it goes to the customer before March (td_bistro).
+ *  3. The report card goes the usual way. A Lights customer who is not in Dunzo's Jobber yet is copied across first
+ *     (bringFromLights).
+ */
+const E = (env: Env) => env as unknown as Record<string, string | undefined>;
+/** Takedowns before this day are never acted on. */
+export const takedownFrom = (env: Env) => (/^\d{4}-\d{2}-\d{2}$/.test(E(env).TAKEDOWN_FROM ?? "") ? E(env).TAKEDOWN_FROM! : "2027-01-02");
+export const takedownWords = (env: Env) => (E(env).TAKEDOWN_WORDS ?? "take down,takedown,removal").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+export const REQUOTE_DEPOSIT = 100;
+
+/** Is this Jobber task or visit a lights takedown, going by its title? Pure. */
+export function isTakedown(title: string | null | undefined, words: string[]): boolean {
+  const t = (title ?? "").toLowerCase().replace(/\s+/g, " ");
+  return words.some((w) => t.includes(w));
+}
+
+type JC = { id: string; firstName: string; lastName: string; name?: string; phones?: { number: string; primary: boolean }[]; emails?: { address: string; primary: boolean }[] };
+type Addr = { street1?: string | null; city?: string | null; province?: string | null; postalCode?: string | null };
+export interface TdEvent { id: string; kind: "task" | "visit"; title: string; at: string; client: JC | null; address?: Addr | null }
+const C = "id firstName lastName name phones { number primary } emails { address primary }";
+const person = (c: JC, a?: Addr | null): Person => ({ name: [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || c.name || "", firstName: c.firstName ?? "", lastName: c.lastName ?? "", phone: c.phones?.find((p) => p.primary)?.number ?? c.phones?.[0]?.number ?? null, email: c.emails?.find((p) => p.primary)?.address ?? c.emails?.[0]?.address ?? null, street: a?.street1 ?? null, city: a?.city ?? null, province: a?.province ?? null, postalCode: a?.postalCode ?? null, jobberId: c.id });
+
+/** The season a takedown closes: lights taken down in January 2027 were the 2026 season. Pure. */
+export const seasonOf = (at: string) => { const d = new Date(at); return d.getUTCMonth() <= 5 ? d.getUTCFullYear() - 1 : d.getUTCFullYear(); };
+
+/**
+ * One closed takedown becomes two queued jobs, once per customer per season however many visits the takedown took. Pure.
+ */
+export function planTakedowns(events: TdEvent[], from: string, words: string[]): Plan[] {
+  const out: Plan[] = [];
+  for (const e of events) {
+    if (!e.client?.id || !isTakedown(e.title, words) || e.at.slice(0, 10) < from) continue;
+    const p = person(e.client, e.address), season = seasonOf(e.at);
+    const base = { account: "lights" as const, subject: p.name || "A customer", at: e.at, data: { person: p, clientId: e.client.id, season, title: e.title, street: e.address?.street1 ?? null } };
+    out.push({ ...base, flow: "ag_requote", key: `ag_requote:lights:${e.client.id}:${season}`, summary: `Takedown closed: ${e.title}`.slice(0, 190), steps: ["Make next season's quote from this season's job, with a $100 deposit", "Text and email it to the customer"] });
+    out.push({ ...base, flow: "td_bistro", key: `td_bistro:lights:${e.client.id}:${season}`, summary: `Takedown closed: ${e.title}`.slice(0, 190), steps: ["Look at the takedown photos for somewhere bistro lighting would suit", "If there is, make a draft bistro quote in Jobber. Nothing is sent."] });
+  }
+  return out;
+}
+
+/** One look at Santa's Lights' Jobber for takedowns closed since the last look. Reads only. */
+export async function watchTakedowns(env: Env, now = Date.now()): Promise<{ seen: number; errors: string[] }> {
+  if (env.FLOWS_WATCH === "off") return { seen: 0, errors: [] };
+  const from = takedownFrom(env);
+  // Nothing to look for until the day before takedowns start.
+  if (new Date(now + 86_400_000).toISOString().slice(0, 10) < from) return { seen: 0, errors: [] };
+  const rows = await sb<{ id: number; body: { since: string } }[]>(env, "GET", "library?kind=eq.takedownstate&select=id,body&order=id.desc&limit=1");
+  const since = rows[0]?.body.since ?? new Date(now - 3_600_000).toISOString();
+  const started = new Date(now - 60_000).toISOString();
+  const errors: string[] = [];
+  let plans: Plan[] = [];
+  try {
+    const d = await gql<{
+      tasks: { nodes: { id: string; title: string | null; isComplete: boolean; client: JC | null; property: { address: Addr } | null }[] };
+      visits: { nodes: { id: string; title: string | null; completedAt: string | null; client: JC; property: { address: Addr } | null; job: { title: string | null } }[] };
+    }>(env, "lights", `query($r: Iso8601DateTimeRangeInput!) {
+      tasks(filter: { completedAt: $r }, first: 50) { nodes { id title isComplete client { ${C} } property { address { street1 city province postalCode } } } }
+      visits(filter: { completedAt: $r }, first: 50) { nodes { id title completedAt client { ${C} } property { address { street1 city province postalCode } } job { title } } }
+    }`, { r: { after: since } });
+    const at = new Date(now).toISOString();
+    const events: TdEvent[] = [
+      ...d.tasks.nodes.filter((t) => t.isComplete).map((t) => ({ id: t.id, kind: "task" as const, title: t.title ?? "", at, client: t.client, address: t.property?.address })),
+      ...d.visits.nodes.map((v) => ({ id: v.id, kind: "visit" as const, title: `${v.job?.title ?? ""} ${v.title ?? ""}`.trim(), at: v.completedAt ?? at, client: v.client, address: v.property?.address })),
+    ];
+    plans = planTakedowns(events, from, takedownWords(env));
+  } catch (e) { errors.push((e as Error).message.slice(0, 160)); }
+  let seen = 0;
+  if (plans.length) {
+    const { liveSet } = await import("./flowlive");
+    const { agentMode } = await import("./agentlive");
+    const live = liveSet(env);
+    const out = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: null, at: p.at, data: p.data ?? null }, mode: live.has(p.flow) || agentMode(env, p.flow) !== "off" ? "pending" : "watch" }));
+    seen = (await sb<{ id: number }[]>(env, "POST", "flow_runs?on_conflict=key", out, "resolution=ignore-duplicates,return=representation")).length;
+  }
+  if (!errors.length) {
+    if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { since: started } }, "return=minimal");
+    else await sb(env, "POST", "library", { company: "all", kind: "takedownstate", body: { since: started } }, "return=minimal");
+  }
+  return { seen, errors };
+}
+
+// ---------- 1. The repeat quote ----------
+export interface JobLine { name: string; description: string | null; quantity: number; unitPrice: number; totalPrice?: number | null }
+export interface SeasonJob { id: string; jobNumber: number; title: string | null; createdAt: string; total: number; jobStatus: string; property: { id: string } | null; lineItems: { nodes: JobLine[] } }
+export interface ClientQuote { id: string; quoteNumber: string; title: string | null; quoteStatus: string; createdAt: string }
+
+/** The Christmas job to repeat: this season's, with a price on it, the newest. Permanent lighting is never repeated. Pure. */
+export function seasonJob(jobs: SeasonJob[], season: number): SeasonJob | null {
+  const from = `${season}-01-01`, to = `${season + 1}-01-15`;
+  return jobs.filter((j) => /christmas|seasonal|holiday/i.test(`${j.title ?? ""} ${j.lineItems.nodes.map((l) => l.name).join(" ")}`) && !/removal|take ?down/i.test(j.title ?? "") && j.createdAt >= from && j.createdAt < to && j.total > 0)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+}
+/** A quote for next season that is already there: a Christmas quote made since this season's takedowns began, not archived. Pure. */
+export function nextSeasonQuote(quotes: ClientQuote[], season: number): ClientQuote | null {
+  return quotes.find((q) => /christmas|seasonal|holiday/i.test(q.title ?? "") && q.createdAt >= `${season + 1}-01-01` && q.quoteStatus.toLowerCase() !== "archived") ?? null;
+}
+/** The lines of the repeat quote: what they had this season, at the same prices. Pure. */
+export function repeatLines(job: SeasonJob) {
+  return job.lineItems.nodes.filter((l) => l.name.trim()).map((l) => ({ name: l.name.slice(0, 250), description: l.description ?? "", quantity: l.quantity || 1, unitPrice: l.unitPrice ?? 0, saveToProductsAndServices: false }));
+}
+const nextYear = (season: number) => season + 1;
+/** What the quote itself says at the top. House style: no dashes or hyphens. Pure. */
+export const requoteMessage = (season: number) => `Thank you for having us light up your home this season. This is the same display for Christmas ${nextYear(season)}, at the same price. A $${REQUOTE_DEPOSIT} deposit holds your place on next season's install list.`;
+/** The text that carries the quote link. Signed by the team, no dashes or hyphens. Pure. */
+export function requoteText(first: string | null | undefined, season: number, link: string): string {
+  const hi = first?.trim() ? `Hi ${first.trim()}, thank` : "Thank";
+  return `${hi} you for having us light up your home this Christmas. Your lights are down and packed away. Here is the same display for Christmas ${nextYear(season)}: ${link} A $${REQUOTE_DEPOSIT} deposit holds your place on our install list. The Santa's Lights team`;
+}
+const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function requoteEmailHtml(first: string | null | undefined, season: number, link: string): string {
+  const p = (x: string) => `<p style="margin:0 0 14px">${x}</p>`;
+  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(first?.trim() ? `Hi ${esc(first.trim())},` : "Hi,")}${p("Thank you for having us light up your home this Christmas. Your lights are down and packed away.")}${p(`We have put together the same display for Christmas ${nextYear(season)}, at the same price. A $${REQUOTE_DEPOSIT} deposit holds your place on our install list.`)}${p(`<a href="${link}" style="display:inline-block;background:#b3121d;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your quote and hold your place</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Santa's Lights team")}</div>`;
+}
+
+type RClient = JC & { jobs: { nodes: SeasonJob[] }; quotes: { nodes: ClientQuote[] }; clientProperties: { nodes: { id: string }[] } };
+export type RequotePlan = { problem: string } | { client: RClient; job: SeasonJob; propertyId: string; lines: ReturnType<typeof repeatLines>; total: number };
+/** Reads the customer's jobs and quotes, and says what the repeat quote would be. Reads only. */
+export async function requotePlan(env: Env, clientId: string, season: number): Promise<RequotePlan> {
+  const d = await gql<{ client: RClient | null }>(env, "lights",
+    `query($id: EncodedId!) { client(id: $id) { ${C} clientProperties(first: 5) { nodes { id } } jobs(first: 20, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { id jobNumber title createdAt total jobStatus property { id } lineItems(first: 25) { nodes { name description quantity unitPrice totalPrice } } } } quotes(first: 30) { nodes { id quoteNumber title quoteStatus createdAt } } } }`, { id: clientId });
+  if (!d.client) return { problem: "the client is gone from Jobber" };
+  const job = seasonJob(d.client.jobs.nodes, season);
+  if (!job) return { problem: "there is no priced Christmas job this season to repeat" };
+  const has = nextSeasonQuote(d.client.quotes.nodes, season);
+  if (has) return { problem: `they already have a quote for next season (#${has.quoteNumber})` };
+  const propertyId = job.property?.id ?? d.client.clientProperties.nodes[0]?.id;
+  if (!propertyId) return { problem: "the client has no property in Jobber" };
+  const lines = repeatLines(job);
+  return { client: d.client, job, propertyId, lines, total: lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0) };
+}
+
+/** Makes the repeat quote in Jobber. send: it is marked as sent, so the customer's link works. Otherwise it stays a draft. */
+export async function makeRequote(env: Env, clientId: string, propertyId: string, job: SeasonJob, lines: ReturnType<typeof repeatLines>, season: number, send: boolean) {
+  const d = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; clientHubUri: string | null } | null; userErrors: { message: string }[] } }>(env, "lights",
+    `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri clientHubUri } userErrors { message } } }`,
+    { a: { title: job.title?.trim() || "Christmas Light Package", message: requoteMessage(season), clientId, propertyId, deposit: { rate: REQUOTE_DEPOSIT, type: "Unit" }, lineItems: lines,
+        notes: [{ message: `Repeat quote for Christmas ${nextYear(season)}, made by The Partridge Standard app when the takedown was closed. Same lines and prices as job #${job.jobNumber}.` }],
+        ...(send ? { transitionQuoteTo: "AWAITING_RESPONSE" } : {}) } });
+  if (!d.quoteCreate.quote) throw new Error("Jobber would not make the quote: " + d.quoteCreate.userErrors.map((e) => e.message).join("; ").slice(0, 200));
+  return d.quoteCreate.quote;
+}
+
+// ---------- 2. Bistro lighting ----------
+export interface BistroLook { opportunity: boolean; where: string; why: string }
+/** Reads the answer about the photos. Anything unclear is a no. Pure. */
+export function parseBistro(raw: string): BistroLook {
+  try {
+    const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as Record<string, unknown>;
+    return { opportunity: j.opportunity === true && String(j.where ?? "").trim().length > 2, where: String(j.where ?? "").slice(0, 200), why: String(j.why ?? "").slice(0, 300) };
+  } catch { return { opportunity: false, where: "", why: "" }; }
+}
+/** Photos from around the takedown: the two days before it was closed, and anything after. Pure. */
+export function takedownPhotos<T extends { captured_at?: string | number }>(photos: T[], closedAt: string): T[] {
+  const t = Date.parse(closedAt) - 2 * 86_400_000;
+  const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
+  return photos.filter((p) => when(p.captured_at) >= t);
+}
+export async function lookForBistro(env: Env, urls: string[]): Promise<BistroLook> {
+  const content: Exclude<Turn["content"], string> = [];
+  urls.slice(0, 12).forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}` }); content.push({ type: "image", source: { type: "url", url } }); });
+  content.push({ type: "text", text: "That is every photo. Answer with the JSON only." });
+  const system = [
+    "You work for Santa's Lights, a Sacramento lighting company. A crew took these photos at a home while taking down its Christmas lights.",
+    "Bistro lighting is strings of warm bulbs hung over an outdoor living space on posts and a support cable: a patio, deck, pergola, courtyard, pool surround or a backyard seating or dining area.",
+    "Decide whether the photos clearly show a space like that where bistro lighting would suit, and which does not already have string lights over it. A front yard, a driveway, a roofline or a plain lawn is not one. If you cannot see such a space, the answer is no. Do not guess.",
+    'Reply with JSON only: {"opportunity": true or false, "where": "the space, in a few plain words", "why": "one plain sentence on what you saw"}',
+  ].join("\n");
+  return parseBistro(await runAgent(env, { name: "report", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content }]));
+}
+/** The day a bistro quote may first go to a customer: March 1 after the takedown. Pure. */
+export const bistroNotBefore = (season: number) => `${season + 1}-03-01`;
+
+// ---------- 3. A Lights customer who is not in Dunzo's Jobber ----------
+type LC = JC & { companyName?: string | null; clientProperties: { nodes: { address: Addr & { street1: string } }[] } };
+/**
+ * The crew filled in a Dunzo report card at a Lights home, and the customer is not in Dunzo's Jobber. Found in Santa's
+ * Lights' Jobber by phone, or by name and street, they are copied across with their property. Returns the Dunzo client
+ * and property for the quote, or null when no single Lights client fits. Looks in Dunzo by their phone numbers first, so
+ * a customer under a different name there is used, not doubled.
+ */
+export async function bringFromLights(env: Env, who: { phone: string | null; name: string; street: string }): Promise<{ clientId: string; propertyId: string; made: boolean; name: string } | null> {
+  const { findClientsByPhones } = await import("./jobber");
+  const { addressKey, pickClient } = await import("./quote");
+  const { normalizePhone } = await import("./safety");
+  const key = (s: string) => addressKey(s, "").split("|")[0];
+  const want = key(who.street);
+  const F = `${C} companyName clientProperties(first: 25) { nodes { address { street1 city province postalCode } } }`;
+  let hit: LC | null = null;
+  if (who.phone) {
+    const hits = (await findClientsByPhones(env, "lights", [who.phone])).get(who.phone) ?? [];
+    const id = pickClient(hits, who.name.split(/\s+/)[0] ?? "", who.name).client?.id;
+    if (id) hit = (await gql<{ client: LC | null }>(env, "lights", `query($id: EncodedId!) { client(id: $id) { ${F} } }`, { id })).client;
+  } else if (who.name && want) {
+    const found = (await gql<{ clients: { nodes: LC[] } }>(env, "lights", `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { ${F} } } }`, { q: who.name })).clients.nodes;
+    const at = found.filter((c) => c.clientProperties.nodes.some((p) => key(p.address.street1) === want));
+    hit = pickClient(at.map((c) => ({ ...c, name: c.name ?? `${c.firstName} ${c.lastName}` })), who.name.split(/\s+/)[0] ?? "", who.name).client;
+  }
+  if (!hit) return null;
+  const prop = hit.clientProperties.nodes.find((p) => want && key(p.address.street1) === want) ?? (hit.clientProperties.nodes.length === 1 ? hit.clientProperties.nodes[0] : null);
+  if (!prop) return null;
+  const address = { street1: prop.address.street1, city: prop.address.city ?? "", province: prop.address.province ?? "CA", postalCode: prop.address.postalCode ?? "", country: "US" };
+  const phones = [...new Set((hit.phones ?? []).map((p) => normalizePhone(p.number)).filter(Boolean) as string[])];
+  // Already in Dunzo under one of their numbers: use that client, and add the property if it is not there.
+  const mine = phones.length ? await findClientsByPhones(env, "dunzo", phones) : new Map<string, { id: string; name: string }[]>();
+  const known = [...new Map([...mine.values()].flat().map((c) => [c.id, c])).values()];
+  if (known.length > 1) return null;
+  if (known.length === 1) {
+    const d = await gql<{ client: { clientProperties: { nodes: { id: string; address: { street1: string } }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { clientProperties(first: 25) { nodes { id address { street1 } } } } }`, { id: known[0].id });
+    const there = d.client?.clientProperties.nodes.find((p) => key(p.address.street1) === key(address.street1));
+    if (there) return { clientId: known[0].id, propertyId: there.id, made: false, name: known[0].name };
+    const pc = await gql<{ propertyCreate: { properties: { id: string }[]; userErrors: { message: string }[] } }>(env, "dunzo", `mutation($clientId: EncodedId!, $input: PropertyCreateInput!) { propertyCreate(clientId: $clientId, input: $input) { properties { id } userErrors { message } } }`, { clientId: known[0].id, input: { properties: [{ address }] } });
+    const pid = pc.propertyCreate.properties[0]?.id;
+    return pid ? { clientId: known[0].id, propertyId: pid, made: false, name: known[0].name } : null;
+  }
+  const primary = hit.phones?.find((p) => p.primary)?.number ?? hit.phones?.[0]?.number;
+  const email = hit.emails?.find((p) => p.primary)?.address ?? hit.emails?.[0]?.address;
+  const cc = await gql<{ clientCreate: { client: { id: string; name: string; clientProperties: { nodes: { id: string }[] } } | null; userErrors: { message: string }[] } }>(env, "dunzo",
+    `mutation($input: ClientCreateInput!) { clientCreate(input: $input) { client { id name clientProperties(first: 5) { nodes { id } } } userErrors { message } } }`,
+    { input: { firstName: hit.firstName ?? "", lastName: hit.lastName ?? "", ...(hit.companyName ? { companyName: hit.companyName } : {}),
+        ...(primary ? { phones: [{ number: primary, description: "MOBILE", smsAllowed: true, primary: true }] } : {}),
+        ...(email ? { emails: [{ address: email, primary: true }] } : {}),
+        properties: [{ address }], receivesQuoteFollowUps: false } });
+  const made = cc.clientCreate.client;
+  if (!made?.clientProperties.nodes[0]) throw new Error("Jobber would not make the client: " + cc.clientCreate.userErrors.map((e) => e.message).join("; ").slice(0, 160));
+  return { clientId: made.id, propertyId: made.clientProperties.nodes[0].id, made: true, name: made.name };
+}

@@ -450,6 +450,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           if (p === "/admin/dash/card-line-photos") return json(await (await import("./cardquote")).finishLinePhotos(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-approve") return json(await (await import("./cardnotes")).approveNotes(env, String(b.id ?? "")));
           if (p === "/admin/dash/card-notes-make") { const d = await (await import("./cardnotes")).draftFromNotes(env, String((b as { project?: string }).project ?? "")); return json(d ? { made: d.id, card: d.card, flags: d.flags } : { made: null }); }
+          if (p === "/admin/dash/takedown-preview") {
+            const T = await import("./takedown");
+            const o = b as unknown as { clientId?: string; season?: number; photos?: string[] };
+            if (o.photos?.length) return json(await T.lookForBistro(env, o.photos.slice(0, 12)));
+            const season = Number(o.season) || T.seasonOf(new Date().toISOString());
+            const plan = await T.requotePlan(env, String(o.clientId ?? ""), season);
+            if (!("lines" in plan)) return json({ problem: plan.problem });
+            return json({ client: plan.client.name ?? `${plan.client.firstName} ${plan.client.lastName}`, fromJob: plan.job.jobNumber, total: plan.total, deposit: T.REQUOTE_DEPOSIT, lines: plan.lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice })), quoteMessage: T.requoteMessage(season), text: T.requoteText(plan.client.firstName, season, "https://clienthub.getjobber.com/..."), });
+          }
           if (p === "/admin/dash/card-notes-due") { const A = await import("./cardauto"); if ((b as { allow?: boolean }).allow === true && b.id) return json({ allowed: await A.allowNotes(env, String(b.id)) }); return json((await A.sendNotesNext(env, true, b.id ? String(b.id) : undefined)) ?? { nothing: "no card made from photos is waiting" }); }
           if (p === "/admin/dash/card-send-held") return json(await (await import("./cardauto")).sendHeld(env, String(b.id ?? ""), (b as { client?: string }).client || undefined, typeof (b as { textDone?: string }).textDone === "string" ? "text: sent to " + String((b as { textDone?: string }).textDone).replace(/[^+\d]/g, "").slice(0, 16) : undefined));
           if (p === "/admin/dash/card-send") return json(await (await import("./cardauto")).sendCheckup(env, String(b.id ?? ""), url.origin, (b as { dryRun?: boolean }).dryRun === true));

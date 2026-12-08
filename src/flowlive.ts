@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, lead_lost: 12, lead_intake: 20, ag_details: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, ag_requote: 12, td_bistro: 14, booking_made: 9, booking_off: 9, lead_lost: 12, lead_intake: 20, ag_details: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -640,6 +640,44 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         did.push(`team texted (${sent} of ${phones.length})`);
       }
       return did.join(", ");
+    }
+    case "td_bistro": {
+      const T = await import("./takedown");
+      const o = d as { clientId?: string; season?: number; street?: string | null };
+      if (!o.clientId || !o.season) throw new Error("SKIP: no client on the takedown");
+      if (!ccTok(env)) throw new Error("SKIP: CompanyCam is not connected");
+      const { ccSearchProjects, ccProjectPhotos, photoUrl } = await import("./companycam");
+      const name = [person.firstName, person.lastName].filter(Boolean).join(" ") || r.subject;
+      const street = (o.street ?? person.street ?? "").toLowerCase().slice(0, 8);
+      const found = await ccSearchProjects(env, name);
+      const project = found.find((x) => !!street && (x.address?.street_address_1 ?? "").toLowerCase().startsWith(street)) ?? found.find((x) => (x.name ?? "").trim().toLowerCase() === name.toLowerCase());
+      if (!project) throw new Error("SKIP: no CompanyCam job for this customer");
+      const photos = T.takedownPhotos(await ccProjectPhotos(env, String(project.id), 60), r.plan.at ?? new Date().toISOString());
+      if (photos.length < 2) {
+        if (Date.now() - Date.parse(r.plan.at ?? "") < 2 * 3600_000) throw new Error("WAIT: the crew's takedown photos are not in CompanyCam yet");
+        throw new Error("SKIP: no photos from the takedown in CompanyCam");
+      }
+      const jc = (await gql<{ client: { quotes: { nodes: { quoteNumber: string; title: string | null; quoteStatus: string }[] }; jobs: { nodes: { title: string | null }[] }; clientProperties: { nodes: { id: string; address: { street1: string } }[] } } | null }>(env, "lights", `query($id: EncodedId!) { client(id: $id) { quotes(first: 30) { nodes { quoteNumber title quoteStatus } } jobs(first: 30) { nodes { title } } clientProperties(first: 10) { nodes { id address { street1 } } } } }`, { id: o.clientId })).client;
+      if (!jc) throw new Error("SKIP: the client is gone from Jobber");
+      const hasQ = jc.quotes.nodes.find((q) => /bistro/i.test(q.title ?? "") && q.quoteStatus.toLowerCase() !== "archived");
+      if (hasQ) throw new Error(`SKIP: they already have a bistro quote (#${hasQ.quoteNumber})`);
+      if (jc.jobs.nodes.some((j) => /bistro/i.test(j.title ?? ""))) throw new Error("SKIP: they already have bistro lighting from us");
+      const look = await T.lookForBistro(env, photos.map((x) => photoUrl(x, "view") ?? "").filter(Boolean));
+      if (!look.opportunity) return `Looked at ${Math.min(12, photos.length)} takedown photos: nowhere clear for bistro lighting`;
+      const { listQuoteTemplates } = await import("./jobber");
+      const tpl = (await listQuoteTemplates(env, "lights")).find((x) => /bistro/i.test(x.name));
+      if (!tpl) throw new Error("There is no Bistro Lighting quote template in Jobber to make the draft from");
+      const prop = jc.clientProperties.nodes.find((x) => !!street && x.address.street1.toLowerCase().startsWith(street)) ?? jc.clientProperties.nodes[0];
+      if (!prop) throw new Error("SKIP: the client has no property in Jobber");
+      const notBefore = T.bistroNotBefore(o.season);
+      const made = await gql<{ quoteCreate: { quote: { quoteNumber: string } | null; userErrors: { message: string }[] } }>(env, "lights", `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { quoteNumber } userErrors { message } } }`,
+        { a: { title: tpl.name, message: tpl.message ?? "", ...(tpl.disclaimer ? { contractDisclaimer: tpl.disclaimer } : {}), ...(tpl.requiredDeposit ? { deposit: tpl.requiredDeposit } : {}), clientId: o.clientId, propertyId: prop.id,
+            lineItems: tpl.lineItems.nodes.map((l) => ({ name: l.name, description: l.description ?? "", quantity: l.quantity || 1, unitPrice: l.unitPrice ?? 0, optional: !!l.optional, saveToProductsAndServices: false })),
+            notes: [{ message: `DRAFT. Do not send before ${notBefore}. Made by The Partridge Standard app from the takedown photos in CompanyCam. Where: ${look.where}. ${look.why} It has no prices yet.`, pinned: true }] } });
+      if (!made.quoteCreate.quote) throw new Error("Jobber would not make the draft: " + made.quoteCreate.userErrors.map((e) => e.message).join("; ").slice(0, 160));
+      const cid = await upsertContact(c, person, {}).catch(() => null);
+      if (cid) await addTags(c, cid, ["bistro opportunity"]).catch(() => undefined);
+      return `Draft bistro quote #${made.quoteCreate.quote.quoteNumber} made (${look.where}). No prices on it yet, and it is not to be sent before ${notBefore}`;
     }
     case "lead_lost": {
       const o = d as { id?: string; contactId?: string };

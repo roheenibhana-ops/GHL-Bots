@@ -25,7 +25,7 @@ import type { Account, Env, GhlCreds } from "./types";
  * disturb, sending hours, a promo customer (Gus has those), and whether anyone has already said the same thing.
  * That last check is what stops the app and a GoHighLevel agent that is still switched on from both texting someone.
  */
-export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean", "ag_rebook", "ag_details"];
+export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean", "ag_rebook", "ag_details", "ag_requote"];
 /** The two that only write a report. They never text anyone, so they are simply on or off. */
 export const REPORT_AGENTS = ["ag_audit", "ag_rehash"];
 export type AgentMode = "off" | "approve" | "auto";
@@ -229,6 +229,37 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     return "Rebook text written, " + (await queue(env, a, ct, "rebook:" + e.how, B.rebookText(a, ct.firstName, e.how), mode));
   }
 
+  if (r.flow === "ag_requote") {
+    const T = await import("./takedown");
+    const o = d as { clientId?: string; season?: number };
+    if (!o.clientId || !o.season) throw skip("no client on the takedown");
+    if (Date.now() - Date.parse(r.plan.at ?? "") > 7 * DAY) throw skip("the takedown was closed more than a week ago");
+    if (!inWindow(env)) throw wait("outside 8am to 8pm, it goes in the morning");
+    const plan = await T.requotePlan(env, o.clientId, o.season);
+    if (!("lines" in plan)) throw skip(plan.problem);
+    const money = "$" + plan.total.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    // On approve nothing leaves without a person: the draft waits in Jobber, and is sent from there.
+    if (mode !== "auto") {
+      const q = await T.makeRequote(env, o.clientId, plan.propertyId, plan.job, plan.lines, o.season, false);
+      return `Draft repeat quote #${q.quoteNumber} made (${money}, $${T.REQUOTE_DEPOSIT} deposit). It waits in Jobber for a person to send`;
+    }
+    const ct = await getContact(c, await upsertContact(c, person, {}).catch(() => { throw skip("no phone or email to find them by"); })) as GhlContactFull & { email?: string };
+    const noText = await unsafe(env, ct);
+    const mailOk = !!ct.email && !ct.dnd && !["active", "permanent"].includes(String((ct.dndSettings as Record<string, { status?: string }> | undefined)?.Email?.status ?? "").toLowerCase());
+    if (noText && !mailOk) throw skip(`${noText}, and they cannot be emailed`);
+    if (await had(env, ct.id, "requote", 200)) throw skip("their repeat quote has already gone");
+    const q = await T.makeRequote(env, o.clientId, plan.propertyId, plan.job, plan.lines, o.season, true);
+    if (!q.clientHubUri) {
+      await alertTeam(env, `From The Partridge Standard app: repeat quote #${q.quoteNumber} for ${r.subject} was made, but Jobber gave no customer link, so nothing was sent to them. Send it from Jobber.`).catch(() => undefined);
+      return `Repeat quote #${q.quoteNumber} made (${money}), but Jobber gave no customer link. The team was told to send it from Jobber`;
+    }
+    const first = ct.firstName?.trim() || person.firstName || "";
+    const did: string[] = [];
+    if (!noText) did.push("text: " + (await queue(env, a, ct, "requote", T.requoteText(first, o.season, q.clientHubUri), mode))); else did.push(`no text (${noText})`);
+    if (mailOk) { await ghlRaw(c, "POST", "/conversations/messages", { type: "Email", contactId: ct.id, subject: `Your Christmas lights for ${o.season + 1}`, html: T.requoteEmailHtml(first, o.season, q.clientHubUri) }); did.push("email sent"); } else did.push("no email");
+    return `Repeat quote #${q.quoteNumber} made and sent (${money}, $${T.REQUOTE_DEPOSIT} deposit): ${did.join(", ")}`;
+  }
+
   if (r.flow === "ag_details") {
     const I = await import("./intake");
     const o = d as { id?: string; contactId?: string; createdAt?: string };
@@ -279,6 +310,7 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     const why = await unsafe(env, ct);
     if (why) throw skip(why);
     if (await had(env, ct.id, "followup", 7)) throw skip("already checked in with them this week");
+    if (await had(env, ct.id, "requote", 3)) throw skip("this is their repeat quote for next season: the text went with it");
     const phone = normalizePhone(ct.phone) as string;
     const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(sent).toISOString()}&select=id&limit=1`);
     if (quo.length) throw skip("the team is already texting them from Quo");

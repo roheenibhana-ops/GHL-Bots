@@ -15,7 +15,7 @@ import type { Env } from "./types";
  * The one thing that reaches a customer by itself is the checkup link, by text and email: once Jobber says their job is
  * closed, or straight away when the visit was only to quote (owner's instruction, 2026-12-02). It goes before the quote.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number>; /** Stand in cards from before the one hour rule that the owner said to send. */ notesOk?: string[]; /** Stand in card id to when its job was last looked up. */ notesTried?: Record<string, number> }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number>; /** Stand in cards from before the one hour rule that the owner said to send. */ notesOk?: string[]; /** Stand in card id to when its job was last looked up. */ notesTried?: Record<string, number>; /** Card id to the Dunzo client it was matched to through Santa's Lights. */ picks?: Record<string, { clientId: string; propertyId: string; fromLights?: boolean }>; /** Cards already looked up in Santa's Lights. */ brought?: string[] }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -23,7 +23,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {}, notesOk: rows[0].body.notesOk ?? [], notesTried: rows[0].body.notesTried ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {}, notesOk: rows[0].body.notesOk ?? [], notesTried: rows[0].body.notesTried ?? {}, picks: rows[0].body.picks ?? {}, brought: rows[0].body.brought ?? [] } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -375,6 +375,23 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick, into: was?.into }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
   if (r.plan.client?.id && !notes && !tookLink) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
+  // Not in Dunzo's Jobber: a Santa's Lights customer whose card was filled in at their takedown is copied across, and the
+  // card is quoted on the next run (owner, 2026-12-08). Tried once per card.
+  if (!r.quote && !pick && r.plan.problems.some((x) => /^No Jobber client/.test(x))) {
+    const T = await import("./takedown");
+    const seen = await getWatch(env);
+    if (new Date().toISOString().slice(0, 10) >= T.takedownFrom(env) && !(seen.w.brought ?? []).includes(id)) {
+      const project = await ccProject(env, rc.project_id).catch(() => null);
+      const b = project ? await T.bringFromLights(env, { phone: normalizePhone(project.primary_contact?.phone_number ?? ""), name: personName(project.primary_contact?.name ?? rc.project_name ?? ""), street: project.address?.street_address_1 ?? (rc.address ?? "").split(",")[0] ?? "" }).catch(() => null) : null;
+      const again = await getWatch(env);
+      const brought = [...(again.w.brought ?? []), id].slice(-60);
+      if (b) {
+        await putWatch(env, again.id, { ...again.w, brought, picks: { ...(again.w.picks ?? {}), [id]: { clientId: b.clientId, propertyId: b.propertyId, fromLights: true } }, queue: [...new Set([...(again.w.queue ?? []), id])].slice(-30) });
+        return { job, broughtFromLights: b.name, madeInDunzo: b.made };
+      }
+      await putWatch(env, again.id, { ...again.w, brought });
+    }
+  }
   if (!r.quote) {
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
@@ -398,7 +415,8 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
     ...fromNotes,
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
-    ...(handPick && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
+    ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),
+    ...(handPick && !(pick as { fromLights?: boolean } | undefined)?.fromLights && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
   ], to);
   return { job, quoted: true, quote: r.quote.quoteNumber, total: r.plan.total, email: sent };
 }
@@ -431,7 +449,9 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
   }
   const rest = { ...(w.photoTries ?? {}) }; delete rest[next];
   await putWatch(env, id, { ...w, photoTries: rest, queue: (w.queue ?? []).slice(1) }); // taken off first, so a card is never quoted twice
-  return autoQuote(env, next);
+  const picked = (w.picks ?? {})[next];
+  if (picked) { const left = { ...(w.picks ?? {}) }; delete left[next]; await putWatch(env, id, { ...w, photoTries: rest, queue: (w.queue ?? []).slice(1), picks: left }); }
+  return autoQuote(env, next, undefined, picked);
 }
 
 // ---------- The checkup goes to the customer before the quote (Clark, 2026-12-02) ----------

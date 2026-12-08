@@ -17,7 +17,7 @@ export const STAGE_IDS: Record<Account, { pipeline: string; quoteSent: string; q
   lights: { pipeline: "wfoJW8c5BbVDhZ7BiKo6", quoteSent: "904ff8d0-e002-44a0-8b1e-6f033fd1fa33", quoteApproved: "1e5570bf-692f-479c-a642-dbe960640482", jobScheduled: "3d0ccc37-1635-48e6-9fdb-56ccf7fa3f1a", jobUnscheduled: "c387daa8-a192-4af1-8343-2f13c640a0e6", lost: "8c3828b4-45e6-4ac4-b76e-40b9df4a010c" },
 };
 /** Every Zap flow that can go live (the agent flows stay with their own agents). */
-export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "booking_made", "booking_off", "lead_lost", "lead_intake", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
+export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "booking_made", "booking_off", "lead_lost", "lead_intake", "td_bistro", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
 /** Stage ids from the live Zaps, kept for the day a flow goes live. */
 export const STAGES: Record<Account, Record<string, string>> = {
   dunzo: { pipeline: "zsWyKWFJMybbPdMehZFE", newLead: "86aa38d0-656c-46b5-bbad-c2b5cc6fd36a", quoteSent: "f52cb263", quoteApproved: "5458517f-9c63-4a76-ad72-71baf2807190", jobScheduled: "84a0da26", jobUnscheduled: "5cdeb439", lost: "092b835e-90cb-4146-a2ab-12510de4b176" },
@@ -119,8 +119,18 @@ const sb = (key: string, title: string, zap: string, trigger: string, stage: str
   steps: [...(sum ? [{ app: "Filter" as const, title: "Add up the line item prices" }] : []), { app: "Scoreboard", title: `Send it to the scoreboard as "${stage}"`, detail: "Name, phone, email, address and the amount." }],
 });
 
+/** Santa's Lights only: what hangs off a takedown being closed (owner, 2026-12-08). */
+const TAKEDOWN_BISTRO: FlowDef = { key: "td_bistro", account: "lights", title: "Takedown: bistro lighting draft", zap: "New: not in Zapier or GoHighLevel",
+  what: "When a takedown is closed, the crew's photos are looked at for an outdoor living space where bistro lighting would suit. If there is one, a bistro quote is made in Jobber and left as a draft with no prices. Nothing goes to the customer, and the draft is marked not to be sent before March 1.",
+  trigger: { app: "Jobber", title: "A takedown task or visit is closed", detail: "From the first takedown day (January 2). Once per customer per season." },
+  steps: [{ app: "CompanyCam", title: "Find the photos from the takedown", detail: "Waits up to two hours for them. No photos, nothing is done." },
+    { app: "Filter", title: "Do they already have a bistro quote or bistro lighting?", detail: "Then nothing is done." },
+    { app: "AI", title: "Is there a patio, deck, pergola or backyard seating area that would suit?", detail: "Only a clear yes counts." },
+    { app: "Jobber", title: "Make a draft quote from the Bistro Lighting template", detail: "Left as a draft, with a pinned note saying where, why, and not before March 1." },
+    { app: "GoHighLevel", title: "Tag the contact bistro opportunity" }] };
+
 export const FLOWS: FlowDef[] = [
-  ...forCompany("dunzo"), ...forCompany("lights"),
+  ...forCompany("dunzo"), ...forCompany("lights"), TAKEDOWN_BISTRO,
   sb("sb_lead", "Scoreboard: new lead", "Jobber new client to Webhooks", "A new client is created", "lead", false),
   sb("sb_quote", "Scoreboard: quote sent", "scoreboard - quote sent", "A quote is sent", "quote", true),
   sb("sb_sold", "Scoreboard: quote approved", "scoreboard - quote approved", "A quote is approved", "sold", true),
@@ -190,6 +200,13 @@ function agentsFor(a: Account): FlowDef[] {
     { app: "GoHighLevel", title: "A booking is cancelled or marked no show" },
     [{ app: "Filter", title: "Do they already have another visit booked?", detail: "Then nothing is sent." }, SAFE,
      { app: "GoHighLevel", title: "Text one line with the booking link", detail: "Fixed wording, signed as the team. Once per booking, and never for a visit that fell through more than two days ago." }]));
+  if (!dz) list.push(
+    f("ag_requote", "Takedown: repeat quote for next season", "Dash", "New: not in GoHighLevel",
+      "When a takedown is closed, the customer gets the same display quoted for next Christmas at the same price, with a $100 deposit to hold their place. It goes by text and email. On approve, the draft waits in Jobber for a person to send it.",
+      { app: "Jobber", title: "A takedown task or visit is closed", detail: "From the first takedown day (January 2). Once per customer per season." },
+      [{ app: "Jobber", title: "Find this season's Christmas job", detail: "Stops if there is none with a price, or if they already have a quote for next season." }, SAFE,
+       { app: "Jobber", title: "Make the repeat quote with a $100 deposit", detail: "The same lines and prices as this season's job." },
+       { app: "GoHighLevel", title: "Text and email the quote link", detail: "Fixed wording, signed as the team. Once only." }]));
   if (dz) list.push(
     f("ag_upgrade", "Upgrades they left, 60 days on", "Dash", "New: not in GoHighLevel",
       "When a customer approves a report card quote but leaves some of the upgrades, one text 60 days later asks about what they left. Written fresh from what the crew saw on their house. Once only.",
