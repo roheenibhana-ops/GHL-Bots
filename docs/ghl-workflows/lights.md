@@ -197,3 +197,12 @@ So the tags the Quo Zap added were taken straight off again.
 Owner, 2026-12-08: the positive or negative step that used to be in the Zap is not needed in our flow.
 In the app (from 2026-12-08): the flow "Text received in Quo" no longer asks an AI to label the text and no longer adds either
 tag. Every text from a customer is saved as a note on their contact.
+
+## Owner's answers, 2026-12-08
+
+- GHL Bot: the Make.com scenario was from before the app and has been got rid of. The workflow is dead.
+- Remove Dodgey Contacts: no replacement wanted.
+- 7A Nameless contacts: the rule is no name, no email and no phone: those are not wanted.
+- 05A Objection Handling: the step after the wait removes the lead from the Christmas Lighting Nurture pipeline. Nothing more.
+- A lead lost in GoHighLevel should be archived in Jobber: built as the flow "Lead marked lost" (open quotes archived, client kept).
+- Dunzo's workflows are the same as the Lights ones, apart from the first (new web lead): Dunzo's website has no photos or renders.

@@ -17,7 +17,7 @@ export const STAGE_IDS: Record<Account, { pipeline: string; quoteSent: string; q
   lights: { pipeline: "wfoJW8c5BbVDhZ7BiKo6", quoteSent: "904ff8d0-e002-44a0-8b1e-6f033fd1fa33", quoteApproved: "1e5570bf-692f-479c-a642-dbe960640482", jobScheduled: "3d0ccc37-1635-48e6-9fdb-56ccf7fa3f1a", jobUnscheduled: "c387daa8-a192-4af1-8343-2f13c640a0e6", lost: "8c3828b4-45e6-4ac4-b76e-40b9df4a010c" },
 };
 /** Every Zap flow that can go live (the agent flows stay with their own agents). */
-export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "booking_made", "booking_off", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
+export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "booking_made", "booking_off", "lead_lost", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
 /** Stage ids from the live Zaps, kept for the day a flow goes live. */
 export const STAGES: Record<Account, Record<string, string>> = {
   dunzo: { pipeline: "zsWyKWFJMybbPdMehZFE", newLead: "86aa38d0-656c-46b5-bbad-c2b5cc6fd36a", quoteSent: "f52cb263", quoteApproved: "5458517f-9c63-4a76-ad72-71baf2807190", jobScheduled: "84a0da26", jobUnscheduled: "5cdeb439", lost: "092b835e-90cb-4146-a2ab-12510de4b176" },
@@ -50,6 +50,14 @@ function forCompany(a: Account): FlowDef[] {
       [{ app: "Filter", title: "Do they already have another visit booked?", detail: "Then they only moved the time, and nothing is done." },
        { app: "GoHighLevel", title: "Tag the contact appointment cancelled or no show", detail: "The lead stays in Appointment Set. It is not moved back to New Lead, because that would start the photo requests again." },
        { app: "Jobber", title: "Add a note on the client" }]),
+    f("lead_lost", "Lead marked lost", `GoHighLevel workflow: 05A. Objection Handling${a === "dunzo" ? "" : " - Lights"}`,
+      "When a lead is put in Lost, by a person or by the app, its tags are tidied, its open quotes in Jobber are archived and it leaves the pipeline. The GoHighLevel workflow fixed the tags and deleted the lead, and Jobber was left with the quote still open.",
+      { app: "GoHighLevel", title: "A lead lands in the Lost stage" },
+      [{ app: "GoHighLevel", title: `Tag the contact ${lostTag}`, detail: "And take off quote sent, quote approved and the job tags." },
+       { app: "Jobber", title: "Is anything live for them?", detail: "An approved quote, or a job that is booked or underway. If so nothing is archived and the lead is left in Lost for a person to look at." },
+       { app: "Jobber", title: "Archive their open quotes", detail: "Drafts and quotes still waiting on an answer. The client and their history stay." },
+       { app: "Jobber", title: "Add a note on the client", detail: "The date, and which quotes were archived." },
+       { app: "GoHighLevel", title: "Mark the lead lost", detail: "It leaves the open pipeline but keeps its history. The GoHighLevel workflow deleted it." }]),
     f("quote_sent", "Quote sent", `${a === "dunzo" ? "Dunzo 2027 -  Quote Sent From Jobber to GHL" : "Santas Lights- Quote Sent From Jobber to GHL"}`,
       "When a quote goes out in Jobber, the lead moves to Quote Sent and the quote details are noted on it.",
       { app: "Jobber", title: "A quote is sent" },
@@ -325,4 +333,11 @@ export function planQuoMessage(a: Account, m: { id: string; direction: string; t
 
 export function planQuoCall(a: Account, c: { id: string; other: string; duration: number; createdAt: string }): Plan {
   return { flow: "quo_transcript", account: a, key: `quo_transcript:${c.id}`, subject: c.other, at: c.createdAt, data: c as unknown as Record<string, unknown>, summary: `Call of about ${Math.max(1, Math.round(c.duration / 60))} min`, steps: [`Save the call transcript as a note on the contact for ${c.other}`] };
+}
+
+/** A lead that has just landed in Lost. Seen once per lead. Pure. */
+export function planLost(a: Account, opps: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; phone?: string; email?: string } }[], since: string): Plan[] {
+  return opps.filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since && (o.contactId ?? o.contact?.id)).map((o) => ({ flow: "lead_lost", account: a, key: `lead_lost:${a}:${o.id}`, subject: o.contact?.name || "A lead", at: o.lastStageChangeAt ?? o.updatedAt ?? since, summary: "Moved to Lost",
+    data: { id: o.id, contactId: o.contactId ?? o.contact?.id, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email } },
+    steps: [`Tag the contact ${a === "dunzo" ? "dunzo lost" : "lights lost"} and take off the old status tags`, "Stop if they have an approved quote or a job still to be done", "Archive their open quotes in Jobber and note it on the client", "Mark the lead lost, so it leaves the pipeline"] }));
 }

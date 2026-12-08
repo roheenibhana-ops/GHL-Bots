@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, lead_lost: 12, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -134,6 +134,20 @@ export const CLOSED_OFF = (a: Account): string[] => ["quote sent", "quote approv
 /** How many other jobs of this client are still to be done: not completed and not archived. Pure. */
 export const openJobs = (jobs: { id: string; jobStatus: string; completedAt: string | null }[], notId: string): number =>
   jobs.filter((j) => j.id !== notId && !j.completedAt && j.jobStatus !== "archived").length;
+
+type LQ = { id: string; quoteNumber: string; quoteStatus: string };
+type LJ = { id: string; jobStatus: string; completedAt: string | null };
+/**
+ * What to do in Jobber for a lead marked lost. Anything live (an approved quote, a job booked or underway) means a person
+ * should look first, so nothing is archived. Otherwise the drafts and the quotes still waiting on an answer go. Pure.
+ */
+export function lostDecision(quotes: LQ[], jobs: LJ[]): { live: string | null; archive: LQ[] } {
+  const open = jobs.filter((j) => !j.completedAt && j.jobStatus !== "archived").length;
+  if (open) return { live: `${open} job${open === 1 ? "" : "s"} still to be done`, archive: [] };
+  const ok = quotes.find((q) => q.quoteStatus === "approved");
+  if (ok) return { live: `quote ${ok.quoteNumber} is approved`, archive: [] };
+  return { live: null, archive: quotes.filter((q) => ["draft", "awaiting_response", "changes_requested"].includes(q.quoteStatus)) };
+}
 
 /** Adds the tag for where the lead is now and takes off the ones it has left behind. */
 async function statusTag(c: GhlCreds, a: Account, contactId: string, tag: string): Promise<void> {
@@ -542,6 +556,34 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const bookingNote = String((d as { bookingNote?: string }).bookingNote ?? "").trim();
       if (bookingNote) noted += (await jobberNoteOnce(env, a, clientId, bookingNote)) ? ", visit noted" : ", visit already noted";
       return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}${spamNote}`;
+    }
+    case "lead_lost": {
+      const o = d as { id?: string; contactId?: string };
+      if (!o.id || !o.contactId) throw new Error("SKIP: no lead or contact to work on");
+      const lost = (await import("./flowwatch")).stageIds(env, a).then((m) => m[Object.keys(m).find((k) => k.startsWith("lost")) ?? ""]);
+      const now = (await listOpportunities(c, o.contactId)).find((x) => x.id === o.id);
+      if (!now || now.status !== "open" || now.pipelineStageId !== (await lost)) throw new Error("SKIP: the lead is no longer sitting in Lost");
+      await statusTag(c, a, o.contactId, lostTag(a));
+      const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string } }>(c, "GET", `/contacts/${o.contactId}`);
+      const ct = full.contact ?? {};
+      const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" ") || r.subject, firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email };
+      const clientId = ct.phone || ct.email ? await jobberFindClient(env, a, p) : null;
+      let jobber = "not in Jobber, so nothing to archive there";
+      if (clientId) {
+        const j = await gql<{ client: { quotes: { nodes: LQ[] }; jobs: { nodes: LJ[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { quotes(first: 30) { nodes { id quoteNumber quoteStatus } } jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: clientId });
+        const dec = lostDecision(j.client.quotes.nodes, j.client.jobs.nodes);
+        if (dec.live) return `Tagged ${lostTag(a)}, but ${dec.live} in Jobber, so nothing was archived and the lead was left in Lost for a person to check`;
+        const done: string[] = [];
+        for (const q of dec.archive.slice(0, 4)) {
+          const res = await gql<{ quoteArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: q.id });
+          if (!res.quoteArchive.userErrors.length) done.push(q.quoteNumber);
+        }
+        const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }).format(new Date());
+        await jobberNoteOnce(env, a, clientId, `Marked lost in GoHighLevel on ${day}.${done.length ? ` Archived quote${done.length === 1 ? "" : "s"} ${done.join(", ")}.` : " No open quotes to archive."}`);
+        jobber = done.length ? `archived quote${done.length === 1 ? "" : "s"} ${done.join(", ")} in Jobber and noted it on the client` : "no open quotes in Jobber, noted on the client";
+      }
+      await ghlRaw(c, "PUT", `/opportunities/${o.id}/status`, { status: "lost" });
+      return `Tagged ${lostTag(a)}, ${jobber}, lead marked lost`;
     }
     case "booking_made": {
       const B = await import("./booking");

@@ -1,6 +1,6 @@
 import { sb } from "./db";
 import { credsFor, ghlRaw } from "./ghl";
-import { STAGES, type Plan } from "./flows";
+import { STAGES, planLost, type Plan } from "./flows";
 import type { Account, Env } from "./types";
 
 /**
@@ -145,6 +145,17 @@ export async function watchBookings(env: Env, now = Date.now()): Promise<{ seen:
   for (const a of ["dunzo", "lights"] as Account[]) {
     try { plans.push(...planBookings(a, await bookingEvents(env, a, now - 3 * 86_400_000, now + 180 * 86_400_000), since, now)); }
     catch (e) { errors.push(`${a}: ${(e as Error).message.slice(0, 160)}`); }
+    // Leads that have just landed in Lost are read on this run too, for the same reason: the main look has no calls to spare.
+    try {
+      const { stageIds } = await import("./flowwatch");
+      const ids = await stageIds(env, a);
+      const lost = ids[Object.keys(ids).find((k) => k.startsWith("lost")) ?? ""];
+      if (lost) {
+        const c = credsFor(env, a);
+        const d = await ghlRaw<{ opportunities?: Parameters<typeof planLost>[1] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${lost}&status=open&limit=50`);
+        plans.push(...planLost(a, d.opportunities ?? [], since));
+      }
+    } catch (e) { errors.push(`${a} lost: ${(e as Error).message.slice(0, 160)}`); }
   }
   let seen = 0;
   if (plans.length) {

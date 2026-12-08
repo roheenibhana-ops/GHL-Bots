@@ -5,8 +5,8 @@ const p = { name: "Pat Smith", phone: "+19165550100", email: "pat@example.com", 
 const since = "2026-11-25T10:00:00Z";
 
 it("has a flow for every Zap", () => {
-  expect(FLOWS).toHaveLength(32);
-  expect(new Set(FLOWS.map((f) => f.key + f.account)).size).toBe(32);
+  expect(FLOWS).toHaveLength(34);
+  expect(new Set(FLOWS.map((f) => f.key + f.account)).size).toBe(34);
   for (const f of FLOWS) { expect(f.zap.length).toBeGreaterThan(5); expect(f.steps.length).toBeGreaterThan(0); }
 });
 
