@@ -186,3 +186,14 @@ As built, branch 1 is true for nearly every contact (hardly any name contains th
 first branch that matches. So almost every new contact ends at the disabled tag step and branch 2 (the delete) is only
 reached by a contact whose name contains "English". In practice this workflow does nothing. Not confirmed against its
 execution logs.
+
+## Remove quo tags (published), read 2026-12-08
+
+Triggers: Contact tag added "quo-message-positive"; Contact tag added "quo-message-negative".
+
+1. Remove Tag (not opened; by the workflow's name, those same two tags).
+
+So the tags the Quo Zap added were taken straight off again.
+Owner, 2026-12-08: the positive or negative step that used to be in the Zap is not needed in our flow.
+In the app (from 2026-12-08): the flow "Text received in Quo" no longer asks an AI to label the text and no longer adds either
+tag. Every text from a customer is saved as a note on their contact.

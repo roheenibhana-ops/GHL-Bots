@@ -85,12 +85,9 @@ function forCompany(a: Account): FlowDef[] {
       "A text the team sends from the Quo line is saved on the customer's GoHighLevel contact.",
       { app: "Quo", title: "The team sends a text", detail: `On the ${n} line.` }, [{ app: "GoHighLevel", title: "Save the text as a note on the contact", detail: "Finds the contact by the customer's number. An unknown number is only added when Jobber knows who it is, so suppliers and wrong numbers never become nameless contacts." }]),
     f("quo_in", "Text received in Quo", `${a === "dunzo" ? "Dunzo 2027- Incoming Message From Quo To GHL Trigger" : "Santas Lights- Incoming Message From Quo To GHL Trigger"}`,
-      "A text from a customer to the Quo line is read, labelled, and saved on their GoHighLevel contact.",
+      "Every text a customer sends to the Quo line is saved on their GoHighLevel contact. The Zap paid an AI to label each one positive or negative and only kept those. That step is gone.",
       { app: "Quo", title: "A customer sends a text", detail: `To the ${n} line.` },
-      [{ app: "AI", title: "Is the message positive, negative or neither?", detail: "The Zap pays OpenAI for this on every text. The app would use Claude, which you already pay for.", paths: [
-        { label: "Positive", steps: [{ app: "GoHighLevel", title: "Save as a note, tag quo-message-positive" }] },
-        { label: "Negative", steps: [{ app: "GoHighLevel", title: "Save as a note, tag quo-message-negative" }] },
-        { label: "Neither", steps: [{ app: "Filter", title: "Stop. Nothing is saved." }] }] }]),
+      [{ app: "GoHighLevel", title: "Save the text as a note on the contact", detail: "Finds the contact by the customer's number. An unknown number is only added when Jobber knows who it is, so suppliers and wrong numbers never become nameless contacts." }]),
     f("quo_transcript", "Call transcript from Quo", `${a === "dunzo" ? "Dunzo 2027 Quo Transcript to LeadConnector Contact Update" : "Santas Lights Quo Transcript to LeadConnector Contact Update"}`,
       "When Quo finishes transcribing a phone call, the transcript is saved on the customer's GoHighLevel contact.",
       { app: "Quo", title: "A call is transcribed", detail: `On the ${n} line.` }, [{ app: "GoHighLevel", title: "Save the transcript as a note on the contact", detail: "Finds the contact by the caller's number. An unknown number is only added when Jobber knows who it is, so suppliers and wrong numbers never become nameless contacts." }]),
@@ -323,7 +320,7 @@ export function planPhotos(a: Account, o: { id: string; changedAt: string; perso
 export function planQuoMessage(a: Account, m: { id: string; direction: string; text: string; other: string; createdAt: string; media?: string[] }): Plan {
   const out = m.direction === "outgoing";
   return { flow: out ? "quo_out" : "quo_in", account: a, key: `${out ? "quo_out" : "quo_in"}:${m.id}`, subject: m.other, at: m.createdAt, summary: out ? "Team sent a text" : "Customer sent a text", data: m as unknown as Record<string, unknown>,
-    steps: out ? [`Save the text as a note on the contact for ${m.other}`] : ["Ask the AI whether it is positive, negative or neither", "If positive or negative: save it as a note with the matching tag. If neither: stop."] };
+    steps: out ? [`Save the text as a note on the contact for ${m.other}`] : [`Save the text as a note on the contact for ${m.other}`] };
 }
 
 export function planQuoCall(a: Account, c: { id: string; other: string; duration: number; createdAt: string }): Plan {

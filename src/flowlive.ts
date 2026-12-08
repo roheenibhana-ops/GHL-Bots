@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 5, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -368,14 +368,6 @@ export async function scoreboardResend(env: Env, offset = 0, size = 12): Promise
   return { fixed, next: rows.length === size ? offset + size : null };
 }
 
-// ---------- Quo ----------
-async function classify(env: Env, text: string): Promise<"positive" | "negative" | "none"> {
-  const { runAgent } = await import("./agents");
-  const system = "You read one text message a customer sent to a home services company. Answer with exactly one word: Positive if they showed interest, asked questions, or said they will get back or think about it; Negative if they said no thanks, not interested, too expensive, or clearly declined; None if it is mostly a voicemail, a very short hello, or nothing meaningful.";
-  const raw = await runAgent(env, { name: "library", system, maxTokens: 20, model: env.BOT_MODEL }, [{ role: "user", content: text.slice(0, 1500) }]);
-  const w = raw.trim().toLowerCase();
-  return w.startsWith("positive") ? "positive" : w.startsWith("negative") ? "negative" : "none";
-}
 
 // ---------- One run ----------
 type Run = { id: number; flow: string; account: Account; subject: string; plan: { data?: Record<string, unknown>; attempts?: number; catchUp?: boolean; notBefore?: number; stage?: string | null; steps?: string[]; at?: string } };
@@ -470,13 +462,11 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       // A photo texted to the Quo number counts as photos received for a lead still waiting on them.
       const photos = (m.media ?? []).length ? await (await import("./agentlive")).photosFromQuo(env, a, m.other).catch(() => "") : "";
       const adr = await lateAddress(env, a, m.text ?? "", { phone: m.other }).catch(() => "");
-      const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
-      if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)" + (photos ? ". " + photos : "") + (adr ? ". " + adr : "");
-      const id = await quoContact(env, a, c, m.other, label === "positive" ? { source: "Quo Call" } : {});
-      // A catch up run saves the note but leaves the tag off: a days late tag could set off a GoHighLevel automation.
-      if (!r.plan.catchUp) await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
-      const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
-      return `Read it as ${label}: tagged${noted ? " and saved as a note" : ", note was already there"}${photos ? ". " + photos : ""}${adr ? ". " + adr : ""}`;
+      // Every text from a customer is kept on their contact. The Zap asked an AI whether it was positive or negative and only
+      // kept those, with a tag that a GoHighLevel workflow then took off again. The owner dropped that step (2026-12-08).
+      const id = await quoContact(env, a, c, m.other);
+      const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text || (m.media ?? [])[0] || "");
+      return `${noted ? "Saved the customer's text as a note" : "That text was already saved as a note"}${photos ? ". " + photos : ""}${adr ? ". " + adr : ""}`;
     }
     case "quo_transcript": {
       const call = d as { id?: string; other?: string; duration?: number };
