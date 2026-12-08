@@ -559,7 +559,7 @@ async function aftercareText(env: Env, jc: JClient, kind: string, situation: str
   const th = await thread(c, ct.id);
   // Someone is talking to them this week: leave it, and look again tomorrow.
   if (th.some((m) => now - at(m) < 7 * DAY)) { out.why.push("in a conversation this week"); return "wait"; }
-  const text = await writeText(env, "dunzo", situation, lines(th));
+  const text = await writeText(env, "dunzo", situation, lines(th), await notesFor(c, ct.id));
   if (!text) { out.why.push("the writer chose to send nothing"); return "stop"; }
   if (dry) { (out.drafts ??= []).push({ who: ct.firstName || "customer", text }); return "written"; }
   await queue(env, "dunzo", ct, kind + ":nudge", text, mode);
