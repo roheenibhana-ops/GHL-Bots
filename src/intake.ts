@@ -61,3 +61,35 @@ export function detailsEmailHtml(a: Account, first: string | undefined, summary:
 
 /** The phone numbers that get the new lead text, from the setting. Pure. */
 export const alertPhones = (v: string | undefined) => [...new Set((v ?? "").split(/[,\n;]/).map((x) => x.trim()).filter((x) => x.replace(/\D/g, "").length >= 10))].slice(0, 5);
+
+/**
+ * The services a website chat lead asked about, read from what they typed. The GoHighLevel workflow "Chat Widget Lead" tags
+ * every chat lead "residential christmas lights" whatever they asked for (owner, 2026-12-08). Plain word rules, so the same
+ * chat always gives the same tags. Pure.
+ */
+const CHAT_SERVICES: Record<Account, [string, RegExp][]> = {
+  lights: [
+    ["permanent smart lighting", /permanent|year.?round|all year|trimlight|gemstone|jellyfish|govee|smart light/],
+    ["commercial lighting", /commercial|business|storefront|shop front|office|restaurant|hoa\b|shopping cent/],
+    ["bistro and patio lighting", /bistro|patio|string lights?|backyard|pergola|market lights?/],
+    ["event lighting", /wedding|\bevent|party|reception|quincea/],
+    ["residential christmas lights", /christmas|xmas|holiday|roofline|santa|wreath|garland/],
+  ],
+  dunzo: [
+    ["gutter guards", /gutter guards?|leaf ?(guard|filter)|gutter (screen|cover)|\bguards?\b/],
+    ["gutter replacement", /(replace|replacement|replacing|new|install\w*) (\w+ ){0,3}gutters?(?! (guard|screen|cover))|gutters? (?!guard|screen|cover)(\w+ ){0,3}(replace|replacement|replacing|install)/],
+    ["gutter repair", /(repair|fix|leak\w*|sagging|loose|broken|fall\w* off) (\w+ ){0,4}(gutter|downspout)|(gutter|downspout)s? (\w+ ){0,4}(repair|fix|leak|sagging|loose|broken|fall)/],
+    ["gutter cleaning", /(clean\w*|clear\w*|clog\w*|unclog\w*|overflow\w*|flush\w*) (\w+ ){0,4}(gutter|downspout)|(gutter|downspout)s? (\w+ ){0,4}(clean|clear|clog|overflow|full|blocked)/],
+    ["roof wash", /roof (\w+ ){0,2}(wash|clean|moss|treatment)|moss|(wash|clean)\w* (\w+ ){0,3}roof/],
+    ["solar clean", /solar/],
+    ["window washing", /window/],
+    ["pressure washing", /pressure|power ?wash|driveway|house wash|soft ?wash/],
+  ],
+};
+export function chatServiceTags(a: Account, said: string[]): { add: string[]; remove: string[] } {
+  const text = said.join(" \n ").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const add = CHAT_SERVICES[a].filter(([, re]) => re.test(text)).map(([t]) => t);
+  // The blanket Christmas tag comes off only when the chat was clearly about something else.
+  const remove = a === "lights" && add.length && !add.includes("residential christmas lights") ? ["residential christmas lights"] : [];
+  return { add, remove };
+}

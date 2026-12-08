@@ -529,6 +529,14 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         }
         if (sp.verdict === "unsure") { await addTags(c, o.contactId, ["possible spam"]).catch(() => undefined); spamNote = `, tagged possible spam (${sp.why || "could not tell"})`; }
       }
+      // Website chat leads get the service they actually asked about as a tag, in place of the blanket one.
+      let chatTags: { add: string[]; remove: string[] } = { add: [], remove: [] };
+      if (isBot && said.length) {
+        chatTags = (await import("./intake")).chatServiceTags(a, said);
+        if (chatTags.add.length) await addTags(c, o.contactId, chatTags.add).catch(() => undefined);
+        if (chatTags.remove.length) await removeTags(c, o.contactId, chatTags.remove).catch(() => undefined);
+        if (chatTags.add.length) spamNote += `, service from the chat: ${chatTags.add.join(", ")}`;
+      }
       // Website chat leads have no address on the contact: read the one they typed, and save it on the contact too.
       let fromChat = "";
       if (!(ct.address1 ?? "").trim()) {
@@ -542,7 +550,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       // The internal lead form holds the lead source (yard sign) and the service, which never reach the contact itself.
       const fromForm = await leadFormTags(c, a, o.contactId, ct.email || ct.phone);
       if (fromForm.some((t) => !jobberOnly(t))) await addTags(c, o.contactId, fromForm.filter((t) => !jobberOnly(t))).catch(() => undefined);
-      const tags = [...new Set([...(ct.tags ?? o.tags ?? []), ...fromForm].map((t) => t.trim()).filter(Boolean))].slice(0, 30);
+      const tags = [...new Set([...(ct.tags ?? o.tags ?? []), ...fromForm, ...chatTags.add].map((t) => t.trim()).filter((t) => t && !chatTags.remove.includes(t.toLowerCase())))].slice(0, 30);
       let clientId = await jobberFindClient(env, a, p);
       const made = !clientId;
       const source = made ? (await import("./leadsource")).leadSourceFromTags(tags) : null;

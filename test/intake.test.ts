@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alertPhones, alertText, detailsText, formHasPhotos, internalSummary, planIntake } from "../src/intake";
+import { chatServiceTags, alertPhones, alertText, detailsText, formHasPhotos, internalSummary, planIntake } from "../src/intake";
 import { replyProblems } from "../src/bot";
 
 test("one intake and one details run per new lead, none for old leads or leads with no contact", () => {
@@ -33,4 +33,15 @@ test("the team text and the internal summary say who, what and where", () => {
 test("alert numbers: split, trimmed, junk dropped, at most five", () => {
   expect(alertPhones(" +19165550100, 916 555 0101 ;abc,")).toEqual(["+19165550100", "916 555 0101"]);
   expect(alertPhones(undefined)).toEqual([]);
+});
+
+test("a chat lead is tagged with what they asked about, not a blanket tag", () => {
+  expect(chatServiceTags("lights", ["Hi, do you do permanent lights? We want them year round"])).toEqual({ add: ["permanent smart lighting"], remove: ["residential christmas lights"] });
+  expect(chatServiceTags("lights", ["Looking for Christmas lights on the roofline and maybe permanent"])).toEqual({ add: ["permanent smart lighting", "residential christmas lights"], remove: [] });
+  expect(chatServiceTags("lights", ["hello", "my address is 10 Main St"])).toEqual({ add: [], remove: [] });
+  expect(chatServiceTags("dunzo", ["My gutters are clogged and overflowing, need them cleaned", "also the solar panels"]).add).toEqual(["gutter cleaning", "solar clean"]);
+  expect(chatServiceTags("dunzo", ["need a quote to replace the gutters on my house"]).add).toEqual(["gutter replacement"]);
+  expect(chatServiceTags("dunzo", ["downspout is leaking at the corner", "can you fix it"]).add).toEqual(["gutter repair"]);
+  expect(chatServiceTags("dunzo", ["do you install gutter guards"]).add).toEqual(["gutter guards"]);
+  expect(chatServiceTags("dunzo", ["pressure wash the driveway and clean the windows"]).add).toEqual(["window washing", "pressure washing"]);
 });

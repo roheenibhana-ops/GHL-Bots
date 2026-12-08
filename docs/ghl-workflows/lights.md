@@ -206,3 +206,15 @@ tag. Every text from a customer is saved as a note on their contact.
 - 05A Objection Handling: the step after the wait removes the lead from the Christmas Lighting Nurture pipeline. Nothing more.
 - A lead lost in GoHighLevel should be archived in Jobber: built as the flow "Lead marked lost" (open quotes archived, client kept).
 - Dunzo's workflows are the same as the Lights ones, apart from the first (new web lead): Dunzo's website has no photos or renders.
+
+## Chat Widget Lead (published), read 2026-12-08
+
+For leads that come in through the website chat bot. No trigger shows on the canvas ("Add new trigger"), so it is started
+from somewhere else (presumably the chat bot's own action).
+
+1. Add Tags: "website lead", "chatbot", "residential christmas lights". Every chat lead gets the Christmas tag whatever they asked for.
+2. Create opportunity: Christmas Lighting Nurture, stage New Lead (duplicates off, so a contact with an open lead is skipped).
+
+Owner, 2026-12-08: the tags need to be better, for every service and in both companies. The app's new lead flow now reads
+what the customer typed in the chat and adds the service they asked about; on Lights the Christmas tag comes off when the
+chat was clearly about another service. This workflow stays on: it is what creates the lead.
