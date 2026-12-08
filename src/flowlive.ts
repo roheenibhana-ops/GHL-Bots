@@ -142,6 +142,22 @@ async function statusTag(c: GhlCreds, a: Account, contactId: string, tag: string
   if (off.length) await removeTags(c, contactId, off).catch(() => undefined);
 }
 
+/**
+ * The contact for a number that texted or phoned the Quo line, WITHOUT creating a nameless one. The Zaps created a contact
+ * for every number, so suppliers and wrong numbers piled up with no name and a GoHighLevel workflow ("Remove Nameless
+ * Contacts Coming From Quo") deleted them again. Here an unknown number is only added when Jobber knows who it is.
+ */
+async function quoContact(env: Env, a: Account, c: GhlCreds, raw: string | undefined, o: { source?: string } = {}): Promise<string> {
+  const phone = normalizePhone(raw ?? "");
+  if (!phone) throw new Error("SKIP: no usable phone number");
+  const d = await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${encodeURIComponent(phone)}`);
+  if (d.contact?.id) return d.contact.id;
+  const known = (await findClientsByPhones(env, a, [phone]).catch(() => new Map<string, { firstName?: string; lastName?: string; name?: string }[]>())).get(phone)?.[0] as { firstName?: string; lastName?: string; name?: string } | undefined;
+  const name = [known?.firstName, known?.lastName].filter(Boolean).join(" ").trim() || (known?.name ?? "").trim();
+  if (!name) throw new Error("SKIP: this number is not a contact and Jobber does not know it either (a supplier or an unknown caller), so no nameless contact was made");
+  return upsertContact(c, { name, phone }, o);
+}
+
 /** Adds a note to a Jobber client unless the very same note is already there. True when it was added. */
 async function jobberNoteOnce(env: Env, a: Account, clientId: string, message: string): Promise<boolean> {
   const ex = await gql<{ client: { notes: { nodes: { message?: string | null }[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { notes(first: 30) { nodes { ... on ClientNote { message } } } } }`, { id: clientId }).catch(() => null);
@@ -445,7 +461,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     }
     case "quo_out": {
       const m = d as { text?: string; other?: string };
-      const id = await upsertContact(c, { name: "", phone: m.other }, { source: "Quo Call" });
+      const id = await quoContact(env, a, c, m.other, { source: "Quo Call" });
       const noted = await noteOnce(c, id, `Text sent from Quo: ${(m.text ?? "").slice(0, 3000)}`, m.text ?? "");
       return noted ? "Saved the team's text as a note" : "That text was already saved as a note";
     }
@@ -456,7 +472,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const adr = await lateAddress(env, a, m.text ?? "", { phone: m.other }).catch(() => "");
       const label = await classify(env, (m.text ?? "") + ((m.media ?? []).length ? " [sent a photo]" : ""));
       if (label === "none") return "Read it: no real response, so nothing saved (same as the Zap)" + (photos ? ". " + photos : "") + (adr ? ". " + adr : "");
-      const id = await upsertContact(c, { name: "", phone: m.other }, label === "positive" ? { source: "Quo Call" } : {});
+      const id = await quoContact(env, a, c, m.other, label === "positive" ? { source: "Quo Call" } : {});
       // A catch up run saves the note but leaves the tag off: a days late tag could set off a GoHighLevel automation.
       if (!r.plan.catchUp) await addTags(c, id, [label === "positive" ? "quo-message-positive" : "quo-message-negative"]);
       const noted = await noteOnce(c, id, `Text received in Quo: ${(m.text ?? "").slice(0, 3000)}${(m.media ?? []).length ? "\n" + (m.media ?? []).join("\n") : ""}`, m.text ?? "");
@@ -470,7 +486,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         if (Date.now() - Date.parse(r.plan.at ?? "") < 3 * 3600_000) throw new Error("WAIT: Quo has not finished the transcript yet");
         throw new Error("SKIP: Quo has no transcript for this call");
       }
-      const id = await upsertContact(c, { name: "", phone: call.other }, {});
+      const id = await quoContact(env, a, c, call.other);
       const lines = t.dialogue.map((x) => `${x.identifier === call.other ? "Customer" : "Team"}: ${x.content}`).join("\n");
       const noted = await noteOnce(c, id, `Call transcript (${Math.max(1, Math.round((call.duration ?? t.duration ?? 0) / 60))} min)\n${lines}`.slice(0, 20000), t.dialogue.map((x) => x.content).sort((x, y) => y.length - x.length)[0] ?? "");
       return noted ? "Saved the call transcript as a note" : "That call transcript was already saved";

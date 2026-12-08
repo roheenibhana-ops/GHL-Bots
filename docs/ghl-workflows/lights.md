@@ -148,3 +148,16 @@ stage "Lost - Reason for Objection".
 
 Checked 2026-12-08: the Lost stage holds no leads in Lights and one in Dunzo, and no lead carries a lost reason, so the reason
 for the objection is not kept on the lead once this has run.
+
+## 7A. Remove Nameless Contacts Coming From Quo - Lights (published), read 2026-12-08
+
+Triggers: Contact tag added "quote-nurture-paused"; Contact Created (no filters).
+
+Condition: full name is empty, plus 2 other segments (not opened). True: Delete contact (181 so far). Otherwise ends.
+
+Owner, 2026-12-08: nameless contacts come from Quo (suppliers and the like) and are removed from GoHighLevel automatically.
+
+In the app (from 2026-12-08): the Quo flows no longer create a contact for an unknown number. The contact is looked up by
+phone; if there is none, the number is checked in Jobber and only added, with its name, when Jobber knows it. Otherwise the
+run is skipped. So the app no longer makes the nameless contacts this workflow deletes. Nameless contacts made by anything
+else (GoHighLevel's own phone or chat features) are not covered by this.
