@@ -349,13 +349,16 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
 }
 
 // ---------- Sending what has been approved ----------
+const ANSWER_WAIT = 10 * 60_000;
 type Out = { id: string; account: Account; contact_id: string; body: string; segment: string | null; created_at: string };
 
 /** Sends approved agent texts, a few a run, checking each one again first. */
 export async function sendAgentTexts(env: Env, max = 3): Promise<{ sent: number; skipped: number }> {
   const res = { sent: 0, skipped: 0 };
   if (!inWindow(env)) return res;
-  const rows = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved&order=created_at.asc&limit=${max}&select=id,account,contact_id,body,segment,created_at`);
+  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
+  // An answer to a customer's reply waits 10 minutes, so a person can take it first (the GoHighLevel agent's rule).
+  const rows = all.filter((m) => m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT).slice(0, max);
   for (const m of rows) {
     const claimed = await sb<{ id: string }[]>(env, "PATCH", `messages?id=eq.${m.id}&status=eq.approved`, { status: "sending" }, "return=representation");
     if (!claimed.length) continue;
@@ -372,7 +375,9 @@ export async function sendAgentTexts(env: Env, max = 3): Promise<{ sent: number;
       if (!stop && seg === "approved" && recentOut(/approving your/i, 7 * DAY)) stop = "a thank you already went out";
       if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
       if (!stop && seg === "photos:thanks" && recentOut(/photo|picture|pics/i, 20 * HOUR) && th.some((x) => x.direction === "outbound" && /thank/i.test(x.body ?? "") && Date.now() - at(x) < 20 * HOUR)) stop = "they were already thanked";
-      if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 20 * HOUR)) stop = "someone texted them in the last 20 hours";
+      if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 16 * HOUR)) stop = "someone texted them in the last 16 hours";
+      if (!stop && seg === "followup:answer" && th.some((x) => x.direction === "outbound" && at(x) > made)) stop = "someone on the team already answered them";
+      if (!stop && seg === "followup:answer" && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";
       if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); res.skipped++; continue; }
       await sendSms(c, m.contact_id, m.body);
       await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString() }, "return=minimal");
@@ -436,9 +441,10 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       if (ev.found || tags.includes("photos received")) { await markPhotos(env, a, c, ct, opp.id, ev.bySms ? mode : null); res.photosFound++; stopIt(); continue; }
       const lastOurs = Math.max(...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
       const reply = ev.th.find((m) => m.direction === "inbound" && at(m) > lastOurs && (m.body ?? "").trim().length > 12);
-      if (reply) { await alertTeam(env, `${fullName(ct)} answered the photo request without photos: "${(reply.body ?? "").slice(0, 140)}". Reminders have stopped, over to you.`); stopIt(); continue; }
+      // They wrote back without photos. The team was told when it came in. Give it a day, then carry on the way a person would, picking up from what they said.
+      if (reply && Date.now() - at(reply) < 20 * HOUR) continue;
       if (ev.th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
-      const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.`, lines(ev.th));
+      const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.${reply ? " They have written back since we asked, without photos: read what they said and pick up from it like a person would. If they gave a reason to wait or asked for time that has not passed, or they are no longer interested, reply with exactly SKIP." : ""}`, lines(ev.th));
       if (!text) continue;
       await queue(env, a, ct, "photos:remind", text, mode);
       res.written++;
@@ -448,18 +454,29 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
   return res;
 }
 
-/** Follow ups on open quotes: up to two, 3 days and then 7 days after the last text, only while the quote is still waiting and the customer is quiet. */
+/**
+ * When the next follow up on an open quote is due (owner, 2026-12-08). New work: a check in every day for the first 7 days after
+ * the quote, then every 3 days to day 14, then weekly to day 30. A repeat quote for next season: two only, at 3 and then 7 days. Pure.
+ */
+export function nudgeDue(repeat: boolean, quoteSent: number, lastOurs: number, done: number, now: number): "send" | "wait" | "stop" {
+  if (repeat) return done >= 2 ? "stop" : now - lastOurs < (done === 0 ? 3 : 7) * DAY ? "wait" : "send";
+  const age = (now - quoteSent) / DAY;
+  if (age > 30) return "stop";
+  if (age <= 7.5) return now - lastOurs >= 16 * HOUR && pacific(new Date(now)).date !== pacific(new Date(lastOurs)).date ? "send" : "wait";
+  return now - lastOurs < (age <= 14.5 ? 3 : 7) * DAY - 4 * HOUR ? "wait" : "send";
+}
+
+/** Follow ups on open quotes, while the quote is still waiting: daily at first for new work, slower for a repeat quote. See nudgeDue. */
 export async function quoteNudges(env: Env, max = 3): Promise<Record<string, number>> {
   const mode = agentMode(env, "ag_followup"), res = { looked: 0, written: 0, stopped: 0 };
   if (mode === "off") return res;
   const today = pacific().date;
   const { id, s } = await getState(env);
-  const runs = await sb<{ id: number; account: Account; data: JQuote | null }[]>(env, "GET", `flow_runs?flow=eq.ag_followup&mode=eq.done&verdict_note=like.Quote%20check*&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&created_at=lte.${new Date(Date.now() - 3 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=100`);
+  const runs = await sb<{ id: number; account: Account; data: JQuote | null }[]>(env, "GET", `flow_runs?flow=eq.ag_followup&mode=eq.done&verdict_note=like.Quote%20check*&created_at=gte.${new Date(Date.now() - 32 * DAY).toISOString()}&created_at=lte.${new Date(Date.now() - 12 * HOUR).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=200`);
   for (const r of runs) {
     const key = "q" + r.id, phone = normalizePhone(r.data?.person?.phone ?? "");
     if (!r.data || !phone || s.checked[key] === today || s.stopped[key]) continue;
     if (res.looked >= max) break;
-    res.looked++; s.checked[key] = today;
     const stopIt = () => { s.stopped[key] = true; res.stopped++; };
     try {
       const a = r.account, c = credsFor(env, a);
@@ -467,21 +484,27 @@ export async function quoteNudges(env: Env, max = 3): Promise<Record<string, num
       const first = mine.find((m) => (m.segment === "followup:confirm" || m.segment === "requote") && m.status === "sent" && m.sent_at);
       if (!first || mine.some((m) => WAITING.includes(m.status))) continue;
       const done = mine.filter((m) => m.segment === "followup:nudge" && m.status === "sent").length;
-      if (done >= 2) { stopIt(); continue; }
       const last = Math.max(...mine.filter((m) => m.sent_at).map((m) => Date.parse(m.sent_at as string)));
-      if (Date.now() - last < (done === 0 ? 3 : 7) * DAY) continue;
+      const repeat = first.segment === "requote", quoteSent = Date.parse(r.data.sentAt ?? (first.sent_at as string));
+      const due = nudgeDue(repeat, quoteSent, last, done, Date.now());
+      if (due === "stop") { stopIt(); continue; }
+      if (due === "wait") continue;
+      res.looked++; s.checked[key] = today;
       const st = await gql<{ quote: { quoteStatus: string } | null }>(env, a, `query($id: EncodedId!) { quote(id: $id) { quoteStatus } }`, { id: r.data.id });
       if (st.quote?.quoteStatus !== "awaiting_response") { stopIt(); continue; }
       const ct = await getContact(c, first.contact_id);
       if (isPromo(env, lc(ct.tags)) || (await unsafe(env, ct))) { stopIt(); continue; }
-      const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(last).toISOString()}&select=id&limit=1`);
+      // The team is on the phone or texting them from Quo: stay out of the way, and look again tomorrow.
+      const quo = await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=in.(quo_out,quo_in)&subject=eq.${enc(phone)}&created_at=gte.${new Date(Math.max(last, Date.now() - 2 * DAY)).toISOString()}&select=id&limit=1`);
+      if (quo.length) continue;
       const th = await thread(c, ct.id);
-      // Once they are talking, or the team is, a person has it.
-      if (quo.length || th.some((m) => m.direction === "inbound" && at(m) > Date.parse(first.sent_at as string))) { stopIt(); continue; }
-      if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
+      // Anyone in touch in the last day (us, or them waiting on an answer): not today.
+      if (th.some((m) => Date.now() - at(m) < (m.direction === "outbound" ? 16 : 20) * HOUR)) continue;
+      const talked = th.some((m) => m.direction === "inbound" && at(m) > Date.parse(first.sent_at as string));
       const items = (r.data.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
-      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${Math.round((Date.now() - Date.parse(r.data.sentAt ?? first.sent_at as string)) / DAY)} days ago${items ? " for: " + items : ""}. ${first.segment === "requote" ? "It is the same display again for next Christmas, sent after we took their lights down, and a $100 deposit holds their place on the install list. " : ""}It is still open and they have been quiet. This is follow up number ${done + 1} of 2. Check in like a mate would, add one useful thing, and make it easy to ask a question or to say not now. Do not mention the price and do not resend anything.`, lines(th));
-      if (!text) { stopIt(); continue; }
+      const days = Math.max(1, Math.round((Date.now() - quoteSent) / DAY));
+      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${days} day${days === 1 ? "" : "s"} ago${items ? " for: " + items : ""}. ${repeat ? "It is the same display again for next Christmas, sent after we took their lights down, and a $100 deposit holds their place on the install list. " : ""}It is still open. This is follow up number ${done + 1}${repeat ? " of 2" : ". We check in every day for the first week and then ease off, the way a good salesperson would"}. ${talked ? "They have replied since the quote went out: read the conversation and pick up from what they said, like a person who remembers it. " : "They have been quiet. "}Say something different from every text of ours already in the conversation: a new angle each time (a useful fact about the work, what is included, how easy the next step is, an open question about what is holding them back, an easy way to say not now). Do not mention the price and do not resend anything. If they asked for time that has not passed, said no, or went with someone else, reply with exactly SKIP.`, lines(th));
+      if (!text) { if (repeat) stopIt(); continue; }
       await queue(env, a, ct, "followup:nudge", text, mode);
       res.written++;
     } catch { /* looked at again tomorrow */ }
@@ -601,8 +624,8 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
 }
 
 /**
- * A customer replied to one of the agents' texts. The team is told straight away. For a question after a quote, an answer is
- * also drafted, and it always waits on Approvals. Returns true when this was one of the agents' conversations.
+ * A customer replied to one of the agents' texts. The team is told straight away. After a quote, an answer is also written:
+ * on auto it goes 10 minutes later unless a person answers first. Returns true when this was one of the agents' conversations.
  */
 export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean): Promise<boolean> {
   if (AGENT_KEYS.every((k) => agentMode(env, k) === "off")) return false;
@@ -617,11 +640,12 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   const c = credsFor(env, a);
   const ct = await getContact(c, contactId);
   let drafted = false;
-  if ((ours[0].segment ?? "").startsWith("followup") && agentMode(env, "ag_followup") !== "off" && !(await unsafe(env, ct))) {
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} has an open quote from us and just replied (their message is the last line of the conversation). Answer them. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
-    if (text) { await queue(env, a, ct, "followup:answer", text, "approve", true); drafted = true; }
+  const mode = agentMode(env, "ag_followup");
+  if (/^(followup|requote)/.test(ours[0].segment ?? "") && agentMode(env, "ag_followup") !== "off" && !(await unsafe(env, ct))) {
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} has an open quote from us and just replied (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
+    if (text) { await queue(env, a, ct, "followup:answer", text, mode); drafted = true; }
   }
-  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) replied: "${body.slice(0, 140)}".${drafted ? " A reply is drafted on Approvals." : " Over to you."}`);
+  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) replied: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
   return true;
 }
 
@@ -705,7 +729,7 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   const nzSundayEvening = nz.find((x) => x.type === "weekday")?.value === "Sun" && Number(nz.find((x) => x.type === "hour")?.value) % 24 === 18;
   if (nzSundayEvening) await safe("newsletter", async () => { const N = await import("./newsletter"); const week = N.weekOf(new Date(Date.now() + 3 * 86_400_000)); if (N.skipWeek((env as unknown as Record<string, string | undefined>).NEWSLETTER_SKIP, week)) return "no newsletter that week"; const d = await N.draftNewsletter(env, "dunzo", { week }); return d.status === "written" ? d : N.draftNewsletter(env, "lights", { week }); });
   else if (hour === 9) await safe("photoReminders", () => photoReminders(env));
-  else if (hour === 10 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
+  else if (hour === 10 || hour === 11 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
   else if (hour === 13) await safe("upgradeFollowups", () => upgradeFollowups(env));
   else if (hour === 15 || hour === 16) await safe("cleanReminders", () => cleanReminders(env));
   else if (hour === 20 && agentMode(env, "ag_audit") !== "off") await safe("audit", () => dailyAudit(env, "dunzo"));
