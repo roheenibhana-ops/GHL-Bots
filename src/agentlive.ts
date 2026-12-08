@@ -428,7 +428,7 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
   if (mode === "off") return res;
   const today = pacific().date;
   const { id, s } = await getState(env);
-  const runs = await sb<{ id: number; account: Account; data: { id?: string; contactId?: string } | null }[]>(env, "GET", `flow_runs?flow=eq.ag_photos&mode=in.(done,skipped)&or=(verdict_note.like.Photo%20request*,verdict_note.like.they%20were%20asked%20for%20photos*)&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.asc&limit=200`);
+  const runs = await sb<{ id: number; account: Account; data: { id?: string; contactId?: string } | null }[]>(env, "GET", `flow_runs?flow=eq.ag_photos&mode=in.(done,skipped)&or=(verdict_note.like.Photo%20request*,verdict_note.like.they%20were%20asked%20for%20photos*)&created_at=gte.${new Date(Date.now() - 24 * DAY).toISOString()}&select=id,account,data:plan->data&order=created_at.desc&limit=200`);
   for (const r of runs) {
     const cid = r.data?.contactId, key = "p" + r.id;
     if (!cid || s.checked[key] === today || s.stopped[key]) continue;
