@@ -296,6 +296,11 @@ export async function sendCheckup(env: Env, id: string, origin: string, dryRun =
   const tags = (contact.tags ?? []).map((t) => t.toLowerCase());
   if (isSmsDnd(contact) || tags.includes("bot-opted-out")) throw new Error("This customer has opted out of texts. Send the link another way.");
   if ((await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${encodeURIComponent(contact.id)}&select=contact_id&limit=1`)).length) throw new Error("This customer has opted out of texts. Send the link another way.");
+  // STOP is carried across both companies. A Lights customer who opted out there before they existed in Dunzo is not texted.
+  const { ghlRaw } = await import("./ghl");
+  const lc = credsFor(env, "lights");
+  const other = (await ghlRaw<{ contact?: { id: string; dnd?: boolean; dndSettings?: { SMS?: { status?: string } }; tags?: string[] } | null }>(lc, "GET", `/contacts/search/duplicate?locationId=${lc.locationId}&number=${encodeURIComponent(phone)}`).catch(() => null))?.contact;
+  if (other && (isSmsDnd(other as Parameters<typeof isSmsDnd>[0]) || (other.tags ?? []).map((t) => t.toLowerCase()).includes("bot-opted-out") || (await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${encodeURIComponent(other.id)}&select=contact_id&limit=1`)).length)) throw new Error("This customer has opted out of texts with Santa's Lights. Send the link another way.");
   const before = await sb<{ sent_at: string | null }[]>(env, "GET", `messages?campaign=eq.checkup&contact_id=eq.${encodeURIComponent(contact.id)}&body=like.*${encodeURIComponent(rc.share_id)}*&select=sent_at&limit=1`);
   if (before.length) throw new Error("This report card was already texted to them" + (before[0].sent_at ? " on " + new Date(before[0].sent_at).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }) : "") + ".");
   if (dryRun) return { to: phone, text, sent: false };
