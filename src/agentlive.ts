@@ -448,7 +448,7 @@ async function aftercareText(env: Env, jc: JClient, kind: string, situation: str
 }
 
 /** One follow up, 60 days after a report card quote was approved, about the upgrades the customer left. Never a second one. */
-export async function upgradeFollowups(env: Env, max = 2, dry = false, now = Date.now()): Promise<AfterOut> {
+export async function upgradeFollowups(env: Env, max = 2, dry = false, now = Date.now(), only?: string): Promise<AfterOut> {
   const mode = agentMode(env, "ag_upgrade"), out: AfterOut = { looked: 0, written: 0, stopped: 0, why: [] };
   if (mode === "off" && !dry) return out;
   const today = pacific().date;
@@ -458,6 +458,7 @@ export async function upgradeFollowups(env: Env, max = 2, dry = false, now = Dat
   for (const rc of cards) {
     const key = "u" + rc.id;
     if (!rc.quote?.id || s.checked[key] === today || s.stopped[key]) continue;
+    if (dry && only && !(rc.project_name ?? "").toLowerCase().includes(only.toLowerCase())) continue; // a dry run can ask for one customer
     if (out.looked >= max) break;
     out.looked++; if (!dry) s.checked[key] = today;
     const stopIt = () => { if (!dry) s.stopped[key] = true; out.stopped++; };
