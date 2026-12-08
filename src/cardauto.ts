@@ -626,8 +626,9 @@ export async function sendNotesNext(env: Env, dryRun = false, only?: string): Pr
   const tried = Object.fromEntries(Object.entries({ ...(w.notesTried ?? {}), [rc.id]: now }).filter(([, at]) => now - at < 6 * 86400_000));
   if (!dryRun) await putWatch(env, wid, { ...w, notesTried: tried }); // written first, so one card never takes every run
   if (!rc.quote?.clientId) return { job, skipped: "no Jobber client on its quote" };
-  const real = await sb<{ id: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(rc.project_id)}&id=neq.${encodeURIComponent(rc.id)}&select=id&limit=1`);
-  if (real.length) return { job, skipped: "the paper card has come in" };
+  const real = await sb<{ id: string; created_at: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(rc.project_id)}&id=neq.${encodeURIComponent(rc.id)}&select=id,created_at&order=created_at.desc&limit=1`);
+  // A paper card from this visit is handled the usual way. One from an earlier visit means they already had their report.
+  if (real.length) return { job, skipped: Date.parse(real[0].created_at) > Date.parse(rc.created_at) - 18 * 3600_000 ? "the paper card has come in" : "this job already had its report card on an earlier visit" };
   const { gql } = await import("./jobber");
   const d = await gql<{ quote: { quoteStatus: string } | null; client: { jobs: { nodes: ClientJob[] } } | null }>(env, "dunzo", `query($q: EncodedId!, $c: EncodedId!) { quote(id: $q) { quoteStatus } client(id: $c) { jobs(first: 25) { nodes { jobStatus startAt completedAt } } } }`, { q: rc.quote.id, c: rc.quote.clientId });
   const status = (d.quote?.quoteStatus ?? "").toLowerCase();
