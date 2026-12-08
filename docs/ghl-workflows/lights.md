@@ -50,10 +50,12 @@ Trigger: Form Submitted, form is "Internal Lead Capture" (the form the team fill
    1. Update contact field latest_quote_summary to "Quote Request from {first name} (Internal) Service: ..." (rest cut off).
    2. Condition on the form answer "What kind of magic are we creating": Christmas Lights, Permanent Lights, Commercial Lights,
       Bistro Lights, Event Lights, or None.
-   3. Each service branch: Add Tag (the service tag, not opened), then Update opportunity (settings not opened), then ends.
+   3. Each service branch: Add Tag (the service tag, not opened), then Update opportunity: pipeline Christmas Lighting Nurture,
+      stage New Lead, allowed to move back to an earlier stage. Then ends.
    4. None: Update opportunity, then ends.
 
-How it joins 01A: the Update opportunity step presumably moves the opportunity to New Lead with the service tag on the
-contact, and that is what starts 01A's internal branches. Not confirmed: the Update opportunity settings were not opened.
+How it joins 01A: the opportunity lands in New Lead with the service tag on the contact. 01A only starts on Opportunity
+Created, so whether a move into New Lead starts it is not confirmed.
 
-Not visible: the tag each branch adds, what each Update opportunity changes, and the full stage name in Find opportunity.
+Not visible: the tag each branch adds, the Update opportunity under Opportunity Not Found and under None, and the full
+stage name in Find opportunity.
