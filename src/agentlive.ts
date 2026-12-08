@@ -309,7 +309,7 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (isPromo(env, lc(ct.tags))) throw skip("promo customer: Gus and Dash follow these up");
     const why = await unsafe(env, ct);
     if (why) throw skip(why);
-    if (await had(env, ct.id, "followup", 7)) throw skip("already checked in with them this week");
+    if ((await had(env, ct.id, "followup:confirm", 7)) || (await had(env, ct.id, "followup:nudge", 7))) throw skip("already checked in with them this week");
     // A repeat quote already went with its own text. No second text now, but it is kept for the usual follow ups (owner, 2026-12-08).
     if (await had(env, ct.id, "requote", 3)) return "Quote check not needed: the repeat quote went with its own text. The usual follow ups run from here";
     const phone = normalizePhone(ct.phone) as string;
@@ -630,22 +630,29 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
 export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean): Promise<boolean> {
   if (AGENT_KEYS.every((k) => agentMode(env, k) === "off")) return false;
   const ours = await sb<{ segment: string | null }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=eq.sent&sent_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&order=sent_at.desc&limit=1&select=segment`);
-  if (!ours.length) return false;
+  const c = credsFor(env, a);
+  const ct = await getContact(c, contactId);
+  // Any lead still being worked counts, even one we have not texted yet (owner, 2026-12-08). Promo customers stay with Gus.
+  const ids = STAGE_IDS[a];
+  const opp = (await listOpportunities(c, contactId).catch(() => [])).find((x) => x.pipelineId === ids.pipeline && x.status === "open");
+  const working = !!opp && ![ids.quoteApproved, ids.jobScheduled, ids.jobUnscheduled, ids.lost].includes(opp.pipelineStageId ?? "");
+  if (!ours.length && (!working || isPromo(env, lc(ct.tags)))) return false;
   if (dryRun) return true;
   const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&direction=eq.inbound&body=eq.${enc(body)}&created_at=gte.${new Date(Date.now() - 120_000).toISOString()}&select=id&limit=1`);
   if (dup.length) return true;
   await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
   // Anything still waiting was written before they spoke, so it no longer fits.
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
-  const c = credsFor(env, a);
-  const ct = await getContact(c, contactId);
+  const seg = ours[0]?.segment ?? "";
+  const quoted = /^(followup|requote)/.test(seg) || opp?.pipelineStageId === ids.quoteSent;
+  const mode = agentMode(env, quoted ? "ag_followup" : "ag_photos");
   let drafted = false;
-  const mode = agentMode(env, "ag_followup");
-  if (/^(followup|requote)/.test(ours[0].segment ?? "") && agentMode(env, "ag_followup") !== "off" && !(await unsafe(env, ct))) {
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} has an open quote from us and just replied (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
+  if ((quoted || working || seg.startsWith("photos")) && mode !== "off" && !(await unsafe(env, ct))) {
+    const where = quoted ? "has an open quote from us" : "asked us for a quote and we are still putting it together (we price from photos of the house, so if we have none yet, that is what we need from them)";
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
     if (text) { await queue(env, a, ct, "followup:answer", text, mode); drafted = true; }
   }
-  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) replied: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
+  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
   return true;
 }
 
