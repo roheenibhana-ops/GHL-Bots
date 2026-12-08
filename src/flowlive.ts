@@ -113,24 +113,26 @@ async function jobberFindClient(env: Env, a: Account, p: Person): Promise<string
 }
 
 const lostTag = (a: Account) => (a === "dunzo" ? "dunzo lost" : "lights lost");
+/** Every spelling of the lost tag found in each GoHighLevel account (checked 2026-12-08). The first is the one the app adds; all of them come off when a lead moves on. */
+export const LOST_TAGS: Record<Account, string[]> = { dunzo: ["dunzo lost", "dunzo-lost"], lights: ["lights lost", "lost"] };
 /**
  * Where a lead is up to is one tag, not a pile of them. When a lead reaches a point, the tags for the points it has left come
  * off. A sent quote only clears "lost", because a customer with a job booked can be sent a second quote and both are then true.
  * Lead sources, services and everything else are never touched. Pure.
  */
 export function staleTags(a: Account, tag: string): string[] {
-  const lost = lostTag(a);
+  const lost = LOST_TAGS[a];
   switch (tag) {
-    case "quote sent": return [lost];
-    case "quote approved": return ["quote sent", lost];
-    case "job scheduled": return ["quote sent", "quote approved", "job unscheduled", lost];
-    case "job unscheduled": return ["quote sent", "quote approved", "job scheduled", lost];
+    case "quote sent": return [...lost];
+    case "quote approved": return ["quote sent", ...lost];
+    case "job scheduled": return ["quote sent", "quote approved", "job unscheduled", ...lost];
+    case "job unscheduled": return ["quote sent", "quote approved", "job scheduled", ...lost];
     case "dunzo lost": case "lights lost": return ["quote sent", "quote approved", "job scheduled", "job unscheduled"];
     default: return [];
   }
 }
 /** The tags a finished customer no longer needs. The won tag, lead sources and services all stay. Pure. */
-export const CLOSED_OFF = (a: Account): string[] => ["quote sent", "quote approved", "job scheduled", "job unscheduled", lostTag(a), "photos received", "new lead 2026", "new lead 2027", "appointment cancelled", "no show"];
+export const CLOSED_OFF = (a: Account): string[] => ["quote sent", "quote approved", "job scheduled", "job unscheduled", ...LOST_TAGS[a], "photos received", "new lead 2026", "new lead 2027", "appointment cancelled", "no show"];
 /** How many other jobs of this client are still to be done: not completed and not archived. Pure. */
 export const openJobs = (jobs: { id: string; jobStatus: string; completedAt: string | null }[], notId: string): number =>
   jobs.filter((j) => j.id !== notId && !j.completedAt && j.jobStatus !== "archived").length;
