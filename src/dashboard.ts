@@ -366,7 +366,7 @@ function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true'
  var b=$('panic');b.textContent=pa?'Resume':'Pause everything';b.className='btn '+(pa?'pri':'dng')}
 function load(){return api('/admin/dash/overview'+accQ()).then(function(o){S=o;pendingCount=o.conversations.withTeam;status();nav()})}
 var renderN=0;
-function render(){var p=$('page');p.textContent='';clearInterval(timer);var myN=++renderN;
+function render(){var p=$('page');p.textContent='';if(p._sbObs){p._sbObs.disconnect();p._sbObs=null}clearInterval(timer);var myN=++renderN;
 load().then(function(){if(myN!==renderN)return;({overview:vOverview,inbox:vInbox,approve:vApprove,reports:vReports,tests:vTests,flows:vFlows,results:vResults,director:vDirector,score:sbSection('today'),sbsales:sbSection('sales'),sbmkt:sbSection('mkt'),sbprod:sbSection('prod'),sbgoals:sbSection('goals'),calls:vCalls,roadmap:vRoadmap,agents:vAgents,settings:vSettings,sim:vSim})[view](p)}).catch(function(e){p.appendChild(el('div','empty',e.message))})}
 function sbMoney(n){return '$'+Math.round(Number(n)||0).toLocaleString('en-US')}
 function sbPct(n){return (n!=null&&isFinite(n)?Math.round(n*1000)/10:0)+'%'}
@@ -375,7 +375,11 @@ function sbNum(n){return (Math.round((Number(n)||0)*10)/10).toLocaleString('en-U
 var SBR='season';
 var SBT={today:[],sales:[],mkt:[],prod:[],goals:[]},SBCUR={};
 function sbTab(section,key,label,fn,order){SBT[section].push({k:key,l:label,fn:fn,o:order==null?50:order})}
-function sbSection(section){return function(p){var tabs=SBT[section].slice().sort(function(a,b){return a.o-b.o});var cur=SBCUR[section];try{cur=cur||localStorage.getItem('sbtab-'+section)}catch(e){}
+var SB_DZ_HIDE={products:1,screen:1};
+function sbYearWords(root){function fix(n){var t=n.nodeValue;if(!t||!/season/i.test(t))return;var u=t.replace(/\bIn season\b/g,'This year').replace(/\bin season\b/g,'this year').replace(/\bSeasons\b/g,'Years').replace(/\bseasons\b/g,'years').replace(/\bSeason\b/g,'Year').replace(/\bseason\b/g,'year');if(u!==t)n.nodeValue=u}
+ function walk(n){if(n.nodeType===3){fix(n);return}if(n.nodeType!==1)return;if(n.placeholder&&/season/i.test(n.placeholder))n.placeholder=n.placeholder.replace(/season/g,'year').replace(/Season/g,'Year');for(var c=n.firstChild;c;c=c.nextSibling)walk(c)}
+ walk(root);if(root._sbObs)return;root._sbObs=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='characterData')fix(m.target);else for(var i=0;i<m.addedNodes.length;i++)walk(m.addedNodes[i])})});root._sbObs.observe(root,{childList:true,subtree:true,characterData:true})}
+function sbSection(section){return function(p){var tabs=SBT[section].slice().sort(function(a,b){return a.o-b.o});if(sbU()==='dunzo'){tabs=tabs.filter(function(x){return !SB_DZ_HIDE[x.k]});sbYearWords(p)}var cur=SBCUR[section];try{cur=cur||localStorage.getItem('sbtab-'+section)}catch(e){}
  if(!tabs.some(function(x){return x.k===cur}))cur=tabs[0].k;var bar=el('div','seg sb-tabs'),body=el('div');
  function draw(){bar.textContent='';tabs.forEach(function(x){var b=el('button',x.k===cur?'on':'',x.l);b.onclick=function(){cur=x.k;SBCUR[section]=cur;try{localStorage.setItem('sbtab-'+section,cur)}catch(e){}draw()};bar.appendChild(b)});
   var old=body;body=el('div');old.parentNode?old.parentNode.replaceChild(body,old):0;var t=tabs.filter(function(x){return x.k===cur})[0];try{t.fn(body)}catch(e){body.appendChild(el('div','empty',e.message))}}
