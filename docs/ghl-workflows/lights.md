@@ -50,12 +50,13 @@ Trigger: Form Submitted, form is "Internal Lead Capture" (the form the team fill
    1. Update contact field latest_quote_summary to "Quote Request from {first name} (Internal) Service: ..." (rest cut off).
    2. Condition on the form answer "What kind of magic are we creating": Christmas Lights, Permanent Lights, Commercial Lights,
       Bistro Lights, Event Lights, or None.
-   3. Each service branch: Add Tag (the service tag, not opened), then Update opportunity: pipeline Christmas Lighting Nurture,
+   3. Each service branch: Add Tag: the service tag plus "internal lead" (Christmas Lights adds "residential christmas lights"
+      and "internal lead"; the form answer it matches is "Residential Christmas Lighting", and Permanent matches "Permanent Lighting"), then Update opportunity: pipeline Christmas Lighting Nurture,
       stage New Lead, allowed to move back to an earlier stage. Then ends.
    4. None: Update opportunity, then ends.
 
 How it joins 01A: the opportunity lands in New Lead with the service tag on the contact. 01A only starts on Opportunity
 Created, so whether a move into New Lead starts it is not confirmed.
 
-Not visible: the tag each branch adds, the Update opportunity under Opportunity Not Found and under None, and the full
+Not visible: the tags on the other four branches (taken as the same pattern), the Update opportunity under Opportunity Not Found and under None, and the full
 stage name in Find opportunity.
