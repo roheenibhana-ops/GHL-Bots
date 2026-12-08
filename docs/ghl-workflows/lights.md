@@ -7,7 +7,7 @@ Leave it out of the base and out of any other client's copy. Nothing here is swi
 
 Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pipeline: one for the stage New Lead, one for the stage Photos Received.
 
-1. Wait (length not visible).
+1. Wait 1 minute.
 2. Condition on the contact's tags. Ten branches seen, in pairs (a "website lead" one and an "Int..." one for internal leads):
    - Residential Christmas Lights: tags "residential christmas lights" + "website lead", OR "residential holiday lights" + "website lead"
    - Residential Christmas Lights (second of the pair, tags not opened)
@@ -28,7 +28,7 @@ Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pi
    6. Email Inquiry, to the customer: the same wording as the text.
 4. The None branch: Internal Notification To Clark, then Internal Notification Email, then ends. The customer gets nothing.
 
-Not visible yet: the wait length, who the owner and assigned user are in each branch, the wording in
+Not visible yet: who the owner and assigned user are in each branch, the wording in
 the None branch, and whether the internal lead branches differ from the website ones.
 
 Against the app's rules: the customer text and email sign as "Clark", an individual. The app signs as the team.
