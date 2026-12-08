@@ -133,3 +133,18 @@ Nothing is sent to anyone.
 In the app (from 2026-12-08, inside the live flow "Job completed"): tags job closed and the won tag, takes off the old status
 tags, and marks the lead won instead of deleting it. If the client still has another job to be done in Jobber, the lead and
 its tags stay until the last job closes.
+
+## 05A. Objection Handling - Lights (published), read 2026-12-08 (partly: see below)
+
+Trigger: Opportunity changed ("Opportunity Changed to Lost : Objection Reason"), pipeline Christmas Lighting Nurture, pipeline
+stage "Lost - Reason for Objection".
+
+1. Remove tag "quote sent".
+2. Add tag "lights lost".
+3. Internal Notification (not opened: who it goes to and what it says are not known yet).
+4. Wait 10 minutes.
+5. Remove Opportunity ("Objection Reason"): deletes the lead from the pipeline.
+6. More steps below the screenshot, not seen.
+
+Checked 2026-12-08: the Lost stage holds no leads in Lights and one in Dunzo, and no lead carries a lost reason, so the reason
+for the objection is not kept on the lead once this has run.
