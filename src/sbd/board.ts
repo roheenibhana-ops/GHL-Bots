@@ -1,6 +1,6 @@
 /** The scoreboard page's numbers, worked out with the standalone scoreboard's own maths from the app's own copy of the data. */
 import type { Env } from "../types";
-import { sb, sbAll } from "../db";
+import { sb, sbAll } from "./data";
 import { computeScoreboard } from "./scoreboard";
 import { byPeriod, seasonSplit } from "./seasons";
 import { jobTime } from "./jobtime";

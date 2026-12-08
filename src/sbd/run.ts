@@ -12,7 +12,7 @@ import type { EventRow, SalesRow, SyncType, Gql } from "./sync";
 const GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
 
 /** Jobber, answering with data and errors side by side the way the scoreboard's sync expects (it never throws on a GraphQL error). */
-export function sbdGql(env: Env, account: "lights" | "dunzo" = "lights"): Gql {
+export function sbdGql(env: Env, account: "lights" | "dunzo" = (env as unknown as { SBD_UNIT?: string }).SBD_UNIT === "dunzo" ? "dunzo" : "lights"): Gql {
   return async (query, variables) => {
     const res = await fetch(GRAPHQL_URL, {
       method: "POST",

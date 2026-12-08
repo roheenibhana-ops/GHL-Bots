@@ -13,3 +13,4 @@ begin
       replace(pg_get_viewdef(format('public.sbd_%s', v)::regclass, true), 'sbd_', 'sbz_'));
   end loop;
 end $$;
+grant all on sbz_events, sbz_sales_activity, sbz_sale_splits, sbz_manual_daily, sbz_config, sbz_slips, sbz_sales_credit, sbz_sales_daily, sbz_daily_totals to service_role;

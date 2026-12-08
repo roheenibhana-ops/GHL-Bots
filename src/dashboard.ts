@@ -379,9 +379,10 @@ function sbSection(section){return function(p){var tabs=SBT[section].slice().sor
  if(!tabs.some(function(x){return x.k===cur}))cur=tabs[0].k;var bar=el('div','seg sb-tabs'),body=el('div');
  function draw(){bar.textContent='';tabs.forEach(function(x){var b=el('button',x.k===cur?'on':'',x.l);b.onclick=function(){cur=x.k;SBCUR[section]=cur;try{localStorage.setItem('sbtab-'+section,cur)}catch(e){}draw()};bar.appendChild(b)});
   var old=body;body=el('div');old.parentNode?old.parentNode.replaceChild(body,old):0;var t=tabs.filter(function(x){return x.k===cur})[0];try{t.fn(body)}catch(e){body.appendChild(el('div','empty',e.message))}}
- if(tabs.length>1)p.appendChild(bar);p.appendChild(body);draw()}}
-function sbGet(name,params){var q=Object.keys(params||{}).filter(function(k){return params[k]!=null&&params[k]!==''}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(params[k])}).join('&');return api('/admin/dash/sbd/'+name+(q?'?'+q:''))}
-function sbPost(name,body){return api('/admin/dash/sbd/'+name,body||{})}
+ var who=el('div','sub',sbU()==='dunzo'?'Dunzo Gutters scoreboard':'Santa\'s Lights scoreboard'+(ACC==='all'?'. Pick Dunzo at the top to see the Dunzo Gutters one.':''));who.style.marginBottom='10px';p.appendChild(who);if(tabs.length>1)p.appendChild(bar);p.appendChild(body);draw()}}
+function sbU(){return ACC==='dunzo'?'dunzo':'lights'}
+function sbGet(name,params){params=Object.assign({},params||{});if(sbU()==='dunzo')params.unit='dunzo';var q=Object.keys(params||{}).filter(function(k){return params[k]!=null&&params[k]!==''}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(params[k])}).join('&');return api('/admin/dash/sbd/'+name+(q?'?'+q:''))}
+function sbPost(name,body){return api('/admin/dash/sbd/'+name+(sbU()==='dunzo'?(name.indexOf('?')<0?'?':'&')+'unit=dunzo':''),body||{})}
 function sbLoad(p,promise,fn){p.textContent='';p.appendChild(el('div','empty','Adding it up...'));promise.then(function(d){if(!p.isConnected)return;p.textContent='';fn(d)}).catch(function(e){if(!p.isConnected)return;p.textContent='';p.appendChild(el('div','empty',e.message))})}
 function sbCard(title,kids){var c=el('div','card sb-card',null,[title?el('h3',null,title):null].concat(kids||[]));return c}
 function sbPage(fn){return function(p){p.appendChild(el('div','empty','Adding up the scoreboard...'));

@@ -233,7 +233,7 @@ function upkeepTab(p){css();sbLoad(p,sbGet('ops/upkeep'),function(d){
   function table(){out.textContent='';out.appendChild(sbTable(['Record type','Read from Jobber','Stored'],order.map(function(t){return [t,String(by[t].read),{hi:1,v:String(by[t].stored)}]})))}
   function next(){if(!p.isConnected)return;if(i>=list.length){busy(false);m1.textContent='Done. Stored '+total+' records from Jobber.';return}
    var j=list[i],span=j.type+(j.until?' '+sbDay(j.since)+' to '+sbDay(j.until):' since '+sbDay(j.since));m1.textContent='Reading '+span+' ('+(i+1)+' of '+list.length+', '+total+' stored so far)...';
-   api('/admin/dash/sbd-sync?types='+j.type+'&write=1&since='+j.since+(j.until?'&until='+j.until:'')+j.extra).then(function(r){if(!p.isConnected)return;
+   api('/admin/dash/sbd-sync?account='+sbU()+'&types='+j.type+'&write=1&since='+j.since+(j.until?'&until='+j.until:'')+j.extra).then(function(r){if(!p.isConnected)return;
     if(!by[j.type]){by[j.type]={read:0,stored:0};order.push(j.type)}by[j.type].read+=r.total_rows||0;by[j.type].stored+=r.stored||0;total+=r.stored||0;table();
     var err=(r.errors||[])[0];if(err){busy(false);m1.textContent='Stopped at '+span+': '+(typeof err==='string'?err:JSON.stringify(err))+' Nothing from that step was stored.';return}
     i++;next()}).catch(fail(m1,'Stopped at '+span))}

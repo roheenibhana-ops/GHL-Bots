@@ -1,6 +1,17 @@
 /** Shared reads and writes for the scoreboard pages inside the app. Everything goes through the service key in the Worker. */
 import type { Env } from "../types";
-import { sb, sbAll } from "../db";
+import { sb as rawSb, sbAll as rawSbAll } from "../db";
+
+/**
+ * Which company's scoreboard a request is for. Santa's Lights keeps its numbers in the sbd_ tables and Dunzo Gutters in sbz_.
+ * The pages all read "sbd_..." and this swaps the name on the way to the database, so the two can never mix.
+ */
+export type Unit = "lights" | "dunzo";
+export const unitOf = (env: Env): Unit => ((env as unknown as { SBD_UNIT?: string }).SBD_UNIT === "dunzo" ? "dunzo" : "lights");
+export const forUnit = (env: Env, unit: string | null | undefined): Env => (unit === "dunzo" ? ({ ...env, SBD_UNIT: "dunzo" } as unknown as Env) : env);
+const tbl = (env: Env, path: string) => (unitOf(env) === "dunzo" ? path.replace(/\bsbd_/g, "sbz_") : path);
+export const sb = (<T>(env: Env, method: string, path: string, ...rest: unknown[]) => (rawSb as unknown as (...a: unknown[]) => Promise<T>)(env, method, tbl(env, path), ...rest)) as typeof rawSb;
+export const sbAll = (<T>(env: Env, path: string, ...rest: unknown[]) => (rawSbAll as unknown as (...a: unknown[]) => Promise<T[]>)(env, tbl(env, path), ...rest)) as typeof rawSbAll;
 import { todayLA } from "./dates";
 import { shiftYear } from "./trends";
 
@@ -38,4 +49,3 @@ export const dayOf = (iso: string): string => new Date(iso).toLocaleDateString("
 export async function body<T = Row>(req: Request): Promise<T> {
   return (await req.json().catch(() => ({}))) as T;
 }
-export { sb, sbAll };
