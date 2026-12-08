@@ -69,7 +69,7 @@ async function thread(c: GhlCreds, contactId: string): Promise<TMsg[]> {
   return (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" || m.direction === "outbound").sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
 }
 const at = (m: TMsg) => Date.parse(m.dateAdded ?? "") || 0;
-const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-10).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
+const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-30).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
 const ABOUT_PHOTOS = /photo|picture|\bpics?\b/i;
 
 /** Why this person must not be texted, or null when it is fine. */
@@ -95,7 +95,14 @@ async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, 
 }
 
 /** One short text written fresh, as the team. Null when the writer chose to send nothing, or broke a rule. */
-async function writeText(env: Env, a: Account, situation: string, history: string[]): Promise<string | null> {
+/** Every note the team and the system have left on this customer, oldest first, so the writer knows the whole history. Internal only. */
+async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
+  const d = await ghlRaw<{ notes?: { body?: string; dateAdded?: string }[] }>(c, "GET", `/contacts/${contactId}/notes`).catch(() => ({ notes: [] }));
+  const all = (d.notes ?? []).filter((n) => (n.body ?? "").trim()).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
+  return all.slice(-25).map((n) => `${(n.dateAdded ?? "").slice(0, 10)}: ${(n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500)}`);
+}
+
+async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = []): Promise<string | null> {
   const pb = await livePlaybook(env, a).catch(() => null);
   const system = [
     `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
@@ -107,7 +114,7 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
     "FIXED RULES: one text, one or two short sentences, under 240 characters. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. No links. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
   ].filter(Boolean).join("\n");
-  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
+  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) return null;
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
   return replyProblems(text).length || text.length > 320 || !text ? null : text;
@@ -318,7 +325,7 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     const th = await thread(c, ct.id);
     if (th.some((m) => at(m) > sent)) throw skip("someone has already been in touch since the quote went out");
     const items = (q.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
-    const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote a few minutes ago${items ? " for: " + items : ""}. Check in once to make sure the quote came through, and make it easy to ask a question. Do not mention the price.`, lines(th));
+    const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote a few minutes ago${items ? " for: " + items : ""}. Check in once to make sure the quote came through, and make it easy to ask a question. Do not mention the price.`, lines(th), await notesFor(c, ct.id));
     if (!text) throw skip("the writer chose to send nothing");
     return "Quote check written, " + (await queue(env, a, ct, "followup:confirm", text, mode));
   }
@@ -444,7 +451,7 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       // They wrote back without photos. The team was told when it came in. Give it a day, then carry on the way a person would, picking up from what they said.
       if (reply && Date.now() - at(reply) < 20 * HOUR) continue;
       if (ev.th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
-      const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.${reply ? " They have written back since we asked, without photos: read what they said and pick up from it like a person would. If they gave a reason to wait or asked for time that has not passed, or they are no longer interested, reply with exactly SKIP." : ""}`, lines(ev.th));
+      const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.${reply ? " They have written back since we asked, without photos: read what they said and pick up from it like a person would. If they gave a reason to wait or asked for time that has not passed, or they are no longer interested, reply with exactly SKIP." : ""}`, lines(ev.th), await notesFor(c, cid));
       if (!text) continue;
       await queue(env, a, ct, "photos:remind", text, mode);
       res.written++;
@@ -503,7 +510,7 @@ export async function quoteNudges(env: Env, max = 3): Promise<Record<string, num
       const talked = th.some((m) => m.direction === "inbound" && at(m) > Date.parse(first.sent_at as string));
       const items = (r.data.items ?? []).map((i) => i.name).filter(Boolean).slice(0, 4).join(", ");
       const days = Math.max(1, Math.round((Date.now() - quoteSent) / DAY));
-      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${days} day${days === 1 ? "" : "s"} ago${items ? " for: " + items : ""}. ${repeat ? "It is the same display again for next Christmas, sent after we took their lights down, and a $100 deposit holds their place on the install list. " : ""}It is still open. This is follow up number ${done + 1}${repeat ? " of 2" : ". We check in every day for the first week and then ease off, the way a good salesperson would"}. ${talked ? "They have replied since the quote went out: read the conversation and pick up from what they said, like a person who remembers it. " : "They have been quiet. "}Say something different from every text of ours already in the conversation: a new angle each time (a useful fact about the work, what is included, how easy the next step is, an open question about what is holding them back, an easy way to say not now). Do not mention the price and do not resend anything. If they asked for time that has not passed, said no, or went with someone else, reply with exactly SKIP.`, lines(th));
+      const text = await writeText(env, a, `SITUATION: we sent ${ct.firstName || "this customer"} a quote ${days} day${days === 1 ? "" : "s"} ago${items ? " for: " + items : ""}. ${repeat ? "It is the same display again for next Christmas, sent after we took their lights down, and a $100 deposit holds their place on the install list. " : ""}It is still open. This is follow up number ${done + 1}${repeat ? " of 2" : ". We check in every day for the first week and then ease off, the way a good salesperson would"}. ${talked ? "They have replied since the quote went out: read the conversation and pick up from what they said, like a person who remembers it. " : "They have been quiet. "}Say something different from every text of ours already in the conversation: a new angle each time (a useful fact about the work, what is included, how easy the next step is, an open question about what is holding them back, an easy way to say not now). Do not mention the price and do not resend anything. If they asked for time that has not passed, said no, or went with someone else, reply with exactly SKIP.`, lines(th), await notesFor(c, ct.id));
       if (!text) { if (repeat) stopIt(); continue; }
       await queue(env, a, ct, "followup:nudge", text, mode);
       res.written++;
@@ -649,7 +656,7 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   let drafted = false;
   if ((quoted || working || seg.startsWith("photos")) && mode !== "off" && !(await unsafe(env, ct))) {
     const where = quoted ? "has an open quote from us" : "asked us for a quote and we are still putting it together (we price from photos of the house, so if we have none yet, that is what we need from them)";
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-10)).catch(() => null);
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
     if (text) { await queue(env, a, ct, "followup:answer", text, mode); drafted = true; }
   }
   await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
