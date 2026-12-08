@@ -7,6 +7,9 @@ Leave it out of the base and out of any other client's copy. Nothing here is swi
 
 Trigger: Opportunity Created, twice, both in the "Christmas Lighting Nurture" pipeline: one for the stage New Lead, one for the stage Photos Received.
 
+   A web lead always lands in New Lead, unless they used the AI render on the website, in which case it lands in Photos
+   Received (owner, 2026-12-08). That is why there are two triggers.
+
 1. Wait 1 minute.
 2. Condition on the contact's tags. Ten branches seen, in pairs (a "website lead" one and an "Int..." one for internal leads):
    - Residential Christmas Lights: tags "residential christmas lights" + "website lead", OR "residential holiday lights" + "website lead"
