@@ -155,16 +155,19 @@ export function lostDecision(quotes: LQ[], jobs: LJ[]): { live: string | null; a
  * For a list of lost leads: what is still open on their Jobber client, and (apply) the same archiving the lead_lost flow
  * does. Used once to start a year clean. A client with an approved quote or a job still to do is left for a person.
  */
-export async function lostQuotes(env: Env, a: Account, people: { name: string; phone?: string | null; email?: string | null }[], apply: boolean) {
-  const out: { name: string; client: string | null; live?: string; open: string[]; archived: string[] }[] = [];
+export async function lostQuotes(env: Env, a: Account, people: { name: string; phone?: string | null; email?: string | null }[], apply: boolean, before?: string) {
+  const out: { name: string; client: string | null; live?: string; open: string[]; recent: string[]; archived: string[] }[] = [];
+  type Q = LQ & { createdAt: string };
   for (const who of people.slice(0, 8)) {
     const clientId = who.phone || who.email ? await jobberFindClient(env, a, { name: who.name, phone: who.phone, email: who.email }).catch(() => null) : null;
-    if (!clientId) { out.push({ name: who.name, client: null, open: [], archived: [] }); continue; }
-    const j = await gql<{ client: { name: string; quotes: { nodes: LQ[] }; jobs: { nodes: LJ[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { name quotes(first: 30) { nodes { id quoteNumber quoteStatus } } jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: clientId });
+    if (!clientId) { out.push({ name: who.name, client: null, open: [], recent: [], archived: [] }); continue; }
+    const j = await gql<{ client: { name: string; quotes: { nodes: Q[] }; jobs: { nodes: LJ[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { name quotes(first: 30) { nodes { id quoteNumber quoteStatus createdAt } } jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: clientId });
     const dec = lostDecision(j.client.quotes.nodes, j.client.jobs.nodes);
-    const row = { name: who.name, client: j.client.name, ...(dec.live ? { live: dec.live } : {}), open: dec.archive.map((q) => `${q.quoteNumber} (${q.quoteStatus})`), archived: [] as string[] };
-    if (apply && dec.archive.length) {
-      for (const q of dec.archive.slice(0, 4)) {
+    // A quote made after the cut off is left alone: they may have come back since they were marked lost.
+    const all = dec.archive as Q[], old = all.filter((q) => !before || q.createdAt < before);
+    const row = { name: who.name, client: j.client.name, ...(dec.live ? { live: dec.live } : {}), open: old.map((q) => `${q.quoteNumber} (${q.quoteStatus}, ${q.createdAt.slice(0, 10)})`), recent: all.filter((q) => !old.includes(q)).map((q) => `${q.quoteNumber} (${q.quoteStatus}, ${q.createdAt.slice(0, 10)})`), archived: [] as string[] };
+    if (apply && old.length) {
+      for (const q of old.slice(0, 5)) {
         const res = await gql<{ quoteArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: q.id });
         if (!res.quoteArchive.userErrors.length) row.archived.push(q.quoteNumber);
       }
