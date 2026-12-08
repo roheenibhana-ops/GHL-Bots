@@ -500,7 +500,7 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
     const stopIt = () => { if (!dry) s.stopped[key] = true; out.stopped++; };
     try {
       const clean = cleanOf(j.lineItems.nodes.map((l) => l.name));
-      if (!clean) { out.why.push(`job ${j.jobNumber}: not a clean`); stopIt(); continue; }
+      if (!clean) { out.why.push(`job ${j.jobNumber}: not a clean (${j.lineItems.nodes.map((l) => l.name).join(", ").slice(0, 120) || "no lines"})`); stopIt(); continue; }
       if (!quietSince(j, j.client.jobs.nodes)) { out.why.push(`job ${j.jobNumber}: something done or booked since, or on a plan`); stopIt(); continue; }
       const situation = `SITUATION: we did ${clean.toLowerCase()} for ${j.client.firstName || "this customer"} about six months ago and nothing has been booked since. This is the one six month reminder. Say it has been about six months since we did it, that it is about due again, and ask if they would like us to come back out. Easy to say not now. Do not mention a price or a date.`;
       const r = await aftercareText(env, j.client, "clean", situation, mode, dry, out, now);
