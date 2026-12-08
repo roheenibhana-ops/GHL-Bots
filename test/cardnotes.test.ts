@@ -6,7 +6,7 @@ it("a card from photo notes keeps its mark, is flagged as held, and lists what i
   const card = cleanCard({ date: "2026-12-04", fromNotes: true, grades: { gutters: "D" }, recommendations: [{ area: "Gutters", actions: ["Repair"], why: "A corner joint is coming apart." }, { area: "Sheds", actions: ["Paint"] }] });
   expect(card.fromNotes).toBe(true);
   expect(card.recommendations).toHaveLength(1);
-  expect(cardFlags(card, false, false)[0]).toMatch(/not sent this report unless a person sends it/);
+  expect(cardFlags(card, false, false)[0]).toMatch(/sent this report one hour after the job is closed/);
   expect(notesLines(card)).toEqual(["- Gutters (grade D): Repair. A corner joint is coming apart."]);
   expect(cleanCard({ date: "2026-12-04" }).fromNotes).toBeUndefined();
 });
@@ -59,5 +59,25 @@ describe("a visit back for work from an earlier report card", () => {
   });
   it("is not a visit back when the card is from the same day", () => {
     expect(earlierCard([{ ...real, created_at: "2026-12-07T17:00:00Z" }], "119477754", "", at)).toBeNull();
+  });
+});
+
+import { notesDue, nextNotes } from "../src/cardauto";
+describe("a report made from photos goes out an hour after the job is closed", () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const job = (completedAt: string | null) => ({ jobStatus: "archived", startAt: null, completedAt });
+  it("waits the hour, then goes, and leaves an old job to a person", () => {
+    expect(notesDue([job(null)], now)).toBe(false);
+    expect(notesDue([job("2026-12-08T17:30:00Z")], now)).toBe(false);
+    expect(notesDue([job("2026-12-08T16:59:00Z")], now)).toBe(true);
+    expect(notesDue([job("2026-12-04T16:59:00Z")], now)).toBe(false);
+  });
+  it("only takes cards under the rule or named by the owner, and not one just looked at", () => {
+    const old = { id: "1-notes", created_at: "2026-12-07T20:00:00Z" }, fresh = { id: "2-notes", created_at: "2026-12-08T17:00:00Z" };
+    expect(nextNotes([old], [], {}, now)).toBeNull();
+    expect(nextNotes([old], ["1-notes"], {}, now)).toBe("1-notes");
+    expect(nextNotes([old, fresh], [], {}, now)).toBe("2-notes");
+    expect(nextNotes([fresh], [], { "2-notes": now - 60_000 }, now)).toBeNull();
+    expect(nextNotes([old, fresh], ["1-notes"], { "2-notes": now - 20 * 60_000 }, now)).toBe("1-notes");
   });
 });

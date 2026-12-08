@@ -15,7 +15,7 @@ import type { Env } from "./types";
  * The one thing that reaches a customer by itself is the checkup link, by text and email: once Jobber says their job is
  * closed, or straight away when the visit was only to quote (owner's instruction, 2026-12-02). It goes before the quote.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number> }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number>; /** Stand in cards from before the one hour rule that the owner said to send. */ notesOk?: string[]; /** Stand in card id to when its job was last looked up. */ notesTried?: Record<string, number> }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -23,7 +23,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {}, notesOk: rows[0].body.notesOk ?? [], notesTried: rows[0].body.notesTried ?? {} } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -363,6 +363,8 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   const notes = rc.card.fromNotes === true;
   // The real card for a job that was already quoted from photo notes: the real card wins (owner, 2026-12-04).
   const was = notes ? null : await replaceNotesQuote(env, rc.project_id);
+  // The stand in already went to the customer: the real card takes over the same link, and nothing is sent twice (Clark, 2026-12-07).
+  const tookLink = notes ? false : await takeOverLink(env, rc.project_id, id).catch(() => false);
   if (was?.kept) {
     const sent = await emailTeam(env, `The paper report card for ${job} has come in, after its quote was sent`, [`Quote #${was.number} was made from the crew's photo notes and is no longer a draft in Jobber, so the app has not changed it and has not made a second quote.`, "Check that quote against the real card.", see], to);
     return { job, quoted: false, why: ["quote from photo notes already sent"], email: sent };
@@ -372,7 +374,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   if (!notes) await CQ.shareCard(env, id, true);
   const r = await CQ.cardQuote(env, id, true, ORIGIN(env), { partial: true, pick, into: was?.into }).catch((e) => ({ plan: { ok: false, problems: [(e as Error).message], lines: [], total: 0, notIncluded: [], photos: 0, client: null } as unknown as import("./cardquote").CardQuotePlan, quote: undefined }));
   // The customer's checkup goes out before the quote, and whether or not a quote could be made. See sendCheckupNext.
-  if (r.plan.client?.id && !notes) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
+  if (r.plan.client?.id && !notes && !tookLink) { const again = await getWatch(env); await putWatch(env, again.id, { ...again.w, awaiting: { ...(again.w.awaiting ?? {}), [id]: { client: r.plan.client.id, at: Date.now() } } }); }
   if (!r.quote) {
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
@@ -388,7 +390,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     ...crewNotes(rc.card),
   ];
   const N = notes ? await import("./cardnotes") : null;
-  const fromNotes = N ? ["There was no paper report card for this job. The app made the quote from the crew's photos and notes, so check it with extra care:", ...N.notesLines(rc.card), "The customer has NOT been sent a report card. To send them one made from these photos, use this link: " + `${ORIGIN(env)}/k/${id}/${await N.approveKey(env, id)}`] : [];
+  const fromNotes = N ? ["There was no paper report card for this job. The app made the quote from the crew's photos and notes, so check it with extra care:", ...N.notesLines(rc.card), "The customer gets this report by itself one hour after the job is closed in Jobber, unless the paper card is photographed first. To send it now, use this link: " + `${ORIGIN(env)}/k/${id}/${await N.approveKey(env, id)}`] : [];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
@@ -580,6 +582,79 @@ export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ 
   if (!q || q.quoteStatus === "archived") return { number: old.quote.quoteNumber, pick }; // gone or archived: a new quote is made
   if (q.quoteStatus !== "draft") return { number: old.quote.quoteNumber, kept: true };
   return { number: old.quote.quoteNumber, pick, into: { id: old.quote.id, quoteNumber: old.quote.quoteNumber, jobberWebUri: old.quote.jobberWebUri } };
+}
+
+// ---------- No paper card an hour after the job is closed: the report made from photos goes out (Clark, 2026-12-07) ----------
+const NOTES_WAIT = 3600_000; // how long after the job is closed
+const NOTES_UNTIL = 72 * 3600_000; // a job closed longer ago than this is left to a person
+/** Cards made before the rule only go when the owner names them (see allowNotes). */
+const NOTES_RULE_FROM = Date.parse("2026-12-08T08:00:00Z");
+
+/** Whether a customer's job was closed at least an hour ago, and not so long ago that the report would be stale. Pure. */
+export function notesDue(jobs: ClientJob[], now: number): boolean {
+  return jobs.some((j) => { const t = j.completedAt ? Date.parse(j.completedAt) : NaN; return now - t >= NOTES_WAIT && now - t < NOTES_UNTIL; });
+}
+/** Which stand in card to look at next: under the rule or named by the owner, and not looked at in the last quarter hour. Pure. */
+export function nextNotes(cards: { id: string; created_at: string }[], ok: string[], tried: Record<string, number>, now: number): string | null {
+  return cards.filter((c) => Date.parse(c.created_at) >= NOTES_RULE_FROM || ok.includes(c.id)).filter((c) => now - (tried[c.id] ?? 0) >= 15 * 60_000).sort((a, b) => (tried[a.id] ?? 0) - (tried[b.id] ?? 0))[0]?.id ?? null;
+}
+
+/** The owner says a stand in card from before the rule should go out under it. */
+export async function allowNotes(env: Env, cardId: string): Promise<string[]> {
+  const { id, w } = await getWatch(env);
+  const notesOk = [...new Set([...(w.notesOk ?? []), cardId])].slice(-40);
+  await putWatch(env, id, { ...w, notesOk });
+  return notesOk;
+}
+
+/**
+ * One stand in card a run. It goes to the customer, by text and email, when their job was closed an hour or more ago and
+ * the paper card still has not come in. Not sent when the quote made from it is already approved, or outside 8am to 8pm.
+ * dryRun says what would happen and sends nothing.
+ */
+export async function sendNotesNext(env: Env, dryRun = false, only?: string): Promise<Record<string, unknown> | null> {
+  const E = env as unknown as Record<string, string | undefined>;
+  if (!dryRun && (E.CARD_AUTOSEND === "off" || E.CARD_NOTES_SEND === "off" || !checkupHours(env))) return null;
+  const now = Date.now();
+  const { id: wid, w } = await getWatch(env);
+  type Row = { id: string; project_id: string; project_name: string | null; created_at: string; quote: { id: string; clientId?: string; quoteNumber: string } | null };
+  const rows = await sb<Row[]>(env, "GET", `report_cards?id=like.*-notes&sent=is.null&shared=eq.false&quote=not.is.null&status=eq.checked&created_at=gte.${new Date(now - 5 * 86400_000).toISOString()}&select=id,project_id,project_name,created_at,quote&order=created_at.asc&limit=40`);
+  const pick = only ?? nextNotes(rows, w.notesOk ?? [], w.notesTried ?? {}, now);
+  const rc = rows.find((r) => r.id === pick);
+  if (!rc) return only ? { card: only, skipped: "not waiting: already sent, shared, or has no quote" } : null;
+  const job = rc.project_name ?? "a job";
+  const tried = Object.fromEntries(Object.entries({ ...(w.notesTried ?? {}), [rc.id]: now }).filter(([, at]) => now - at < 6 * 86400_000));
+  if (!dryRun) await putWatch(env, wid, { ...w, notesTried: tried }); // written first, so one card never takes every run
+  if (!rc.quote?.clientId) return { job, skipped: "no Jobber client on its quote" };
+  const real = await sb<{ id: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(rc.project_id)}&id=neq.${encodeURIComponent(rc.id)}&select=id&limit=1`);
+  if (real.length) return { job, skipped: "the paper card has come in" };
+  const { gql } = await import("./jobber");
+  const d = await gql<{ quote: { quoteStatus: string } | null; client: { jobs: { nodes: ClientJob[] } } | null }>(env, "dunzo", `query($q: EncodedId!, $c: EncodedId!) { quote(id: $q) { quoteStatus } client(id: $c) { jobs(first: 25) { nodes { jobStatus startAt completedAt } } } }`, { q: rc.quote.id, c: rc.quote.clientId });
+  const status = (d.quote?.quoteStatus ?? "").toLowerCase();
+  if (/approved|converted/.test(status)) {
+    // The customer has already said yes to the quote, so the report is no use to them now. Written down so it is not looked at again.
+    if (!dryRun) await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(rc.id)}`, { sent: { at: new Date().toISOString(), how: ["not sent: the quote was already approved"] } }, "return=minimal");
+    return { job, skipped: "the quote was already approved" };
+  }
+  if (!notesDue(d.client?.jobs.nodes ?? [], now)) return { job, waiting: "for the job to be closed in Jobber for an hour" };
+  if (dryRun) return { job, would: "send", quote: rc.quote.quoteNumber, quoteStatus: status };
+  await (await import("./cardquote")).shareCard(env, rc.id, true);
+  return { why: "no paper card an hour after the job was closed", ...(await sendToCustomer(env, rc.id, rc.quote.clientId)) };
+}
+
+/**
+ * The paper card came in after the report made from photos had gone to the customer. The link they were sent now opens
+ * the real card. Nothing more is sent. True when the link was taken over.
+ */
+export async function takeOverLink(env: Env, projectId: string, realId: string): Promise<boolean> {
+  const standIn = projectId + "-notes";
+  if (realId === standIn) return false;
+  const [old] = await sb<{ shared: boolean; share_id: string | null; sent: { at: string; how: string[] } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(standIn)}&select=shared,share_id,sent&limit=1`);
+  if (!old?.shared || !old.share_id) return false;
+  // The link can only sit on one card, so it comes off the stand in first.
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(standIn)}`, { shared: false, share_id: null }, "return=minimal");
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(realId)}`, { shared: true, share_id: old.share_id, sent: old.sent ? { ...old.sent, how: [...old.sent.how, "updated: the paper card came in later, on the same link"] } : null }, "return=minimal");
+  return true;
 }
 
 /** Puts a card in line to go to its customer, under the usual rules and hours. */

@@ -230,7 +230,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   // The link is added after the clean up: web addresses keep their hyphens.
   const message = quoteMessage(when, link);
   // The note on the quote is only the link to the report card (Clark, 2026-12-02). Everything else goes in the email to the team.
-  const team = rc.card.fromNotes ? "Made from the crew's photos and notes. No paper report card was photographed, and no report has gone to the customer." : link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
+  const team = rc.card.fromNotes ? "Made from the crew's photos and notes. No paper report card was photographed. The customer gets a report made from the photos one hour after the job is closed, unless the paper card comes in first." : link ? `Dunzo Health Report Card: ${link}` : "Dunzo Health Report Card: the link is not ready yet.";
   const noteFiles = photos.slice(0, 10).map((p) => ({ url: p.full }));
   let made: { id: string; quoteNumber: string; jobberWebUri: string };
   let lineItems: { nodes: { id: string; sortOrder: number | null }[] } | undefined;

@@ -91,7 +91,7 @@ export function cleanHome(v: unknown): NonNullable<CardData["home"]> {
 
 /** Things a person should look at before the card is used: grades and recommendations that disagree, and gaps. Pure. */
 export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): string[] {
-  if (c.fromNotes) return ["Made from the crew's photos and notes: no paper card was photographed. The customer is not sent this report unless a person sends it.", ...(!c.home?.stories && !c.home?.homeSqft ? ["No home size, so prices that depend on it are at the minimum."] : [])];
+  if (c.fromNotes) return ["Made from the crew's photos and notes: no paper card was photographed. The customer is sent this report one hour after the job is closed, unless the paper card comes in first.", ...(!c.home?.stories && !c.home?.homeSqft ? ["No home size, so prices that depend on it are at the minimum."] : [])];
   const out: string[] = [];
   if (!hasFront) out.push("No photo of the front of the card, so there are no grades.");
   if (!hasBack) out.push("No photo of the back of the card, so there are no recommendations.");
