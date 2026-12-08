@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 10, quote_sent: 10, quote_approved: 9, job_created: 8, job_schedule: 8, archived_lost: 7, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -129,6 +129,12 @@ export function staleTags(a: Account, tag: string): string[] {
     default: return [];
   }
 }
+/** The tags a finished customer no longer needs. The won tag, lead sources and services all stay. Pure. */
+export const CLOSED_OFF = (a: Account): string[] => ["quote sent", "quote approved", "job scheduled", "job unscheduled", lostTag(a), "photos received", "new lead 2026", "new lead 2027", "appointment cancelled", "no show"];
+/** How many other jobs of this client are still to be done: not completed and not archived. Pure. */
+export const openJobs = (jobs: { id: string; jobStatus: string; completedAt: string | null }[], notId: string): number =>
+  jobs.filter((j) => j.id !== notId && !j.completedAt && j.jobStatus !== "archived").length;
+
 /** Adds the tag for where the lead is now and takes off the ones it has left behind. */
 async function statusTag(c: GhlCreds, a: Account, contactId: string, tag: string): Promise<void> {
   await addTags(c, contactId, [tag]);
@@ -376,10 +382,24 @@ export async function runOne(env: Env, r: Run): Promise<string> {
     }
     case "job_completed": {
       const id = await upsertContact(c, person, { source: "Jobber" });
-      await addTags(c, id, ["job closed"]);
+      const won = a === "dunzo" ? "dunzo won" : "lights won";
+      await addTags(c, id, ["job closed", won]);
+      // What the GoHighLevel workflow "Job Closed" did next, with one difference: a customer who still has another job to be
+      // done (an install closed with the takedown to come, a second visit) keeps their place in the pipeline until the last one closes.
+      let tidy = "";
+      const jc = d as unknown as JJob;
+      const others = person.jobberId ? await gql<{ client: { jobs: { nodes: { id: string; jobStatus: string; completedAt: string | null }[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: person.jobberId }).then((x) => openJobs(x.client.jobs.nodes, jc.id)).catch(() => null) : null;
+      if (others === null) tidy = `, tagged ${won}. Could not read their other jobs in Jobber, so the lead was left where it is`;
+      else if (others > 0) tidy = `, tagged ${won}. They still have ${others} other job${others === 1 ? "" : "s"} to be done, so the lead stays where it is`;
+      else {
+        await removeTags(c, id, CLOSED_OFF(a)).catch(() => undefined);
+        const opp = (await listOpportunities(c, id)).find((o) => o.pipelineId === ids.pipeline && o.status === "open");
+        if (opp) await ghlRaw(c, "PUT", `/opportunities/${opp.id}/status`, { status: "won" });
+        tidy = `, tagged ${won}, old status tags taken off, ${opp ? "lead marked won" : "no open lead to close"}`;
+      }
       // Dunzo: the customer's Dunzo Health Report Card goes out by text and email now the job is closed, once its card is quoted.
       if (a === "dunzo" && person.jobberId && !r.plan.catchUp) await (await import("./cardauto")).noteJobClosed(env, person.jobberId);
-      return "Tagged the contact job closed";
+      return "Tagged the contact job closed" + tidy;
     }
     case "quote_sent": {
       const q = d as unknown as JQuote;

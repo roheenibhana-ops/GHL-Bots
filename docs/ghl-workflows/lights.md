@@ -117,3 +117,19 @@ between the two stages until the job is closed.
 In the app: the live flow "Job scheduled or unscheduled" already moves the stage and adds the tag straight from Jobber. From
 2026-12-08 it also takes off the opposite tag, so only the tag for where the job is now is kept. It does not remove "quote
 approved": that tag is one of the ways the promo knows someone is a customer.
+
+## 04C. Job Closed - Lights (published), read 2026-12-08
+
+Trigger: Contact tag added "job closed" (the tag the Jobber job completed Zap adds).
+
+1. Remove from workflow "Scheduled" (takes the contact out of 04D).
+2. Add Tag (not opened; by the next step's name, "lights won").
+3. "Remove Tags Aside From Lights Won and Service Tags" (the list was not opened).
+4. Remove Opportunity (deletes the lead from the pipeline).
+5. Remove from workflow.
+
+Nothing is sent to anyone.
+
+In the app (from 2026-12-08, inside the live flow "Job completed"): tags job closed and the won tag, takes off the old status
+tags, and marks the lead won instead of deleting it. If the client still has another job to be done in Jobber, the lead and
+its tags stay until the last job closes.
