@@ -98,7 +98,7 @@ body.mini .app{grid-template-columns:72px 1fr}body.mini .side{padding:18px 10px;
 .logo{display:flex;align-items:center;gap:10px;padding:6px 10px 16px;font-weight:750;font-size:15.5px;line-height:1.15;letter-spacing:-.01em;color:var(--ink)}
 .logo i{width:34px;height:34px;border-radius:10px;background:var(--brand);display:grid;place-items:center;color:#fff;font-style:normal;font-size:17px;font-weight:800;flex:none}
 .nav{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:var(--mute);cursor:pointer;border:0;background:none;text-align:left;font-weight:550;width:100%}
-#nav{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}.side>.nav{flex:none}.nav:hover{background:var(--bg);color:var(--ink)}.nav.on{background:var(--brand2);color:var(--brand)}
+#nav{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}.side>.spacer{display:none}.side>.nav{flex:none}.nav:hover{background:var(--bg);color:var(--ink)}.nav.on{background:var(--brand2);color:var(--brand)}
 .nav svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .nav b{margin-left:auto;background:var(--bad);color:#fff;border-radius:99px;font-size:11px;padding:1px 7px}
 .spacer{flex:1}
