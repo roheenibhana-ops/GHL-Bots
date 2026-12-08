@@ -328,6 +328,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
 <input id="tok" type="password" placeholder="Admin token" autocomplete="current-password"><button class="btn pri" id="enter" style="width:100%">Open</button><div class="err" id="gerr"></div></div></div>
 <div class="app" id="app" style="display:none">
 <aside class="side"><div class="logo"><i>P</i>The Partridge Standard</div><div id="nav"></div><div class="spacer"></div>
+<button class="nav" id="mini" title="Shrink the menu"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>Shrink menu</button>
 <button class="nav" id="lock"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Lock</button></aside>
 <div class="main"><div class="top"><h1 id="title">Overview</h1><div class="seg" id="seg"></div><span class="pill ok" id="status"><i></i>Loading</span><span class="spacer"></span>
 <a class="btn sb-top" href="https://santas-lights-scoreboard.roheeni-bhana.workers.dev/" target="_blank" rel="noopener">Old scoreboard</a><button class="btn theme" id="theme" title="Switch light or dark"></button><button class="btn" id="refresh">Refresh</button><button class="btn dng" id="panic">Pause everything</button></div>
@@ -354,11 +355,13 @@ function api(path,body){var o={headers:{'Authorization':'Bearer '+T,'Content-Typ
  function fin(r,j){return Promise.resolve(j).then(function(j){if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})}}
 function ago(iso){var s=(Date.now()-new Date(iso).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
 function lock(){sessionStorage.removeItem('t');T='';$('app').style.display='none';$('gate').classList.add('on');clearInterval(timer)}
+var MINI=false;try{MINI=localStorage.getItem('mini')==='1'}catch(e){}
+function mini(){MINI=!MINI;try{localStorage.setItem('mini',MINI?'1':'0')}catch(e){}document.body.classList.toggle('mini',MINI);$('mini').title=MINI?'Show the full menu':'Shrink the menu'}
 function nav(){var n=$('nav'),tb=$('tabs');n.textContent='';tb.textContent='';var grp='';VIEWS.forEach(function(v){
  if(v[2]!==grp){if(grp==='How it is going'){var sl=el('a','nav');sl.id='sblink';sl.href='https://santas-lights-scoreboard.roheeni-bhana.workers.dev/';sl.target='_blank';sl.rel='noopener';sl.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';sl.appendChild(document.createTextNode('Old scoreboard'));n.appendChild(sl)}grp=v[2];n.appendChild(el('div','navh',grp))}
  var b=el('button','nav'+(v[0]===view?' on':''),null,[svg(v[0]),el('span',null,v[1])]);b.title=v[1];if(v[0]==='inbox'&&pendingCount)b.appendChild(el('b',null,String(pendingCount)));b.onclick=function(){go(v[0])};n.appendChild(b);
  var t=el('button',v[0]===view?'on':'',null,[svg(v[0]),el('span',null,v[1]==='Approvals'?'Approve':v[1]==='Practice chat'?'Practice':v[1])]);t.onclick=function(){go(v[0])};tb.appendChild(t)})}
-function go(v){document.body.classList.toggle('mini',v==='agents'||v==='score'||v.indexOf('sb')===0);document.body.classList.toggle('sbv',v==='score'||v.indexOf('sb')===0);view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();var vw=VIEWS.filter(function(x){return x[0]===v})[0]||[0,'',''];$('title').textContent=(vw[2]==='Scoreboard'?'Scoreboard: ':'')+vw[1];render()}
+function go(v){document.body.classList.toggle('mini',MINI);document.body.classList.toggle('sbv',v==='score'||v.indexOf('sb')===0);view=v;try{seg()}catch(e){}openId=null;ROPEN=null;FLOPEN=null;studioKey=null;studioMeta=null;ST=null;nav();var vw=VIEWS.filter(function(x){return x[0]===v})[0]||[0,'',''];$('title').textContent=(vw[2]==='Scoreboard'?'Scoreboard: ':'')+vw[1];render()}
 function status(){var s=S.settings||{};var p=$('status'),pa=s.PAUSE_ALL==='true';
  var sending=s.SENDING_ENABLED==='true'&&Number(s.DAILY_CAP)>0;
  var txt,cls;if(pa){txt='Paused';cls='bd'}else if(s.BOT_MODE==='live'){txt=sending?'Live and sending':'Live';cls='ok'}else if(s.BOT_MODE==='test'){txt='Test mode';cls='wr'}else{txt='Bot is off';cls='bl'}
@@ -1357,7 +1360,7 @@ var MOON='<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" 
 function theme(t){document.documentElement.setAttribute('data-theme',t);$('theme').innerHTML=t==='dark'?SUN:MOON;$('theme').title=t==='dark'?'Switch to light':'Switch to dark'}
 var saved=null;try{saved=localStorage.getItem('theme')}catch(e){}
 theme(saved||((window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'));
-$('theme').onclick=function(){var t=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';theme(t);try{localStorage.setItem('theme',t)}catch(e){}};$('lock').onclick=lock;
+$('theme').onclick=function(){var t=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';theme(t);try{localStorage.setItem('theme',t)}catch(e){}};$('lock').onclick=lock;$('mini').onclick=mini;
 function start(){$('gate').classList.remove('on');$('app').style.display='grid';seg();go(view)}
 $('enter').onclick=function(){var v=$('tok').value.trim();if(!v)return;T=v;$('gerr').textContent='';api('/admin/dash/overview').then(function(){sessionStorage.setItem('t',T);start()}).catch(function(e){$('gerr').textContent=e.message==='Wrong token'?'That token is not right.':e.message;lock()})};
 $('tok').onkeydown=function(e){if(e.key==='Enter')$('enter').onclick()};
