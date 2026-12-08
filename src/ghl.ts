@@ -137,6 +137,6 @@ export async function conversationMessages(c: GhlCreds, conversationId: string, 
   return d.messages?.messages ?? [];
 }
 
-export async function createOpportunity(c: GhlCreds, o: { pipelineId: string; stageId: string; contactId: string; name: string }): Promise<unknown> {
-  return oppCall(c, "POST", "/opportunities/", { pipelineId: o.pipelineId, locationId: c.locationId, name: o.name, pipelineStageId: o.stageId, status: "open", contactId: o.contactId });
+export async function createOpportunity(c: GhlCreds, o: { pipelineId: string; stageId: string; contactId: string; name: string; assignedTo?: string; source?: string }): Promise<unknown> {
+  return oppCall(c, "POST", "/opportunities/", { pipelineId: o.pipelineId, locationId: c.locationId, name: o.name, pipelineStageId: o.stageId, status: "open", contactId: o.contactId, ...(o.assignedTo ? { assignedTo: o.assignedTo } : {}), ...(o.source ? { source: o.source } : {}) });
 }

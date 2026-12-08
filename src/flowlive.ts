@@ -1,6 +1,6 @@
 import { sb } from "./db";
 import { LIVE_FLOWS, STAGE_IDS, quoteNote, quoteValue, type QItem, type JClientEvent, type JJob, type JQuote, type Person } from "./flows";
-import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity } from "./ghl";
+import { addNote, addTags, createOpportunity, credsFor, ghlRaw, listOpportunities, moveOpportunity, removeTags } from "./ghl";
 import { findClientsByPhones, gql } from "./jobber";
 import { normalizePhone } from "./safety";
 import { agentMode } from "./agentlive";
@@ -21,7 +21,7 @@ export function liveSet(env: Env): Set<string> {
 }
 
 /** Roughly how many outside calls each flow makes, so a run stays under the limit. */
-export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
+export const COST: Record<string, number> = { quo_out: 4, quo_in: 6, ag_approved: 8, ag_followup: 10, ag_photos: 10, ag_upgrade: 12, ag_clean: 12, ag_rebook: 9, booking_made: 9, booking_off: 9, quo_transcript: 5, contact_update: 3, job_completed: 5, quote_sent: 9, quote_approved: 8, job_created: 7, job_schedule: 7, archived_lost: 6, new_lead: 19, cc_project: 4, sb_lead: 1, sb_quote: 1, sb_sold: 1, sb_installed: 1 };
 
 const split = (p: Person) => {
   const parts = (p.name || "").trim().split(/\s+/);
@@ -110,6 +110,14 @@ async function jobberFindClient(env: Env, a: Account, p: Person): Promise<string
     if (hit) return hit.id;
   }
   return null;
+}
+
+/** Adds a note to a Jobber client unless the very same note is already there. True when it was added. */
+async function jobberNoteOnce(env: Env, a: Account, clientId: string, message: string): Promise<boolean> {
+  const ex = await gql<{ client: { notes: { nodes: { message?: string | null }[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { notes(first: 30) { nodes { ... on ClientNote { message } } } } }`, { id: clientId }).catch(() => null);
+  if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === message.trim())) return false;
+  await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message } });
+  return true;
 }
 
 async function jobberCreateClient(env: Env, a: Account, p: Person, source: string | null): Promise<string> {
@@ -479,7 +487,56 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === summary)) noted = "request summary already noted";
         else { await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message: summary } }); noted = "request summary noted"; }
       }
+      const bookingNote = String((d as { bookingNote?: string }).bookingNote ?? "").trim();
+      if (bookingNote) noted += (await jobberNoteOnce(env, a, clientId, bookingNote)) ? ", visit noted" : ", visit already noted";
       return `${made ? "Created the client in Jobber" : "Found the client in Jobber"}, ${tags.length} tag${tags.length === 1 ? "" : "s"} added${fromForm.length ? " (from the lead form: " + fromForm.join(", ") + ")" : ""}, ${noted}${fromChat}${spamNote}`;
+    }
+    case "booking_made": {
+      const B = await import("./booking");
+      const e = d as unknown as import("./booking").BookingData;
+      if (!e.contactId) throw new Error("SKIP: no GoHighLevel contact on the booking");
+      const { stageIds } = await import("./flowwatch");
+      const st = await stageIds(env, a);
+      const setId = st["appointment set"];
+      if (!setId) throw new Error("SKIP: the pipeline has no Appointment Set stage");
+      const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string; tags?: string[] } }>(c, "GET", `/contacts/${e.contactId}`);
+      const ct = full.contact ?? {};
+      const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" ") || e.person?.name || r.subject, firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email };
+      const opp = (await listOpportunities(c, e.contactId)).find((o) => o.pipelineId === ids.pipeline && o.status === "open");
+      const early = [st["new lead"], st["photos received"], st["internal lead capture - trigger"]].filter(Boolean);
+      let did: string, oppId = opp?.id ?? "";
+      if (!opp) {
+        const made = (await createOpportunity(c, { pipelineId: ids.pipeline, stageId: setId, contactId: e.contactId, name: p.name, assignedTo: B.CLARK_USER })) as { opportunity?: { id?: string } };
+        oppId = made?.opportunity?.id ?? "";
+        did = "Created the lead in Appointment Set with Clark as owner";
+      } else if (opp.pipelineStageId === setId) did = "Already in Appointment Set";
+      else if (early.includes(opp.pipelineStageId ?? "")) { await moveOpportunity(c, opp.id, setId); did = "Moved to Appointment Set"; }
+      else did = "Left where it is: the lead is already past Appointment Set";
+      const off = (ct.tags ?? []).filter((t) => (Object.values(B.OFF_TAG) as string[]).includes(t.trim().toLowerCase()));
+      if (off.length) await removeTags(c, e.contactId, off).catch(() => undefined);
+      const note = `${B.VISIT_WORD[a] === "walkthrough" ? "Walkthrough" : "Appointment"} booked for ${B.whenPacific(e.startTime)}${e.calendar ? " (" + e.calendar + ")" : ""}.`;
+      const clientId = ct.phone || ct.email ? await jobberFindClient(env, a, p) : null;
+      if (clientId) return `${did}. ${(await jobberNoteOnce(env, a, clientId, note)) ? "Noted the visit on the Jobber client" : "The visit was already noted in Jobber"}`;
+      // Not in Jobber yet: they go through the same steps as any new lead (spam check, address, tags), and the visit is noted at the end.
+      if (!liveSet(env).has("new_lead")) return `${did}. Not in Jobber, and the new lead flow is switched off, so nothing was created there`;
+      await sb(env, "POST", "flow_runs?on_conflict=key", { flow: "new_lead", account: a, key: `new_lead:${a}:${oppId || e.contactId}:booking`, subject: p.name.slice(0, 120), summary: "Booked a visit and is not in Jobber yet", plan: { steps: [`Find ${p.name} in Jobber by phone or email, or create them`, "Add their tags", "Add the visit time as a note"], at: r.plan.at ?? new Date().toISOString(), data: { id: oppId, contactId: e.contactId, changedAt: r.plan.at, person: p, tags: ct.tags ?? [], bookingNote: note } }, mode: "pending" }, "resolution=ignore-duplicates,return=minimal");
+      return `${did}. Not in Jobber yet, so they were queued to be created there with the visit noted`;
+    }
+    case "booking_off": {
+      const B = await import("./booking");
+      const e = d as unknown as import("./booking").BookingData;
+      if (!e.contactId || (e.how !== "cancelled" && e.how !== "noshow")) throw new Error("SKIP: not a cancelled or missed booking");
+      const events = await B.bookingEvents(env, a, Date.now() - 86_400_000, Date.now() + 120 * 86_400_000);
+      if (B.hasAnother(events, e.contactId, e.id)) return "They already have another visit booked, so nothing was changed";
+      await addTags(c, e.contactId, [B.OFF_TAG[e.how]]);
+      const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string } }>(c, "GET", `/contacts/${e.contactId}`);
+      const ct = full.contact ?? {};
+      const p: Person = { name: [ct.firstName, ct.lastName].filter(Boolean).join(" ") || r.subject, firstName: ct.firstName ?? "", lastName: ct.lastName ?? "", phone: ct.phone, email: ct.email };
+      const clientId = ct.phone || ct.email ? await jobberFindClient(env, a, p) : null;
+      const word = B.VISIT_WORD[a] === "walkthrough" ? "Walkthrough" : "Appointment";
+      const note = e.how === "noshow" ? `${word} on ${B.whenPacific(e.startTime)}: the customer did not show.` : `${word} on ${B.whenPacific(e.startTime)} was cancelled.`;
+      const noted = clientId ? ((await jobberNoteOnce(env, a, clientId, note)) ? "noted on the Jobber client" : "already noted in Jobber") : "not in Jobber, so no note there";
+      return `Tagged ${B.OFF_TAG[e.how]}, left in Appointment Set for the waiting list, ${noted}`;
     }
     case "cc_project": {
       const e = d as unknown as JClientEvent;

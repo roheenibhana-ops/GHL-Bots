@@ -1065,6 +1065,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
+      // Every ten minutes the booking calendars are read on a run of their own, so the main look stays inside the call limit.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 8) { await (await import("./booking")).watchBookings(env).catch(() => undefined); return; }
       const { watchFlows, checkFlows } = await import("./flowwatch");
       const { liveSet, runFlowQueue } = await import("./flowlive");
       await watchFlows(env).catch(() => undefined);

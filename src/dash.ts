@@ -567,6 +567,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/newsletter-save" && req.method === "POST") return json(await N.saveNewsletter(env, Number(b.id)));
       } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    if (p === "/admin/dash/walkthroughs") { const B = await import("./booking"); try { return json({ waiting: await B.walkthroughsWaiting(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo") }); } catch (e) { return json({ error: (e as Error).message.slice(0, 200) }, 502); } }
     if (p === "/admin/dash/agent-reports") { const A = await import("./agentlive"); return json(await A.agentReports(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo")); }
     if (p === "/admin/dash/agent-report-run" && req.method === "POST") {
       const b = (await req.json()) as { type?: string; account?: string };

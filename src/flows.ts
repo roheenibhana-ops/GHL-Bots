@@ -17,7 +17,7 @@ export const STAGE_IDS: Record<Account, { pipeline: string; quoteSent: string; q
   lights: { pipeline: "wfoJW8c5BbVDhZ7BiKo6", quoteSent: "904ff8d0-e002-44a0-8b1e-6f033fd1fa33", quoteApproved: "1e5570bf-692f-479c-a642-dbe960640482", jobScheduled: "3d0ccc37-1635-48e6-9fdb-56ccf7fa3f1a", jobUnscheduled: "c387daa8-a192-4af1-8343-2f13c640a0e6", lost: "8c3828b4-45e6-4ac4-b76e-40b9df4a010c" },
 };
 /** Every Zap flow that can go live (the agent flows stay with their own agents). */
-export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
+export const LIVE_FLOWS = ["new_lead", "quote_sent", "quote_approved", "job_created", "job_schedule", "job_completed", "archived_lost", "contact_update", "quo_out", "quo_in", "quo_transcript", "cc_project", "booking_made", "booking_off", "sb_lead", "sb_quote", "sb_sold", "sb_installed"];
 /** Stage ids from the live Zaps, kept for the day a flow goes live. */
 export const STAGES: Record<Account, Record<string, string>> = {
   dunzo: { pipeline: "zsWyKWFJMybbPdMehZFE", newLead: "86aa38d0-656c-46b5-bbad-c2b5cc6fd36a", quoteSent: "f52cb263", quoteApproved: "5458517f-9c63-4a76-ad72-71baf2807190", jobScheduled: "84a0da26", jobUnscheduled: "5cdeb439", lost: "092b835e-90cb-4146-a2ab-12510de4b176" },
@@ -37,6 +37,19 @@ function forCompany(a: Account): FlowDef[] {
       [{ app: "Jobber", title: "Find the client, or create them", detail: "Matches by phone number as well as email, so no duplicate clients. The Zap matches by email only." },
        { app: "Jobber", title: "Add the lead's tags to the client", detail: "Every tag on the GoHighLevel contact." },
        { app: "Jobber", title: "Add the quote request summary as a note", detail: "From the latest_quote_summary field. Skipped if the same note is already there, so no duplicates." }]),
+    f("booking_made", a === "dunzo" ? "Appointment booked" : "Walkthrough booked", a === "dunzo" ? "GoHighLevel workflow: 01B. Update Pipeline When A Booking Is Made" : "GoHighLevel workflow: 03A. Update Pipeline When A Booking Is Made - Lights",
+      "When a customer books on one of the booking calendars, the lead goes to Appointment Set and the booking reaches Jobber. The GoHighLevel workflow only moved the stage, so a lead who booked from the website chat never reached Jobber.",
+      { app: "GoHighLevel", title: "A visit is booked on a booking calendar", detail: "Read from the calendars themselves. Team tasks that sit on the calendar are ignored." },
+      [{ app: "GoHighLevel", title: "Move the lead to Appointment Set", detail: "Only from an earlier stage. A lead that already has a quote is never pulled back. If there is no lead, one is created with Clark as owner." },
+       { app: "GoHighLevel", title: "Take off the cancelled and no show tags" },
+       { app: "Jobber", title: "Find the client, or create them", detail: "A new client goes through the same steps as any new lead, spam check included." },
+       { app: "Jobber", title: "Add the visit time as a note", detail: "Skipped if the same note is already there." }]),
+    f("booking_off", a === "dunzo" ? "Appointment cancelled or missed" : "Walkthrough cancelled or missed", a === "dunzo" ? "GoHighLevel workflow: 03B. Update Pipeline When A Booking Is Cancelled" : "GoHighLevel workflow: 03B. Update Pipeline When A Booking Is Cancelled - Lights",
+      "When a booking is cancelled or the customer does not show, the lead is tagged and noted so it shows on the walkthroughs waiting list. The GoHighLevel workflow moved it to a stage that has been removed.",
+      { app: "GoHighLevel", title: "A booking is cancelled or marked no show" },
+      [{ app: "Filter", title: "Do they already have another visit booked?", detail: "Then they only moved the time, and nothing is done." },
+       { app: "GoHighLevel", title: "Tag the contact appointment cancelled or no show", detail: "The lead stays in Appointment Set. It is not moved back to New Lead, because that would start the photo requests again." },
+       { app: "Jobber", title: "Add a note on the client" }]),
     f("quote_sent", "Quote sent", `${a === "dunzo" ? "Dunzo 2027 -  Quote Sent From Jobber to GHL" : "Santas Lights- Quote Sent From Jobber to GHL"}`,
       "When a quote goes out in Jobber, the lead moves to Quote Sent and the quote details are noted on it.",
       { app: "Jobber", title: "A quote is sent" },
@@ -150,6 +163,11 @@ function agentsFor(a: Account): FlowDef[] {
       { app: "Clock", title: `Every day, ${dz ? "8pm" : "9pm"}` },
       [{ app: "GoHighLevel", title: "Read today's leads, stages and messages" }, { app: "AI", title: "Write the bottom line", detail: "What moved, what is stuck, what needs a person tomorrow." }, { app: "You", title: "Shown on the Director page" }]),
   ];
+  list.push(f("ag_rebook", "Rebook after a cancelled or missed visit", "Dash", "New: not in GoHighLevel",
+    "When a customer cancels a visit or does not show, one text with the link to pick a new time. GoHighLevel's own calendar still sends its standard confirmation and reminder texts.",
+    { app: "GoHighLevel", title: "A booking is cancelled or marked no show" },
+    [{ app: "Filter", title: "Do they already have another visit booked?", detail: "Then nothing is sent." }, SAFE,
+     { app: "GoHighLevel", title: "Text one line with the booking link", detail: "Fixed wording, signed as the team. Once per booking, and never for a visit that fell through more than two days ago." }]));
   if (dz) list.push(
     f("ag_upgrade", "Upgrades they left, 60 days on", "Dash", "New: not in GoHighLevel",
       "When a customer approves a report card quote but leaves some of the upgrades, one text 60 days later asks about what they left. Written fresh from what the crew saw on their house. Once only.",
@@ -294,6 +312,7 @@ export function planPhotos(a: Account, o: { id: string; changedAt: string; perso
   const base = { flow: "ag_photos", account: a, key: `ag_photos:${a}:${o.id}`, subject: who(o.person), at: o.changedAt, data: o as unknown as Record<string, unknown> };
   if (tags.some((t) => t.replace(/-/g, " ") === "ai visualizer")) return { ...base, summary: "New lead who used the AI visualizer", steps: ["STOP: they used the AI visualizer, so no photo request is sent"] };
   if (tags.includes("photos received")) return { ...base, summary: "New lead with photos already", steps: ["Photos are already there", "Move the lead to Photos Received. No message."] };
+  if (tags.includes("appointment cancelled") || tags.includes("no show")) return { ...base, summary: "Lead who cancelled or missed a visit", steps: ["STOP: they had a visit booked, so they are asked to rebook, not for photos"] };
   if (tags.includes("winter promo")) return { ...base, summary: "New lead from the promo", steps: ["STOP: this lead is part of the promo, so Gus has it"] };
   return { ...base, summary: "New lead, no photos yet", steps: ["Check the address is real and in the area", "Check it is safe to text them", `Text: ${AGENT_TEXT[a].photoRequest}`, "Remind at 9am on the set days until photos arrive, then stop after week 3"] };
 }

@@ -25,7 +25,7 @@ import type { Account, Env, GhlCreds } from "./types";
  * disturb, sending hours, a promo customer (Gus has those), and whether anyone has already said the same thing.
  * That last check is what stops the app and a GoHighLevel agent that is still switched on from both texting someone.
  */
-export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean"];
+export const AGENT_KEYS = ["ag_approved", "ag_photos", "ag_followup", "ag_audit", "ag_rehash", "ag_upgrade", "ag_clean", "ag_rebook"];
 /** The two that only write a report. They never text anyone, so they are simply on or off. */
 export const REPORT_AGENTS = ["ag_audit", "ag_rehash"];
 export type AgentMode = "off" | "approve" | "auto";
@@ -210,6 +210,23 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (th.some((m) => m.direction === "outbound" && /approving your/i.test(m.body ?? "") && Date.now() - at(m) < 7 * DAY)) throw skip("a thank you has already gone out, from GoHighLevel or the team");
     const body = AGENT_TEXT[a].approved(ct.firstName?.trim() ?? "") + (a === "dunzo" ? " The Dunzo Gutters team" : "");
     return "Thank you written, " + (await queue(env, a, ct, "approved", body, mode));
+  }
+
+  if (r.flow === "ag_rebook") {
+    const B = await import("./booking");
+    const e = d as unknown as import("./booking").BookingData;
+    if (!e.contactId || (e.how !== "cancelled" && e.how !== "noshow")) throw skip("not a cancelled or missed booking");
+    if (Date.now() - Date.parse(r.plan.at ?? "") > 48 * HOUR) throw skip("it fell through more than two days ago");
+    if (!inWindow(env)) throw wait("outside 8am to 8pm, it goes in the morning");
+    const ct = await getContact(c, e.contactId);
+    const why = await unsafe(env, ct);
+    if (why) throw skip(why);
+    if (await had(env, ct.id, "rebook", 14)) throw skip("already asked to rebook");
+    const events = await B.bookingEvents(env, a, Date.now() - DAY, Date.now() + 120 * DAY);
+    if (B.hasAnother(events, e.contactId, e.id)) throw skip("they already have another visit booked");
+    const th = await thread(c, ct.id);
+    if (th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 2 * DAY && /rebook|reschedul|new time|another time/i.test(m.body ?? ""))) throw skip("someone has already asked them to rebook");
+    return "Rebook text written, " + (await queue(env, a, ct, "rebook:" + e.how, B.rebookText(a, ct.firstName, e.how), mode));
   }
 
   if (r.flow === "ag_followup") {
@@ -566,7 +583,9 @@ export async function dailyAudit(env: Env, a: Account, force = false): Promise<s
   for (const r of runs) did[`${r.flow} ${r.mode}`] = (did[`${r.flow} ${r.mode}`] ?? 0) + 1;
   const failed = runs.filter((r) => r.mode === "failed").slice(0, 8).map((r) => `${r.flow} for ${r.subject}: ${r.verdict_note ?? ""}`);
   const texts = await sb<{ segment: string | null; status: string; contact_name: string | null }[]>(env, "GET", `messages?account=eq.${a}&campaign=eq.${AGENT_CAMPAIGN}&direction=eq.outbound&created_at=gte.${since}&select=segment,status,contact_name&limit=200`);
-  const data = [`OPEN LEADS BY STAGE: ${JSON.stringify(counts)}`, `MOVED IN THE LAST 24 HOURS (${moved.length}):\n${moved.join("\n") || "none"}`, `SITTING TOO LONG (oldest first):\n${stuck.join("\n") || "none"}`, `WHAT THE APP DID (flow and result, count): ${JSON.stringify(did)}`, `FAILED:\n${failed.join("\n") || "none"}`, `AGENT TEXTS TODAY: ${texts.map((t) => `${t.contact_name ?? "?"} ${t.segment} ${t.status}`).join("; ") || "none"}`].join("\n\n");
+  const waiting = await (await import("./booking")).walkthroughsWaiting(env, a).catch(() => []);
+  const visits = waiting.slice(0, 20).map((w) => `${w.name}: ${w.why}${w.visit ? " (visit was " + w.visit + ")" : ""}, ${w.days} days waiting`);
+  const data = [`VISITS WITH NOTHING AHEAD OF THEM (in Appointment Set; say these need a quote or a new time):\n${visits.join("\n") || "none"}`, `OPEN LEADS BY STAGE: ${JSON.stringify(counts)}`, `MOVED IN THE LAST 24 HOURS (${moved.length}):\n${moved.join("\n") || "none"}`, `SITTING TOO LONG (oldest first):\n${stuck.join("\n") || "none"}`, `WHAT THE APP DID (flow and result, count): ${JSON.stringify(did)}`, `FAILED:\n${failed.join("\n") || "none"}`, `AGENT TEXTS TODAY: ${texts.map((t) => `${t.contact_name ?? "?"} ${t.segment} ${t.status}`).join("; ") || "none"}`].join("\n\n");
   const system = `You write the DAILY LEAD BOTTOM LINE for the owner of ${NAME[a]}. Plain words, short lines, no jargon, no em dashes. Use only the data given and never invent a lead, a number or a reason. No phone numbers. Sections, in this order, each with a plain heading on its own line: Bottom line (2 to 4 lines), Moved today, Needs a person (who, how long, and the one next step), What the app did, Problems (only if there are any). pending_approval means a text is waiting for approval. Plain text only: no asterisks, no markdown.`;
   const text = (await runAgent(env, { name: "director", system, maxTokens: 1400 }, [{ role: "user", content: data }])).replace(/\*\*/g, "");
   await sb(env, "POST", "library", { company: a, kind: "agentreport", body: { type: "audit", date: today, text } }, "return=minimal");
