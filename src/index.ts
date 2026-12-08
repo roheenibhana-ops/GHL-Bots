@@ -969,6 +969,13 @@ export default {
         return json({ sent: image, answer: r });
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
+    // Read only look at Jobber, for working out what is there. A mutation is refused.
+    if (url.pathname === "/admin/jobber/read" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; query?: string; variables?: Record<string, unknown> };
+      if (!b.query || /\bmutation\b/i.test(b.query) || !/^\s*query\b/.test(b.query)) return json({ error: "a query only" }, 400);
+      try { return json(await gql(env, b.account === "lights" ? "lights" : "dunzo", b.query, b.variables ?? {})); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/jobber/schema") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const account = jobberAccount();
