@@ -609,6 +609,12 @@ export default {
     // Self-test of Jobber phone search: takes a real client's number from the account and checks the search finds them. Returns a boolean only.
     // Read only: one customer as GoHighLevel and Jobber each see them.
     // Read only: one GET against the GoHighLevel API, to find out what it can show us.
+    // Year end clean up: open Jobber quotes on leads that are lost in GoHighLevel. Reads unless apply is true. Up to 8 people a call.
+    if (url.pathname === "/admin/jobber/lost-quotes" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; people?: { name: string; phone?: string; email?: string }[]; apply?: boolean };
+      try { return json({ rows: await (await import("./flowlive")).lostQuotes(env, b.account === "lights" ? "lights" : "dunzo", Array.isArray(b.people) ? b.people : [], b.apply === true) }); } catch (e) { return json({ error: (e as Error).message }, 502); }
+    }
     if (url.pathname === "/admin/ghl/get") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const { ghlRaw } = await import("./ghl");

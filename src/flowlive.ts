@@ -151,6 +151,30 @@ export function lostDecision(quotes: LQ[], jobs: LJ[]): { live: string | null; a
   return { live: null, archive: quotes.filter((q) => ["draft", "awaiting_response", "changes_requested"].includes(q.quoteStatus)) };
 }
 
+/**
+ * For a list of lost leads: what is still open on their Jobber client, and (apply) the same archiving the lead_lost flow
+ * does. Used once to start a year clean. A client with an approved quote or a job still to do is left for a person.
+ */
+export async function lostQuotes(env: Env, a: Account, people: { name: string; phone?: string | null; email?: string | null }[], apply: boolean) {
+  const out: { name: string; client: string | null; live?: string; open: string[]; archived: string[] }[] = [];
+  for (const who of people.slice(0, 8)) {
+    const clientId = who.phone || who.email ? await jobberFindClient(env, a, { name: who.name, phone: who.phone, email: who.email }).catch(() => null) : null;
+    if (!clientId) { out.push({ name: who.name, client: null, open: [], archived: [] }); continue; }
+    const j = await gql<{ client: { name: string; quotes: { nodes: LQ[] }; jobs: { nodes: LJ[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { name quotes(first: 30) { nodes { id quoteNumber quoteStatus } } jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: clientId });
+    const dec = lostDecision(j.client.quotes.nodes, j.client.jobs.nodes);
+    const row = { name: who.name, client: j.client.name, ...(dec.live ? { live: dec.live } : {}), open: dec.archive.map((q) => `${q.quoteNumber} (${q.quoteStatus})`), archived: [] as string[] };
+    if (apply && dec.archive.length) {
+      for (const q of dec.archive.slice(0, 4)) {
+        const res = await gql<{ quoteArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: q.id });
+        if (!res.quoteArchive.userErrors.length) row.archived.push(q.quoteNumber);
+      }
+      if (row.archived.length) await jobberNoteOnce(env, a, clientId, `Lost lead in GoHighLevel. Archived quote${row.archived.length === 1 ? "" : "s"} ${row.archived.join(", ")} in the year end clean up.`).catch(() => undefined);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 /** Adds the tag for where the lead is now and takes off the ones it has left behind. */
 async function statusTag(c: GhlCreds, a: Account, contactId: string, tag: string): Promise<void> {
   await addTags(c, contactId, [tag]);
