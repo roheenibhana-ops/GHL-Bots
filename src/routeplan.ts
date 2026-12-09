@@ -16,7 +16,8 @@ export type Plan = { account: Account; days: Day[]; unplaced: { jobNumber: strin
 const TZ = "America/Los_Angeles";
 const SPEED_KMH = 45; // Sacramento suburbs and freeway, door to door
 const ROAD = 1.3; // roads are longer than a straight line
-const MAX_KM = 30; // a stop further than this from the rest of the day goes on another day
+const MAX_KM = 20; // a stop further than this from the rest of the day goes on another day
+const MAX_SPREAD_KM = 30; // and no stop further than this from the job that started the day
 /** Where the crews start and finish (from dunzogutters.com). */
 export const SHOP = { lat: 38.59792, lng: -121.26121, address: "11440 Sunrise Gold Cir #20, Rancho Cordova" };
 const MARKETING = /fair deal|financing|every christmas|guarantee|warranty|why choose|^note|^disclaimer/i;
@@ -120,7 +121,7 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
         for (const j of pool) {
           if (j.est.minutes >= L.dayMin * 0.8) continue;
           const k = Math.min(...stops.map((s) => km(s, j)));
-          if (k < bestKm && k <= MAX_KM && used + j.est.minutes + driveMin(k) <= L.dayMin) { best = j; bestKm = k; }
+          if (k < bestKm && k <= MAX_KM && km(stops[0], j) <= MAX_SPREAD_KM && used + j.est.minutes + driveMin(k) <= L.dayMin) { best = j; bestKm = k; }
         }
         if (!best) break;
         pool.splice(pool.indexOf(best), 1);
@@ -136,9 +137,9 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
     `Learned from ${L.sample} visits in Jobber over the last 90 days.`,
     `A crew day is about ${Math.round(L.dayMin / 60 * 10) / 10} hours, starting around ${clock(L.startMin)} Pacific.`,
     `${L.crews} crew${L.crews > 1 ? "s" : ""} a day, on ${L.weekdays.map((w) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][w]).join(", ")}.`,
-    `Jobs within ${MAX_KM} km of each other go together. Drive time is the straight line distance on roads at ${SPEED_KMH} km an hour, so it is a guide.`,
+    `Jobs within ${MAX_KM} km of each other go together, and a day stays within ${MAX_SPREAD_KM} km of its first job. Drive time is the straight line distance on roads at ${SPEED_KMH} km an hour, so it is a guide.`,
     "A job is sized from the same kind of job before at a similar price, or else from its price. The longest waiting job starts each day.",
-    "Within a day the hardest job goes first, even when it is near the shop, and the quicker ones follow. Among jobs of about the same size the crew works from the furthest back toward the shop, so the last job of the day is close to the shop.",
+    "Within a day the hardest job goes first, even when it is near the shop, and the quicker ones follow. The jobs of about the same size are driven as one path, and the last group is laid out backwards from the shop, so the day works toward the shop and the last job is the one closest to it.",
     "The drive from the shop to the first job and back from the last is shown, but the length of a day is learned from the work itself, so it is not added on top.",
     ...(opts.blackout?.length ? ["The days off are the ones in Settings (No sending on these dates), so the crew is taken as off over the holidays too."] : []),
   ];
@@ -154,7 +155,23 @@ export const effort = (m: number) => (m >= 180 ? 3 : m >= 90 ? 2 : m >= 45 ? 1 :
  *  so the day works back toward the shop and ends close to it. Booked visits keep their own times. Pure. */
 function finish(date: string, crew: number, stops: Stop[], startMin: number): Day {
   const fixed = stops.filter((s) => s.fixed);
-  const order = stops.filter((s) => !s.fixed).sort((x, y) => effort(y.minutes) - effort(x.minutes) || km(SHOP, y as LL) - km(SHOP, x as LL));
+  // Hardest first. Each size group is driven as a path from where the crew is; the last group is built backwards from
+  // the shop, so the day finishes at the job nearest the shop and works toward it.
+  const groups = new Map<number, Stop[]>();
+  for (const s of stops.filter((x) => !x.fixed)) groups.set(effort(s.minutes), [...(groups.get(effort(s.minutes)) ?? []), s]);
+  const keys = [...groups.keys()].sort((a, b) => b - a);
+  const order: Stop[] = [];
+  keys.forEach((g, gi) => {
+    const rest = groups.get(g)!;
+    if (gi === keys.length - 1) {
+      const tail: Stop[] = []; let at: LL = SHOP;
+      while (rest.length) { const a2 = at; rest.sort((x, y) => km(a2, x as LL) - km(a2, y as LL)); const n = rest.shift()!; tail.unshift(n); at = n as LL; }
+      order.push(...tail);
+    } else {
+      let at: LL = order.length ? (order[order.length - 1] as LL) : SHOP;
+      while (rest.length) { const a2 = at; rest.sort((x, y) => km(a2, x as LL) - km(a2, y as LL)); const n = rest.shift()!; order.push(n); at = n as LL; }
+    }
+  });
   let t = startMin, drive = 0, spread = 0;
   order.forEach((s, i) => {
     if (i) { const k = km(order[i - 1] as LL, s as LL); s.driveMin = driveMin(k); t += s.driveMin; drive += s.driveMin; spread = Math.max(spread, k); }
