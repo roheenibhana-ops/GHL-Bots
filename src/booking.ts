@@ -154,6 +154,9 @@ export async function watchBookings(env: Env, now = Date.now()): Promise<{ seen:
         const c = credsFor(env, a);
         const d = await ghlRaw<{ opportunities?: Parameters<typeof planLost>[1] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&pipeline_stage_id=${lost}&status=open&limit=50`);
         plans.push(...planLost(a, d.opportunities ?? [], since));
+        // The team also marks a lead lost where it sits, in any column (owner, 2026-12-09). Those leave the board too.
+        const l = await ghlRaw<{ opportunities?: Parameters<typeof planLost>[1] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[a].pipeline}&status=lost&limit=50`);
+        plans.push(...planLost(a, l.opportunities ?? [], since));
       }
     } catch (e) { errors.push(`${a} lost: ${(e as Error).message.slice(0, 160)}`); }
     // And brand new leads, for the front door (owner, tags, stage, the team text and the customer's quote details).

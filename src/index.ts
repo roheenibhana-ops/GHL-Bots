@@ -976,6 +976,21 @@ export default {
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
     // Read only look at Jobber, for working out what is there. A mutation is refused.
+    // Every lead already marked lost on this year's board, queued once for the lost flow (tag, archive in Jobber, off the board).
+    if (url.pathname === "/admin/flows/lost-backfill" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { account?: "dunzo" | "lights"; apply?: boolean };
+      if (b.account !== "dunzo" && b.account !== "lights") return json({ error: "account is dunzo or lights" }, 400);
+      const { planLost, STAGES } = await import("./flows");
+      const { credsFor, ghlRaw } = await import("./ghl");
+      const c = credsFor(env, b.account);
+      const d = await ghlRaw<{ opportunities?: Parameters<typeof planLost>[1] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&pipeline_id=${STAGES[b.account].pipeline}&status=lost&limit=100`);
+      const plans = planLost(b.account, d.opportunities ?? [], "");
+      if (!b.apply) return json({ would: plans.length, who: plans.map((p) => p.subject) });
+      const out = plans.map((p) => ({ flow: p.flow, account: p.account, key: p.key, subject: p.subject.slice(0, 120), summary: p.summary.slice(0, 200), plan: { steps: p.steps, stage: null, at: p.at, data: p.data ?? null }, mode: "pending" }));
+      const made = out.length ? await sb<{ id: number }[]>(env, "POST", "flow_runs?on_conflict=key", out, "resolution=ignore-duplicates,return=representation") : [];
+      return json({ queued: made.length, of: plans.length });
+    }
     // Read the next pages of both websites now (the same as the overnight run), and see what the agents would pick for a question.
     if (url.pathname === "/admin/sites/read" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

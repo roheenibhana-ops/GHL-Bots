@@ -711,7 +711,8 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (!o.id || !o.contactId) throw new Error("SKIP: no lead or contact to work on");
       const lost = (await import("./flowwatch")).stageIds(env, a).then((m) => m[Object.keys(m).find((k) => k.startsWith("lost")) ?? ""]);
       const now = (await listOpportunities(c, o.contactId)).find((x) => x.id === o.id);
-      if (!now || now.status !== "open" || now.pipelineStageId !== (await lost)) throw new Error("SKIP: the lead is no longer sitting in Lost");
+      if (!now) throw new Error("SKIP: the lead is no longer on the board");
+      if (now.status !== "lost" && !(now.status === "open" && now.pipelineStageId === (await lost))) throw new Error("SKIP: the lead is no longer in Lost or marked lost");
       await statusTag(c, a, o.contactId, lostTag(a));
       const full = await ghlRaw<{ contact?: { firstName?: string; lastName?: string; phone?: string; email?: string } }>(c, "GET", `/contacts/${o.contactId}`);
       const ct = full.contact ?? {};
@@ -721,7 +722,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       if (clientId) {
         const j = await gql<{ client: { quotes: { nodes: LQ[] }; jobs: { nodes: LJ[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { quotes(first: 30) { nodes { id quoteNumber quoteStatus } } jobs(first: 30) { nodes { id jobStatus completedAt } } } }`, { id: clientId });
         const dec = lostDecision(j.client.quotes.nodes, j.client.jobs.nodes);
-        if (dec.live) return `Tagged ${lostTag(a)}, but ${dec.live} in Jobber, so nothing was archived and the lead was left in Lost for a person to check`;
+        if (dec.live) { await (await import("./convo")).alertTeam(env, `${r.subject} was marked lost in ${a === "dunzo" ? "Dunzo" : "Santa's Lights"}, but ${dec.live} in Jobber. The lead is left on the board for one of you to check.`).catch(() => undefined); return `Tagged ${lostTag(a)}, but ${dec.live} in Jobber, so nothing was archived and the lead was left on the board for a person to check (the team was told)`; }
         const done: string[] = [];
         for (const q of dec.archive.slice(0, 4)) {
           const res = await gql<{ quoteArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { quoteArchive(id: $id) { userErrors { message } } }`, { id: q.id });
@@ -731,8 +732,9 @@ export async function runOne(env: Env, r: Run): Promise<string> {
         await jobberNoteOnce(env, a, clientId, `Marked lost in GoHighLevel on ${day}.${done.length ? ` Archived quote${done.length === 1 ? "" : "s"} ${done.join(", ")}.` : " No open quotes to archive."}`);
         jobber = done.length ? `archived quote${done.length === 1 ? "" : "s"} ${done.join(", ")} in Jobber and noted it on the client` : "no open quotes in Jobber, noted on the client";
       }
-      await ghlRaw(c, "PUT", `/opportunities/${o.id}/status`, { status: "lost" });
-      return `Tagged ${lostTag(a)}, ${jobber}, lead marked lost`;
+      // Off the board, as the GoHighLevel workflow did: the lost tag and the notes keep the record (owner, 2026-12-09).
+      await ghlRaw(c, "DELETE", `/opportunities/${o.id}`);
+      return `Tagged ${lostTag(a)}, ${jobber}, lead taken off the board`;
     }
     case "booking_made": {
       const B = await import("./booking");

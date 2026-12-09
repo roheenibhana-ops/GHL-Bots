@@ -59,7 +59,7 @@ function forCompany(a: Account): FlowDef[] {
        { app: "GoHighLevel", title: "Write the quote request summary on the contact", detail: "For a lead from the team's form that has none. It reaches Jobber as a note with the rest." },
        { app: "GoHighLevel", title: "Text the team that a lead has come in", detail: "To the numbers on the Settings page. No numbers there, no text." }]),
     f("lead_lost", "Lead marked lost", `GoHighLevel workflow: 05A. Objection Handling${a === "dunzo" ? "" : " - Lights"}`,
-      "When a lead is put in Lost, by a person or by the app, its tags are tidied, its open quotes in Jobber are archived and it leaves the pipeline. The GoHighLevel workflow fixed the tags and deleted the lead, and Jobber was left with the quote still open.",
+      "When a lead is put in Lost or marked lost, by a person or by the app, its tags are tidied, its open quotes in Jobber are archived and it is taken off the board. The GoHighLevel workflow fixed the tags and deleted the lead, and Jobber was left with the quote still open.",
       { app: "GoHighLevel", title: "A lead lands in the Lost stage" },
       [{ app: "GoHighLevel", title: `Tag the contact ${lostTag}`, detail: "And take off quote sent, quote approved and the job tags." },
        { app: "Jobber", title: "Is anything live for them?", detail: "An approved quote, or a job that is booked or underway. If so nothing is archived and the lead is left in Lost for a person to look at." },
@@ -367,8 +367,9 @@ export function planQuoCall(a: Account, c: { id: string; other: string; duration
 }
 
 /** A lead that has just landed in Lost. Seen once per lead. Pure. */
-export function planLost(a: Account, opps: { id: string; contactId?: string; lastStageChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; phone?: string; email?: string } }[], since: string): Plan[] {
-  return opps.filter((o) => (o.lastStageChangeAt ?? o.updatedAt ?? "") > since && (o.contactId ?? o.contact?.id)).map((o) => ({ flow: "lead_lost", account: a, key: `lead_lost:${a}:${o.id}`, subject: o.contact?.name || "A lead", at: o.lastStageChangeAt ?? o.updatedAt ?? since, summary: "Moved to Lost",
+export function planLost(a: Account, opps: { id: string; contactId?: string; lastStageChangeAt?: string; lastStatusChangeAt?: string; updatedAt?: string; contact?: { id?: string; name?: string; phone?: string; email?: string } }[], since: string): Plan[] {
+  const when = (o: { lastStageChangeAt?: string; lastStatusChangeAt?: string; updatedAt?: string }) => [o.lastStageChangeAt, o.lastStatusChangeAt, o.updatedAt].filter(Boolean).sort().pop() ?? "";
+  return opps.filter((o) => when(o) > since && (o.contactId ?? o.contact?.id)).map((o) => ({ flow: "lead_lost", account: a, key: `lead_lost:${a}:${o.id}`, subject: o.contact?.name || "A lead", at: when(o) || since, summary: "Marked lost",
     data: { id: o.id, contactId: o.contactId ?? o.contact?.id, person: { name: o.contact?.name ?? "", phone: o.contact?.phone, email: o.contact?.email } },
-    steps: [`Tag the contact ${a === "dunzo" ? "dunzo lost" : "lights lost"} and take off the old status tags`, "Stop if they have an approved quote or a job still to be done", "Archive their open quotes in Jobber and note it on the client", "Mark the lead lost, so it leaves the pipeline"] }));
+    steps: [`Tag the contact ${a === "dunzo" ? "dunzo lost" : "lights lost"} and take off the old status tags`, "Stop if they have an approved quote or a job still to be done", "Archive their open quotes in Jobber and note it on the client", "Take the lead off the board (the tag keeps the record)"] }));
 }
