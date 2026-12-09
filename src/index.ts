@@ -137,6 +137,13 @@ export default {
       }
       return json({ ok: true });
     }
+    // A customer message the app missed, handed to the reply agent now (it answers after 5 minutes unless a person does first).
+    if (url.pathname === "/admin/agent/answer" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: "dunzo" | "lights"; contactId?: string; body?: string };
+      if (!b.account || !b.contactId || !b.body) return json({ error: "account, contactId and body" }, 400);
+      return json({ handled: await (await import("./agentlive")).agentInbound(env, b.account, b.contactId, b.body, false) });
+    }
     // Runs a fake inbound reply through the whole bot pipeline WITHOUT sending, tagging or creating anything.
     if (url.pathname === "/admin/bot/dry-inbound" && req.method === "POST") {
       if (!isTester(req, env)) return json({ error: "unauthorized" }, 401);
