@@ -51,7 +51,7 @@ export async function gather(env: Env, j: TdJob): Promise<{ text: string; source
     `query($id: EncodedId!) { client(id: $id) { phones { number } notes(first: 25) { nodes { ... on ClientNote { message createdAt } } } } }`, { id: j.clientId });
   const phones = [...new Set((jc.client?.phones ?? []).map((p) => normalizePhone(p.number)).filter(Boolean) as string[])].slice(0, 2);
   const jn = (jc.client?.notes.nodes ?? []).filter((n) => n.message && !n.message.startsWith(NOTE_HEAD));
-  if (jn.length) { sources.push("Jobber notes"); parts.push("JOBBER CLIENT NOTES:\n" + jn.map((n) => `- ${(n.createdAt ?? "").slice(0, 10)} ${(n.message ?? "").replace(/\s+/g, " ").slice(0, 400)}`).join("\n")); }
+  if (jn.length) { sources.push("Jobber notes"); parts.push(("JOBBER CLIENT NOTES:\n" + jn.map((n) => `- ${(n.createdAt ?? "").slice(0, 10)} ${(n.message ?? "").replace(/\s+/g, " ").slice(0, 400)}`).join("\n")).slice(0, 3500)); }
   const phone = phones[0];
   if (phone) {
     const c = credsFor(env, "lights");
@@ -62,13 +62,14 @@ export async function gather(env: Env, j: TdJob): Promise<{ text: string; source
         ghlRaw<{ notes?: { body?: string; dateAdded?: string }[] }>(c, "GET", `/contacts/${cid}/notes`).catch(() => ({ notes: [] })),
         ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${cid}&limit=1`).catch(() => ({ conversations: [] })),
       ]);
-      const gn = (notes.notes ?? []).filter((n) => (n.body ?? "").trim()).slice(-20);
-      if (gn.length) { sources.push("GoHighLevel notes"); parts.push("GOHIGHLEVEL NOTES:\n" + gn.map((n) => `- ${(n.dateAdded ?? "").slice(0, 10)} ${(n.body ?? "").replace(/\s+/g, " ").slice(0, 400)}`).join("\n")); }
+      // The old GoHighLevel agents' own notes to the team ("INTERNAL — Clark, ...") are about the pipeline, never the customer.
+      const gn = (notes.notes ?? []).filter((n) => (n.body ?? "").trim() && !/^\s*(INTERNAL|\[app\]|App:)/i.test(n.body ?? "")).slice(-20);
+      if (gn.length) { sources.push("GoHighLevel notes"); parts.push(("GOHIGHLEVEL NOTES:\n" + gn.map((n) => `- ${(n.dateAdded ?? "").slice(0, 10)} ${(n.body ?? "").replace(/\s+/g, " ").slice(0, 400)}`).join("\n")).slice(0, 3000)); }
       const convId = conv.conversations?.[0]?.id;
       if (convId) {
         const m = await ghlRaw<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string; messageType?: string }[] } }>(c, "GET", `/conversations/${convId}/messages?limit=60`).catch(() => null);
         const ms = (m?.messages?.messages ?? []).filter((x) => (x.body ?? "").trim() && /SMS|EMAIL|CALL|WEBCHAT|FB|IG/i.test(x.messageType ?? "SMS")).reverse();
-        if (ms.length) { sources.push(`GoHighLevel conversation (${ms.length})`); parts.push("GOHIGHLEVEL CONVERSATION (oldest first):\n" + ms.map((x) => `${(x.dateAdded ?? "").slice(0, 10)} ${x.direction === "inbound" ? "CUSTOMER" : "US"}: ${(x.body ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
+        if (ms.length) { sources.push(`GoHighLevel conversation (${ms.length})`); parts.push(("GOHIGHLEVEL CONVERSATION (oldest first):\n" + ms.map((x) => `${(x.dateAdded ?? "").slice(0, 10)} ${x.direction === "inbound" ? "CUSTOMER" : "US"}: ${(x.body ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")).slice(-5000)); }
       }
     }
     if (quoKey(env)) {
@@ -78,14 +79,14 @@ export async function gather(env: Env, j: TdJob): Promise<{ text: string; source
         // Only this customer's messages, whatever the filter returned.
         texts.push(...r.data.filter((m) => normalizePhone(m.from) === phone || (m.to ?? []).some((t) => normalizePhone(t) === phone)));
       }
-      if (texts.length) { sources.push(`Quo texts (${texts.length})`); parts.push("QUO TEXTS (oldest first):\n" + texts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((x) => `${x.createdAt.slice(0, 10)} ${x.direction === "incoming" ? "CUSTOMER" : "US"}: ${(x.text ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
+      if (texts.length) { sources.push(`Quo texts (${texts.length})`); parts.push(("QUO TEXTS (oldest first):\n" + texts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((x) => `${x.createdAt.slice(0, 10)} ${x.direction === "incoming" ? "CUSTOMER" : "US"}: ${(x.text ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")).slice(-4000)); }
       const calls = await quoGet<{ data: QuoCall[] }>(env, "/calls", { participant: phone, include: "summary,voicemail", limit: 30 }).catch(() => ({ data: [] as QuoCall[] }));
       calls.data = calls.data.filter((x) => !x.participants || x.participants.some((p) => normalizePhone(p.phoneNumber) === phone));
       const cl = calls.data.map((x) => [x.summary?.summary?.join(" "), x.voicemail?.transcript ? "Voicemail: " + x.voicemail.transcript : ""].filter(Boolean).join(" ")).filter((t) => t.trim());
-      if (cl.length) { sources.push("Quo calls"); parts.push("QUO CALL SUMMARIES AND VOICEMAILS:\n" + calls.data.filter((x) => x.summary?.summary?.length || x.voicemail?.transcript).map((x) => `${x.createdAt.slice(0, 10)}: ${[x.summary?.summary?.join(" "), x.voicemail?.transcript ? "Voicemail: " + x.voicemail.transcript : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500)}`).join("\n")); }
+      if (cl.length) { sources.push("Quo calls"); parts.push(("QUO CALL SUMMARIES AND VOICEMAILS:\n" + calls.data.filter((x) => x.summary?.summary?.length || x.voicemail?.transcript).map((x) => `${x.createdAt.slice(0, 10)}: ${[x.summary?.summary?.join(" "), x.voicemail?.transcript ? "Voicemail: " + x.voicemail.transcript : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500)}`).join("\n")).slice(0, 3000)); }
     }
   }
-  return { text: parts.join("\n\n").slice(-14000), sources };
+  return { text: parts.join("\n\n").slice(0, 18000), sources };
 }
 
 const SYSTEM = `You help a Christmas lights company in Sacramento (Santa's Lights) schedule installs and takedowns. You read one customer's history: texts, call summaries, voicemails and staff notes. Pick out only what the crew or the scheduler must know when booking a visit at this home:
@@ -97,6 +98,7 @@ const SYSTEM = `You help a Christmas lights company in Sacramento (Santa's Light
 - pets: dogs or other animals
 - care: things to be careful of (plants, sprinklers, roof, fragile items, solar panels, a past complaint about the crew)
 - other: anything else that changes how the visit is booked or done
+Things already written in the notes count too (gate codes, keys, dogs): list them, so the scheduler has everything in one place.
 Rules: only what was actually said in this history, by the customer or the team. Never guess or add anything. Skip sales talk, prices, payment and marketing. Skip anything that was only true for a past visit and clearly no longer matters. Write each as one short plain line the crew can act on, with the date it was said if it helps (e.g. "Dec 2025: has a dog in the side yard, call before opening the gate").
 Answer with JSON only: {"quirks":[{"kind":"...","text":"...","by":"YYYY-MM-DD or null","days":null,"avoid":null}]}. No quirks found: {"quirks":[]}.`;
 
