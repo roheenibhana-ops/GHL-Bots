@@ -367,15 +367,15 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
 }
 
 // ---------- Sending what has been approved ----------
-const ANSWER_WAIT = 10 * 60_000;
+const ANSWER_WAIT = 5 * 60_000;
 type Out = { id: string; account: Account; contact_id: string; body: string; segment: string | null; created_at: string };
 
 /** Sends approved agent texts, a few a run, checking each one again first. */
-export async function sendAgentTexts(env: Env, max = 3): Promise<{ sent: number; skipped: number }> {
+export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Promise<{ sent: number; skipped: number }> {
   const res = { sent: 0, skipped: 0 };
   if (!inWindow(env)) return res;
-  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
-  // An answer to a customer's reply waits 10 minutes, so a person can take it first (the GoHighLevel agent's rule).
+  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=eq.followup:answer" : ""}&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
+  // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09).
   const rows = all.filter((m) => m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT).slice(0, max);
   for (const m of rows) {
     const claimed = await sb<{ id: string }[]>(env, "PATCH", `messages?id=eq.${m.id}&status=eq.approved`, { status: "sending" }, "return=representation");
@@ -656,27 +656,40 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   const ours = await sb<{ segment: string | null }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=eq.sent&sent_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&order=sent_at.desc&limit=1&select=segment`);
   const c = credsFor(env, a);
   const ct = await getContact(c, contactId);
-  // Any lead still being worked counts, even one we have not texted yet (owner, 2026-12-08). Promo customers stay with Gus.
+  // Every customer who writes in gets an answer if no one on the team has replied within 5 minutes, no exceptions
+  // (owner, 2026-12-09): leads, open quotes, booked and past customers alike. Promo customers stay with Gus.
+  if (!ours.length && isPromo(env, lc(ct.tags))) return false;
+  const team = [env.ALERT_PHONE, ...String((env as unknown as Record<string, string | undefined>).LEAD_ALERT_PHONES ?? "").split(",")].map((x) => normalizePhone(x ?? "")).filter(Boolean);
+  if (team.includes(normalizePhone(ct.phone))) return false;
+  if (dryRun) return true;
   const ids = STAGE_IDS[a];
   const opp = (await listOpportunities(c, contactId).catch(() => [])).find((x) => x.pipelineId === ids.pipeline && x.status === "open");
-  const working = !!opp && ![ids.quoteApproved, ids.jobScheduled, ids.jobUnscheduled, ids.lost].includes(opp.pipelineStageId ?? "");
-  if (!ours.length && (!working || isPromo(env, lc(ct.tags)))) return false;
-  if (dryRun) return true;
   const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&direction=eq.inbound&body=eq.${enc(body)}&created_at=gte.${new Date(Date.now() - 120_000).toISOString()}&select=id&limit=1`);
   if (dup.length) return true;
   await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
   // Anything still waiting was written before they spoke, so it no longer fits.
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
   const seg = ours[0]?.segment ?? "";
-  const quoted = /^(followup|requote)/.test(seg) || opp?.pipelineStageId === ids.quoteSent;
-  const mode = agentMode(env, quoted ? "ag_followup" : "ag_photos");
+  const st = opp?.pipelineStageId ?? "";
+  const quoted = /^(followup|requote)/.test(seg) || st === ids.quoteSent;
+  const booked = [ids.quoteApproved, ids.jobScheduled, ids.jobUnscheduled].includes(st) || lc(ct.tags).some((t) => / won$/.test(t));
+  const where = quoted ? "has an open quote from us"
+    : booked ? "is one of our customers (their work is booked or already done with us)"
+    : opp ? "asked us for a quote and we are still putting it together (we price from photos of the house, so if we have none yet, that is what we need from them)"
+    : "has been in touch with us before";
+  const mode = agentMode(env, "ag_followup") !== "off" ? agentMode(env, "ag_followup") : agentMode(env, "ag_photos");
+  const why = await unsafe(env, ct);
   let drafted = false;
-  if ((quoted || working || seg.startsWith("photos")) && mode !== "off" && !(await unsafe(env, ct))) {
-    const where = quoted ? "has an open quote from us" : "asked us for a quote and we are still putting it together (we price from photos of the house, so if we have none yet, that is what we need from them)";
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If they ask about timing or how busy we are, answer honestly from what you know about how booking works, without naming a day or date. If answering needs an exact price, a firm date, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
-    if (text) { await queue(env, a, ct, "followup:answer", text, mode); drafted = true; }
+  const reaction = /^(liked|loved|laughed at|emphasized|disliked) \u201c|^(liked|loved|laughed at|emphasized|disliked) "/i.test(body.trim());
+  if (!why && !reaction && mode !== "off") {
+    const what = body === "[sent a photo or attachment]" ? "They sent a photo with no words." : "";
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). ${what} Nobody on the team has answered yet, so you answer now, the way the best person on our team would: read everything, deal with what they actually said or asked, properly and specifically, and move things forward. If it is a concern or a problem with work we did, take it seriously, show you understand exactly what they described, and tell them what happens next (the team will look at it and come back to them). If they ask for something you cannot give in a text (an exact price that is not on the approved list, a firm date, a change to the quote, a refund), say so honestly, give what you can, and tell them the team will confirm it with them today. Only if their message is just a thanks or ok and needs nothing back, reply with exactly SKIP.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 600)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
+    const plainOk = /^\s*(ok(ay)?|k|thanks?( you)?|thank you|ty|great|perfect|sounds good|cool|👍)[.!\s]*$/i.test(body);
+    // A message that needs an answer always gets one: if the writer could not write a safe reply, a short holding reply goes instead.
+    const send = text ?? (plainOk ? null : `Thanks ${ct.firstName?.trim() || "for your message"}, we have got this and someone from the team will come back to you shortly. The ${NAME[a]} team`);
+    if (send) { await queue(env, a, ct, "followup:answer", send, mode); drafted = true; }
   }
-  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
+  await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${why ? ` No reply from the app: ${why}.` : drafted ? (mode === "auto" ? " The app answers in 5 minutes unless one of you does first." : " A reply is drafted on Approvals.") : " Over to you."}`);
   return true;
 }
 
