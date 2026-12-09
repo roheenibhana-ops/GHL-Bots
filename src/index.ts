@@ -1006,6 +1006,19 @@ export default {
       if (b.about && b.account) return json(await S.siteBlock(env, b.account, b.about));
       return json(await S.readSitesNext(env, Math.min(Number(b.max ?? 16), 40)));
     }
+    if (url.pathname === "/admin/takedown/list" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { jobs?: unknown[] };
+      if (!Array.isArray(b.jobs) || !b.jobs.length) return json({ error: "jobs needed" }, 400);
+      await sb(env, "DELETE", "library?kind=eq.tdlist&company=eq.lights", undefined, "return=minimal");
+      await sb(env, "POST", "library", { kind: "tdlist", company: "lights", body: { jobs: b.jobs, at: new Date().toISOString() } }, "return=minimal");
+      return json({ saved: b.jobs.length });
+    }
+    if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean };
+      try { return json(await (await import("./quirks")).quirksNext(env, Math.min(4, b.max ?? 3), b.write !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (url.pathname === "/admin/jobber/read" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { account?: string; query?: string; variables?: Record<string, unknown> };

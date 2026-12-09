@@ -202,7 +202,7 @@ async function quoContact(env: Env, a: Account, c: GhlCreds, raw: string | undef
 }
 
 /** Adds a note to a Jobber client unless the very same note is already there. True when it was added. */
-async function jobberNoteOnce(env: Env, a: Account, clientId: string, message: string): Promise<boolean> {
+export async function jobberNoteOnce(env: Env, a: Account, clientId: string, message: string): Promise<boolean> {
   const ex = await gql<{ client: { notes: { nodes: { message?: string | null }[] } } }>(env, a, `query($id: EncodedId!) { client(id: $id) { notes(first: 30) { nodes { ... on ClientNote { message } } } } }`, { id: clientId }).catch(() => null);
   if (ex?.client.notes.nodes.some((n) => (n.message ?? "").trim() === message.trim())) return false;
   await gql(env, a, `mutation($id: EncodedId!, $input: ClientCreateNoteInput!) { clientCreateNote(clientId: $id, input: $input) { userErrors { message } } }`, { id: clientId, input: { message } });
