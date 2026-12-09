@@ -23,6 +23,7 @@ This copy runs two Sacramento companies with one owner: Dunzo Gutters and Santa'
 - Sending window is 8am to 8pm Pacific, seven days a week. Days off are in the `BLACKOUT_DATES` setting.
 - Always check Jobber right before a promo goes out: no promo to someone with an open quote, a cleaning quote, or a recent or unfinished job.
 - STOP is honoured first, in every mode, and carried across both companies.
+- Every customer message gets acknowledged by one of the bots within 5 minutes if no one on the team has replied (owner, 2026-12-09). Leads, quotes, booked and past customers alike; promo customers are Gus's. Only opt outs, do not contact notes, the team's own numbers and a bare "ok" or "thanks" get no reply. Messages after 8pm Pacific are answered at 8am.
 - The promo bot does not move pipeline stages (`PROMO_PIPELINE = "off"`). The live flows do, exactly as the Zaps they replace did (owner's decision, 2026-11-29, when Zapier ran out of tasks).
 
 # How it fits together
