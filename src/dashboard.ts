@@ -912,7 +912,7 @@ function tdRender(mo,d,o){
   var strip=el('div','td-strip');mo.appendChild(strip);var chips=[];
   var ab=el('button','td-chip',null,[el('small',null,'Whole'),el('b',null,'All'),el('small',null,tot+' '+o.unit)]);ab.onclick=function(){show('all')};strip.appendChild(ab);chips.push({k:'all',b:ab});
   dates.forEach(function(dt,i){var ds=d.days.filter(function(x){return x.date===dt});var n=0;ds.forEach(function(x){n+=x.stops.length});var hp=ds.some(function(x){return x.stops.some(function(s){return s.tier<2})});
-   var w=new Date(dt+'T12:00:00Z');var b=el('button','td-chip',null,[el('small',null,w.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})),el('b',null,String(w.getUTCDate())),el('small',null,n+' '+o.unit)]);
+   var w=new Date(dt+'T12:00:00Z');var b=el('button','td-chip',null,[el('small',null,w.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})),el('b',null,String(w.getUTCDate())),el('small',null,n+' '+(n===1?o.unit.replace(/s$/,''):o.unit))]);
    var bar=el('i','td-cb');bar.style.background=tdHue(i,dates.length);b.appendChild(bar);if(hp){var f=el('span','td-flag');f.title='HOA or asked to go first';b.appendChild(f)}
    b.onclick=function(){show(dt)};strip.appendChild(b);chips.push({k:dt,b:b})});
   var dhBox=el('div');mo.appendChild(dhBox);var wrap=el('div','td-wrap');mo.appendChild(wrap);
