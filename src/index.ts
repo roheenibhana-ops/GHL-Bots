@@ -976,6 +976,14 @@ export default {
       } catch (e) { return json({ error: (e as Error).message }, 502); }
     }
     // Read only look at Jobber, for working out what is there. A mutation is refused.
+    // Read the next pages of both websites now (the same as the overnight run), and see what the agents would pick for a question.
+    if (url.pathname === "/admin/sites/read" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { max?: number; account?: "dunzo" | "lights"; about?: string };
+      const S = await import("./sitepages");
+      if (b.about && b.account) return json(await S.siteBlock(env, b.account, b.about));
+      return json(await S.readSitesNext(env, Math.min(Number(b.max ?? 16), 40)));
+    }
     if (url.pathname === "/admin/jobber/read" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { account?: string; query?: string; variables?: Record<string, unknown> };

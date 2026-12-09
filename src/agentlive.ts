@@ -14,6 +14,7 @@ import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { livePlaybook, salesInsights } from "./library";
 import { HOUSE_VOICE } from "./playbook";
 import { voiceBlock } from "./voice";
+import { readSitesNext, siteBlock } from "./sitepages";
 import { OUR_NOTE_PREFIX, blockingNote, ghlNotes } from "./profile";
 import { inSendWindow, isSmsDnd, normalizePhone } from "./safety";
 import type { Account, Env, GhlCreds } from "./types";
@@ -109,6 +110,8 @@ async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
 
 async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = []): Promise<string | null> {
   const pb = await livePlaybook(env, a).catch(() => null);
+  // What they are talking about, matched against every page on the website, so the answer is as good as the team's.
+  const site = await siteBlock(env, a, [situation.replace(/^SITUATION:/, ""), ...history.slice(-6)].join(" ")).catch(() => ({ text: "", links: [] as string[] }));
   const system = [
     `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
     HOUSE_VOICE,
@@ -116,13 +119,15 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
     voiceBlock(pb?.voice ?? (a === "dunzo" ? env.VOICE_PROFILE : undefined)),
     salesInsights(pb),
     "WHAT THE BUSINESS DOES (from both companies' websites). Background so you understand what they are asking about. The fixed rules below still decide what you may say:\n" + BUSINESS_KNOWLEDGE,
-    "FIXED RULES: one text, one or two short sentences, under 240 characters. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. No links. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
+    site.text,
+    "FIXED RULES: one text, one to three short sentences, under 300 characters not counting a link. Answer what they actually asked, properly, the way someone on the team who knows the work would. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work: if they ask when, say honestly how booking works and that the team will confirm their day. At most one link, copied exactly from FROM OUR WEBSITE or PAGES YOU MAY LINK, and only when it genuinely helps; put it at the end on its own. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
   ].filter(Boolean).join("\n");
-  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
+  const raw = await runAgent(env, { name: "dash", system, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) return null;
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
-  return replyProblems(text).length || text.length > 320 || !text ? null : text;
+  const len = text.replace(/https?:\/\/\S+/g, "").trim().length;
+  return replyProblems(text, site.links).length || len > 360 || !text ? null : text;
 }
 
 // ---------- Photos ----------
@@ -667,7 +672,7 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   let drafted = false;
   if ((quoted || working || seg.startsWith("photos")) && mode !== "off" && !(await unsafe(env, ct))) {
     const where = quoted ? "has an open quote from us" : "asked us for a quote and we are still putting it together (we price from photos of the house, so if we have none yet, that is what we need from them)";
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If answering needs an exact price, a date or availability, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). Reply the way a good salesperson on our team would: answer what they asked, react to what they actually said, and keep the conversation going naturally without pushing. If they only said thanks or ok and nothing needs saying, reply with exactly SKIP. If they ask about timing or how busy we are, answer honestly from what you know about how booking works, without naming a day or date. If answering needs an exact price, a firm date, a change to the quote, a refund or cancellation, or it is a complaint, reply with exactly SKIP so a person takes it.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 400)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
     if (text) { await queue(env, a, ct, "followup:answer", text, mode); drafted = true; }
   }
   await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${drafted ? (mode === "auto" ? " A reply goes in 10 minutes unless one of you answers first." : " A reply is drafted on Approvals.") : " Over to you."}`);
@@ -754,6 +759,8 @@ export async function agentCron(env: Env): Promise<Record<string, unknown>> {
   const nzSundayEvening = nz.find((x) => x.type === "weekday")?.value === "Sun" && Number(nz.find((x) => x.type === "hour")?.value) % 24 === 18;
   if (nzSundayEvening) await safe("newsletter", async () => { const N = await import("./newsletter"); const week = N.weekOf(new Date(Date.now() + 3 * 86_400_000)); if (N.skipWeek((env as unknown as Record<string, string | undefined>).NEWSLETTER_SKIP, week)) return "no newsletter that week"; const d = await N.draftNewsletter(env, "dunzo", { week }); return d.status === "written" ? d : N.draftNewsletter(env, "lights", { week }); });
   else if (hour === 9) await safe("photoReminders", () => photoReminders(env));
+  // Overnight, both websites are read again a few pages a run, so the agents always know what is on them.
+  else if (hour >= 1 && hour <= 4) await safe("sites", () => readSitesNext(env));
   else if (hour === 10 || hour === 11 || hour === 14) await safe("quoteNudges", () => quoteNudges(env));
   else if (hour === 13) await safe("upgradeFollowups", () => upgradeFollowups(env));
   else if (hour === 15 || hour === 16) await safe("cleanReminders", () => cleanReminders(env));

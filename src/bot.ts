@@ -225,11 +225,11 @@ export function promisesDate(text: string): boolean {
 }
 
 /** Everything wrong with a reply that must not be sent. Empty means fine. */
-export function replyProblems(reply: string): string[] {
+export function replyProblems(reply: string, extraLinks: string[] = []): string[] {
   const problems: string[] = [];
   const links = reply.match(/https?:\/\/[^\s]+|www\.[^\s]+/gi) ?? [];
   const clean = (u: string) => u.replace(/[.,;:!?)]+$/, "");
-  if (links.some((u) => !SITE_LINKS.includes(clean(u)))) problems.push("it contains a link that is not on the approved page list: only copy a link exactly from PAGES YOU MAY LINK");
+  if (links.some((u) => !SITE_LINKS.includes(clean(u)) && !extraLinks.includes(clean(u)))) problems.push("it contains a link that is not on the approved page list: only copy a link exactly from PAGES YOU MAY LINK");
   if (links.length > 1) problems.push("it contains more than one link: send at most one");
   const bad = disallowedPrices(reply);
   if (bad.length) problems.push(`it states prices that are not approved: ${bad.join(", ")}`);
