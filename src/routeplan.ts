@@ -8,7 +8,7 @@ import type { Account, Env } from "./types";
 
 export type RJob = { id: string; jobNumber: string; client: string; street: string; city: string; lat: number | null; lng: number | null; total: number; items: string[]; createdAt: string };
 export type RVisit = { start: string; end: string | null; minutes: number | null; allDay: boolean; lat: number | null; lng: number | null; total: number; items: string[]; crew: string[]; client?: string; city?: string; jobNumber?: string };
-export type Stop = { jobNumber: string; client: string; city: string; street: string; minutes: number; driveMin: number; start: string; why: string; fixed?: boolean; total: number };
+export type Stop = { jobNumber: string; client: string; city: string; street: string; minutes: number; driveMin: number; start: string; why: string; fixed?: boolean; total: number; lat?: number | null; lng?: number | null };
 export type Day = { date: string; crew: number; stops: Stop[]; workMin: number; driveMin: number; spreadKm: number };
 export type Plan = { account: Account; days: Day[]; unplaced: { jobNumber: string; client: string; why: string }[]; rules: string[] };
 
@@ -18,6 +18,7 @@ const ROAD = 1.3; // roads are longer than a straight line
 const MAX_KM = 30; // a stop further than this from the rest of the day goes on another day
 const MARKETING = /fair deal|financing|every christmas|guarantee|warranty|why choose|^note|^disclaimer/i;
 
+type LL = { lat: number | null; lng: number | null };
 export const km = (a: { lat: number | null; lng: number | null }, b: { lat: number | null; lng: number | null }): number => {
   if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return 0;
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -144,18 +145,18 @@ function toStop(j: RJob & { est: { minutes: number; why: string } }): Stop & { l
   return { jobNumber: j.jobNumber, client: j.client, city: j.city, street: j.street, minutes: j.est.minutes, driveMin: 0, start: "", why: j.est.why, total: j.total, lat: j.lat, lng: j.lng };
 }
 /** Orders the day nearest next and writes the start times. Booked visits keep their own times. Pure. */
-function finish(date: string, crew: number, stops: (Stop & { lat: number | null; lng: number | null })[], startMin: number): Day {
+function finish(date: string, crew: number, stops: Stop[], startMin: number): Day {
   const fixed = stops.filter((s) => s.fixed);
   const rest = stops.filter((s) => !s.fixed);
   const order: typeof stops = [];
   let cur = rest.shift();
-  while (cur) { order.push(cur); const c = cur; rest.sort((x, y) => km(c, x) - km(c, y)); cur = rest.shift(); }
+  while (cur) { order.push(cur); const c = cur; rest.sort((x, y) => km(c as LL, x as LL) - km(c as LL, y as LL)); cur = rest.shift(); }
   let t = startMin, drive = 0, spread = 0;
   order.forEach((s, i) => {
-    if (i) { const k = km(order[i - 1], s); s.driveMin = driveMin(k); t += s.driveMin; drive += s.driveMin; spread = Math.max(spread, k); }
+    if (i) { const k = km(order[i - 1] as LL, s as LL); s.driveMin = driveMin(k); t += s.driveMin; drive += s.driveMin; spread = Math.max(spread, k); }
     s.start = clock(t); t += s.minutes;
   });
-  const all = [...fixed, ...order].map(({ lat: _a, lng: _b, ...s }) => s);
+  const all = [...fixed, ...order];
   return { date, crew, stops: all, workMin: all.reduce((s, x) => s + x.minutes, 0), driveMin: drive, spreadKm: Math.round(spread * 10) / 10 };
 }
 

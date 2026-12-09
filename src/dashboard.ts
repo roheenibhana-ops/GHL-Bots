@@ -322,7 +322,7 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
  .tabs button.on{color:var(--brand)}.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 }
 .kiosk{max-width:1280px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}.kiosk.tv{max-width:none;padding:0}.kiosk-h{display:flex;align-items:baseline;gap:12px;margin:4px 0 16px;font-size:20px}.kiosk-h span{color:var(--mute);font-size:15px}
-.rp-day{border:1px solid var(--line,#e3e3e3);border-radius:10px;margin:12px 0;overflow:hidden}.rp-h{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:10px 12px;background:var(--soft,#f6f7f6)}.rp-m{color:var(--mute,#666);font-size:13px}.rp-stop{display:flex;gap:12px;padding:9px 12px;border-top:1px solid var(--line,#eee)}.rp-stop.fx{opacity:.65}.rp-t{flex:none;width:64px;font-variant-numeric:tabular-nums;color:var(--mute,#666)}.rp-mid{min-width:0}.rp-why{font-size:12.5px;color:var(--mute,#666);margin-top:2px}.rp-rules{font-size:13px;color:var(--mute,#666);margin-top:14px;line-height:1.6}</style></head><body>
+.rp-day{border:1px solid var(--line,#e3e3e3);border-radius:10px;margin:12px 0;overflow:hidden}.rp-h{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:10px 12px;background:var(--soft,#f6f7f6)}.rp-m{color:var(--mute,#666);font-size:13px}.rp-stop{display:flex;gap:12px;padding:9px 12px;border-top:1px solid var(--line,#eee)}.rp-stop.fx{opacity:.65}.rp-t{flex:none;width:64px;font-variant-numeric:tabular-nums;color:var(--mute,#666)}.rp-mid{min-width:0}.rp-why{font-size:12.5px;color:var(--mute,#666);margin-top:2px}.rp-rules{font-size:13px;color:var(--mute,#666);margin-top:14px;line-height:1.6}.td .kpi .n{font-size:26px}.td-hd{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-start}.td-hd h2{margin:0}.td-draft{font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:99px;background:var(--warn2);color:var(--warn)}.td-strip{display:flex;gap:6px;overflow-x:auto;padding:14px 2px 12px;scrollbar-width:thin}.td-chip{position:relative;flex:none;min-width:62px;border:1px solid var(--line);border-radius:12px;padding:7px 8px 9px;background:var(--panel);color:var(--ink);cursor:pointer;text-align:center;font:inherit;overflow:hidden}.td-chip b{display:block;font-size:20px;line-height:1.15}.td-chip small{display:block;color:var(--mute);font-size:11px}.td-chip:hover{border-color:var(--mute)}.td-chip.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}.td-chip.on small{color:inherit;opacity:.75}.td-cb{position:absolute;left:0;right:0;bottom:0;height:4px}.td-flag{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--bad)}.td-wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}@media(max-width:960px){.td-wrap{grid-template-columns:minmax(0,1fr)}}.td-mcol{position:sticky;top:12px}@media(max-width:960px){.td-mcol{position:relative;top:0}}.td-map{height:640px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--bg);z-index:0}@media(max-width:960px){.td-map{height:380px}}.td-leg{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px;color:var(--mute)}.td-grad{flex:1;height:8px;border-radius:99px}.mpw{background:none;border:0}.mp{width:26px;height:26px;border-radius:50%;color:#fff;font:700 12px/22px system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4);box-sizing:border-box}.td-side h3{margin:0 0 2px}.td-cal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}.td-day{text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-top:4px solid;border-radius:10px;padding:8px 10px;cursor:pointer}.td-day:hover{box-shadow:var(--shadow);border-color:var(--mute)}.td-dd{font-weight:700;margin-bottom:4px}.td-dr{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mute)}.td-dr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.td-dr b{color:var(--ink)}.td-dot{flex:none;width:8px;height:8px;border-radius:50%}.td-dh{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:12px}.td-nav{display:flex;gap:6px}.td-crew{border:1px solid var(--line);border-radius:14px;margin-bottom:16px;overflow:hidden;background:var(--panel)}.td-ch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px}.td-ch a{text-decoration:none}.td-sw{flex:none;width:14px;height:14px;border-radius:4px}.td-tl{display:flex;gap:1px;height:10px;margin:0 12px 10px;border-radius:99px;overflow:hidden;background:var(--line)}.td-tl i{display:block;min-width:2px}.td-tl i.dr{background:repeating-linear-gradient(90deg,var(--mute) 0 2px,transparent 2px 4px);opacity:.5}.td-st{display:flex;gap:10px;padding:10px 12px;border-top:1px solid var(--line);cursor:pointer;transition:background .15s}.td-st:hover{background:var(--bg)}.td-st.hi{background:var(--brand2)}.td-n{flex:none;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}.td-top{display:flex;flex-wrap:wrap;gap:2px 10px;justify-content:space-between}.td-tm{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12.5px}.td-drv{font-size:11.5px;color:var(--mute);padding:3px 12px 3px 47px;border-top:1px dashed var(--line)}.td-pills{margin-top:2px}.tp{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:99px;margin:4px 4px 0 0;background:var(--bg);color:var(--mute)}.tp.first{background:var(--bad2);color:var(--bad)}.tp.hoa{background:var(--warn2);color:var(--warn)}.tp.t{background:var(--blue2);color:var(--blue)}.td-q{font-size:12.5px;margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--warn2);line-height:1.45}.td-qh{font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--warn);margin-bottom:2px}.td-notes{margin-top:18px;font-size:13.5px;color:var(--mute);line-height:1.6}.td-notes summary{cursor:pointer;font-weight:600;color:var(--ink)}.leaflet-container{font:inherit}.td-map.dk .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}.td-map:not(.dk) .leaflet-tile-pane{filter:saturate(.75)}.td-title{font-size:19px;font-weight:700}.td-ch .sub,.td-dh .sub{white-space:normal}.td-ch .grow{flex:1 1 200px}.leaflet-popup-content{font-size:13px;line-height:1.45}</style></head><body>
 <div class="gate" id="gate"><div class="card"><div class="logo" style="justify-content:center"><i>P</i>The Partridge Standard</div>
 <div style="color:var(--mute)">Enter your admin token to open the control panel.</div>
 <input id="tok" type="password" placeholder="Admin token" autocomplete="current-password"><button class="btn pri" id="enter" style="width:100%">Open</button><div class="err" id="gerr"></div></div></div>
@@ -861,9 +861,10 @@ function vRoutes(p){
  var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Working it out from Jobber...'));
  api('/admin/dash/routes?co='+co).then(function(d){mo.textContent='';if(d.error){mo.appendChild(el('div','empty',d.error));return}
   if(!d.days.length&&!d.unplaced.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));return}
-  d.days.forEach(function(day){
+  var nd=d.days.length;if(d.days.some(function(x){return x.stops.some(function(s){return s.lat!=null})})){var mb=el('div','td-map');mb.style.height='380px';mb.style.margin='12px 0 4px';mo.appendChild(mb);lfx(function(err){if(err){mb.remove();return}var m=tdMap(mb),pts=[];d.days.forEach(function(x,di){var col=tdHue(di,nd),ll=[];x.stops.forEach(function(s,i){if(s.lat==null)return;ll.push([s.lat,s.lng]);pts.push([s.lat,s.lng]);L.marker([s.lat,s.lng],{icon:tdPin(i+1,col)}).addTo(m).bindPopup('<b>'+tdEsc(s.client)+'</b><br>'+tdNice(x.date)+(x.crew>1?' · crew '+x.crew:'')+' · '+tdEsc(s.start)+(s.fixed?'<br>Already booked':''))});if(ll.length>1){L.polyline(ll,{color:'#fff',weight:8,opacity:.7}).addTo(m);L.polyline(ll,{color:col,weight:4,opacity:.85}).addTo(m)}});if(pts.length)m.fitBounds(pts,{padding:[30,30],maxZoom:14})})}
+  d.days.forEach(function(day,di){
    var nice=new Date(day.date+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'short',day:'numeric'});
-   var box=el('div','rp-day');mo.appendChild(box);
+   var box=el('div','rp-day');box.style.borderLeft='5px solid '+tdHue(di,nd);mo.appendChild(box);
    var h=Math.round((day.workMin+day.driveMin)/6)/10;
    box.appendChild(el('div','rp-h',null,[el('b',null,nice+(day.crew>1?' · crew '+day.crew:'')),el('span','rp-m',h+' h ('+Math.round(day.workMin/6)/10+' h work, '+day.driveMin+' min driving)'+(day.stops.length>1?' · furthest hop '+day.spreadKm+' km':''))]));
    day.stops.forEach(function(st){
@@ -876,27 +877,85 @@ function vRoutes(p){
   if(d.unplaced.length){var u=el('div','rp-day');mo.appendChild(u);u.appendChild(el('div','rp-h',null,[el('b',null,'Not placed')]));d.unplaced.forEach(function(x){u.appendChild(el('div','rp-stop',null,[el('span','rp-t',''),el('div','rp-mid',null,[el('div',null,'#'+x.jobNumber+' '+x.client),el('div','rp-why',x.why)])]))})}
   var r=el('div','rp-rules');mo.appendChild(r);r.appendChild(el('b',null,'How it decided'));d.rules.forEach(function(x){r.appendChild(el('div',null,x))});
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+var TDSEL='all',LFQ=[],TDC=['#c8102e','#0b7a4b','#1d5fd1','#b45309'];
+function lfx(cb){if(window.L&&window.L.map)return cb();LFQ.push(cb);if(LFQ.length>1)return;var k=document.createElement('link');k.rel='stylesheet';k.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(k);var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=function(){var q=LFQ;LFQ=[];q.forEach(function(f){f()})};s.onerror=function(){var q=LFQ;LFQ=[];q.forEach(function(f){f(new Error('map'))})};document.head.appendChild(s)}
+function tdDark(){var t=document.documentElement.getAttribute('data-theme');return t==='dark'||(t!=='light'&&!!window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function tdMap(box){if(box._m)box._m.remove();var m=L.map(box,{scrollWheelZoom:false});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(m);box.classList.toggle('dk',tdDark());box._m=m;return m}
+function tdEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function tdPin(n,col){return L.divIcon({className:'mpw',html:'<div class="mp" style="background:'+col+'">'+n+'</div>',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12]})}
+function tdHue(i,n){return 'hsl('+Math.round(n>1?i/(n-1)*230:0)+',70%,45%)'}
+function tdNice(d,long){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:long?'long':'short',month:'short',day:'numeric'})}
+function tdClock(m){var h=Math.floor(m/60),mm=m%60;return ((h+11)%12+1)+':'+(mm<10?'0':'')+mm+(h<12?'am':'pm')}
+function tdGmaps(stops){return 'https://www.google.com/maps/dir/'+stops.map(function(s){return encodeURIComponent([s.street,s.city,'CA',s.zip].filter(Boolean).join(' '))}).join('/')}
 function vTakedowns(p){
- var c=el('div','card ops');p.appendChild(c);
- c.appendChild(el('h2',null,'Takedowns from Jan 2: Santa’s Lights'));
- var s=el('div','sub','DRAFT for Clark to check. Nothing is booked in Jobber and no customer is told. HOA areas and customers who asked to go first come first, then East Sac and outward by area. Each takedown is sized from last year’s takedown at that home, or from this year’s install time.');s.style.whiteSpace='normal';c.appendChild(s);
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ hd.appendChild(el('div',null,null,[el('h2',null,'Christmas light takedowns'),el('div','sub','Santa’s Lights · from Saturday, January 2')]));
+ hd.appendChild(el('span','td-draft','Draft for Clark · nothing booked, no customer told'));
  var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
  api('/admin/dash/tdplan').then(function(d){mo.textContent='';if(!d.days||!d.days.length){mo.appendChild(el('div','empty','No takedown plan yet.'));return}
-  var tot=0;d.days.forEach(function(x){tot+=x.stops.length});
-  var sum=el('div','sub',d.days.length+' crew days, '+tot+' homes'+(d.summary?'. '+d.summary:''));sum.style.margin='8px 0';sum.style.whiteSpace='normal';mo.appendChild(sum);
-  d.days.forEach(function(day){
-   var nice=new Date(day.date+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
-   var box=el('div','rp-day');mo.appendChild(box);
-   var pri=day.stops.some(function(x){return x.tier<2});
-   box.appendChild(el('div','rp-h',null,[el('b',null,nice+' · crew '+day.crew+' · '+day.area+(pri?' · HOA / asked first':'')),el('span','rp-m',day.stops.length+' homes · '+Math.round(day.work/6)/10+' h work · '+day.drive+' min driving')]));
-   day.stops.forEach(function(st){
-    var row=el('div','rp-stop');row.appendChild(el('span','rp-t',st.start));
-    var mid=el('div','rp-mid');mid.appendChild(el('div',null,st.client+' · '+[st.street,st.city].filter(Boolean).join(', ')+' · job '+st.jobs.join(', ')));
-    var tags=[];if(st.tier===0)tags.push('asked to go first or HOA rule');else if(st.tier===1)tags.push('HOA area'+(st.hoa?': '+st.hoa:''));if(st.by)tags.push('by '+st.by);
-    mid.appendChild(el('div','rp-why',st.min+' min · '+st.why+(st.drive?' · '+st.drive+' min drive':'')+(tags.length?' · '+tags.join(' · '):'')));
-    (st.quirks||[]).forEach(function(q){var n=el('div','rp-why','• '+q);n.style.color='var(--ink,#222)';mid.appendChild(n)});
-    row.appendChild(mid);box.appendChild(row)})});
-  if(d.notes&&d.notes.length){var r=el('div','rp-rules');mo.appendChild(r);r.appendChild(el('b',null,'How it decided'));d.notes.forEach(function(x){r.appendChild(el('div',null,x))})}
+  var dates=[];d.days.forEach(function(x){if(dates.indexOf(x.date)<0)dates.push(x.date)});
+  if(TDSEL!=='all'&&dates.indexOf(TDSEL)<0)TDSEL='all';
+  var tot=0,pri=0,work=0,priLast='';d.days.forEach(function(x){tot+=x.stops.length;work+=x.work;x.stops.forEach(function(s){if(s.tier<2){pri++;if(x.date>priLast)priLast=x.date}})});
+  var crews=Math.max.apply(null,d.days.map(function(x){return x.crew}));
+  var k=el('div','grid g4');k.style.marginTop='14px';
+  [[String(tot),'Homes to take down'],[tdNice(dates[0]).replace(/^\w+, /,'')+' to '+tdNice(dates[dates.length-1]).replace(/^\w+, /,''),dates.length+' working days'],[crews+' crews',Math.round(work/60)+' hours of work in all'],[String(pri),'HOA or asked to go first'+(priLast?', all done by '+tdNice(priLast).replace(/^\w+, /,''):'')]].forEach(function(x){k.appendChild(el('div','kpi',null,[el('div','n',x[0]),el('div','l',x[1])]))});mo.appendChild(k);
+  var strip=el('div','td-strip');mo.appendChild(strip);var chips=[];
+  var ab=el('button','td-chip',null,[el('small',null,'Whole'),el('b',null,'All'),el('small',null,tot+' homes')]);ab.onclick=function(){show('all')};strip.appendChild(ab);chips.push({k:'all',b:ab});
+  dates.forEach(function(dt,i){var ds=d.days.filter(function(x){return x.date===dt});var n=0;ds.forEach(function(x){n+=x.stops.length});var hp=ds.some(function(x){return x.stops.some(function(s){return s.tier<2})});
+   var w=new Date(dt+'T12:00:00Z');var b=el('button','td-chip',null,[el('small',null,w.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'})),el('b',null,String(w.getUTCDate())),el('small',null,n+' homes')]);
+   var bar=el('i','td-cb');bar.style.background=tdHue(i,dates.length);b.appendChild(bar);if(hp){var f=el('span','td-flag');f.title='HOA or asked to go first';b.appendChild(f)}
+   b.onclick=function(){show(dt)};strip.appendChild(b);chips.push({k:dt,b:b})});
+  var wrap=el('div','td-wrap');mo.appendChild(wrap);
+  var mcol=el('div','td-mcol');wrap.appendChild(mcol);var mapBox=el('div','td-map');mcol.appendChild(mapBox);var leg=el('div','td-leg');mcol.appendChild(leg);
+  var side=el('div','td-side');wrap.appendChild(side);
+  if(d.notes&&d.notes.length){var dt2=el('details','td-notes');dt2.appendChild(el('summary',null,'How the plan was worked out'));d.notes.forEach(function(x){dt2.appendChild(el('p',null,x))});mo.appendChild(dt2)}
+  var MK={},CARD={},MAP=null;
+  window.tdGo=function(x){show(x);window.scrollTo({top:strip.getBoundingClientRect().top+window.scrollY-10,behavior:'smooth'})};
+  function hi(key,scroll){Object.keys(CARD).forEach(function(k2){CARD[k2].classList.toggle('hi',k2===key)});if(scroll&&CARD[key])CARD[key].scrollIntoView({block:'nearest',behavior:'smooth'})}
+  function show(sel){TDSEL=sel;chips.forEach(function(x){x.b.className='td-chip'+(x.k===sel?' on':'')});var on=chips.filter(function(x){return x.k===sel})[0];if(on)on.b.scrollIntoView({block:'nearest',inline:'center'});side.textContent='';leg.textContent='';MK={};CARD={};if(sel==='all')sideAll();else sideDate(sel);lfx(function(err){if(err){mapBox.textContent='The map could not load. The plan below is complete without it.';return}drawMap()})}
+  function sideAll(){
+   side.appendChild(el('div','td-title','The whole plan'));var s=el('div','sub','Every pin is a home, coloured by its day. Tap a day below or a pin to open that day’s route.');s.style.whiteSpace='normal';side.appendChild(s);
+   var g=el('div','td-cal');side.appendChild(g);
+   dates.forEach(function(dt,i){var ds=d.days.filter(function(x){return x.date===dt});var hp=ds.some(function(x){return x.stops.some(function(s){return s.tier<2})});
+    var cell=el('button','td-day');cell.style.borderTopColor=tdHue(i,dates.length);cell.appendChild(el('div','td-dd',tdNice(dt)));
+    ds.forEach(function(x){var dot=el('i','td-dot');dot.style.background=TDC[(x.crew-1)%4];cell.appendChild(el('div','td-dr',null,[dot,el('span',null,x.area.split(', ')[0]),el('b',null,String(x.stops.length))]))});
+    if(hp)cell.appendChild(el('span','tp first','HOA / first'));cell.onclick=function(){window.tdGo(dt)};g.appendChild(cell)});
+   var lb=el('div','td-grad');lb.style.background='linear-gradient(90deg,'+dates.map(function(x,i){return tdHue(i,dates.length)}).join(',')+')';
+   leg.appendChild(el('span',null,tdNice(dates[0]).replace(/^\w+, /,'')));leg.appendChild(lb);leg.appendChild(el('span',null,tdNice(dates[dates.length-1]).replace(/^\w+, /,'')));
+  }
+  function sideDate(dt){
+   var ds=d.days.filter(function(x){return x.date===dt});var n=0,w=0;ds.forEach(function(x){n+=x.stops.length;w+=x.work});var ix=dates.indexOf(dt);
+   var pv=el('button','btn sm','‹ Prev day'),nx=el('button','btn sm','Next day ›');pv.disabled=ix<=0;nx.disabled=ix>=dates.length-1;pv.onclick=function(){show(dates[ix-1])};nx.onclick=function(){show(dates[ix+1])};
+   side.appendChild(el('div','td-dh',null,[el('div',null,null,[el('div','td-title',tdNice(dt,true)),el('div','sub',n+' homes · '+ds.length+' crew'+(ds.length>1?'s':'')+' · '+Math.round(w/6)/10+' h of work')]),el('div','td-nav',null,[pv,nx])]));
+   ds.forEach(function(x){var col=TDC[(x.crew-1)%4];var cb=el('div','td-crew');side.appendChild(cb);
+    var last=x.stops[x.stops.length-1];var sw=el('i','td-sw');sw.style.background=col;
+    var gm=el('a','btn sm','Open in Google Maps');gm.href=tdGmaps(x.stops);gm.target='_blank';gm.rel='noopener';
+    cb.appendChild(el('div','td-ch',null,[sw,el('div','grow',null,[el('b',null,'Crew '+x.crew+' · '+x.area),el('div','sub',x.stops.length+' homes · '+x.stops[0].start+' to '+tdClock(last.startMin+last.min)+' · '+x.drive+' min driving')]),gm]));
+    var tl=el('div','td-tl');x.stops.forEach(function(s){if(s.drive){var g2=el('i','dr');g2.style.flex=String(s.drive);tl.appendChild(g2)}var seg=el('i');seg.style.flex=String(s.min);seg.style.background=col;seg.title=s.client+' · '+s.min+' min';tl.appendChild(seg)});cb.appendChild(tl);
+    x.stops.forEach(function(s,i){var key=x.crew+'-'+i;
+     if(i&&s.drive)cb.appendChild(el('div','td-drv',s.drive+' min drive'));
+     var row=el('div','td-st');var num=el('div','td-n',String(i+1));num.style.background=col;var mid=el('div','grow');
+     mid.appendChild(el('div','td-top',null,[el('b',null,s.client),el('span','td-tm',s.start+' · '+s.min+' min')]));
+     mid.appendChild(el('div','sub',[s.street,s.city].filter(Boolean).join(', ')+' · job '+s.jobs.join(', ')));
+     var pl=el('div','td-pills');if(s.tier===0)pl.appendChild(el('span','tp first','Priority: HOA rule or asked first'));else if(s.tier===1)pl.appendChild(el('span','tp hoa','HOA area'+(s.hoa?': '+s.hoa:'')));if(s.by)pl.appendChild(el('span','tp t','Done by '+tdNice(s.by).replace(/^\w+, /,'')));pl.appendChild(el('span','tp',s.why));mid.appendChild(pl);
+     if(s.quirks&&s.quirks.length){var q=el('div','td-q');q.appendChild(el('div','td-qh','Crew should know'));s.quirks.forEach(function(t){q.appendChild(el('div',null,'• '+t))});mid.appendChild(q)}
+     row.appendChild(num);row.appendChild(mid);cb.appendChild(row);CARD[key]=row;
+     row.onclick=function(){var mk=MK[key];if(mk&&MAP){MAP.setView(mk.getLatLng(),15);mk.openPopup()}hi(key)}})});
+   leg.appendChild(el('span',null,'Numbers are the order each crew visits. Tap a home to find it on the map.'));
+  }
+  function drawMap(){
+   var m=tdMap(mapBox);MAP=m;var pts=[];
+   if(TDSEL==='all'){d.days.forEach(function(x){var col=tdHue(dates.indexOf(x.date),dates.length);x.stops.forEach(function(s){if(s.lat==null)return;pts.push([s.lat,s.lng]);
+     L.circleMarker([s.lat,s.lng],{radius:6,color:'#fff',weight:1.5,fillColor:col,fillOpacity:.95}).addTo(m).bindPopup('<b>'+tdEsc(s.client)+'</b><br>'+tdEsc([s.street,s.city].filter(Boolean).join(', '))+'<br>'+tdNice(x.date)+' · crew '+x.crew+' · '+tdEsc(s.start)+'<br><a href="#" onclick="tdGo(\''+x.date+'\');return false">Open this day’s route</a>')})})}
+   else{d.days.filter(function(x){return x.date===TDSEL}).forEach(function(x){var col=TDC[(x.crew-1)%4];var ll=[];x.stops.forEach(function(s){if(s.lat!=null)ll.push([s.lat,s.lng])});
+     if(ll.length>1){L.polyline(ll,{color:'#fff',weight:8,opacity:.7}).addTo(m);L.polyline(ll,{color:col,weight:4,opacity:.85}).addTo(m)}
+     x.stops.forEach(function(s,i){if(s.lat==null)return;var key=x.crew+'-'+i;pts.push([s.lat,s.lng]);
+      var mk=L.marker([s.lat,s.lng],{icon:tdPin(i+1,col),zIndexOffset:100-i}).addTo(m).bindPopup('<b>'+(i+1)+'. '+tdEsc(s.client)+'</b><br>'+tdEsc([s.street,s.city].filter(Boolean).join(', '))+'<br>Crew '+x.crew+' · '+tdEsc(s.start)+' · '+s.min+' min');
+      mk.on('click',function(){hi(key,true)});MK[key]=mk})})}
+   if(pts.length)m.fitBounds(pts,{padding:[30,30],maxZoom:15});
+  }
+  show(TDSEL);
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 function vCalls(p){
  var c=el('div','card ops');p.appendChild(c);var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
