@@ -85,7 +85,7 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
     .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   // The working days ahead, on the weekdays the crew actually works, skipping days off.
   const dates: string[] = [];
-  for (let d = new Date(opts.from + "T12:00:00Z"); dates.length < (opts.nDays ?? 15); d = new Date(d.getTime() + 86_400_000)) {
+  for (let d = new Date(opts.from + "T12:00:00Z"); dates.length < (opts.nDays ?? 30); d = new Date(d.getTime() + 86_400_000)) {
     const s = d.toISOString().slice(0, 10);
     if (L.weekdays.includes(d.getUTCDay()) && !(opts.blackout ?? []).includes(s)) dates.push(s);
   }
@@ -96,12 +96,13 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
     for (let crew = 1; crew <= L.crews; crew++) {
       if ((fullUntil.get(crew) ?? "") >= date) continue;
       const mineFixed = crew === 1 ? fixed : [];
-      const stops: (Stop & { lat: number | null; lng: number | null })[] = mineFixed.map((v) => ({ jobNumber: v.jobNumber ?? "", client: v.client ?? "Booked visit", city: v.city ?? "", street: "", minutes: v.allDay ? L.dayMin : v.minutes ?? 60, driveMin: 0, start: clock(pMin(v.start)), why: "already booked in Jobber", fixed: true, total: v.total, lat: v.lat, lng: v.lng }));
+      const stops: (Stop & { lat: number | null; lng: number | null })[] = mineFixed.map((v) => ({ jobNumber: v.jobNumber ?? "", client: v.client ?? "Booked visit", city: v.city ?? "", street: "", minutes: v.allDay ? L.dayMin : v.minutes ?? 60, driveMin: 0, start: v.allDay ? "All day" : clock(pMin(v.start)), why: "already booked in Jobber", fixed: true, total: v.total, lat: v.lat, lng: v.lng }));
       let used = stops.reduce((s, x) => s + x.minutes, 0);
       if (used >= L.dayMin * 0.9 || !pool.length) { if (stops.length) days.push(finish(date, crew, stops, L.startMin)); continue; }
       if (!stops.length) {
-        const big = pool.find((j) => j.est.minutes >= L.dayMin * 0.8);
-        const seed = big ?? pool[0];
+        // The job waiting longest starts the day. A big one gets the day to itself.
+        const seed = pool[0];
+        const big = seed.est.minutes >= L.dayMin * 0.8 ? seed : null;
         pool.splice(pool.indexOf(seed), 1);
         const span = Math.max(1, Math.round(seed.est.minutes / L.dayMin));
         stops.push({ ...toStop(seed), minutes: Math.min(seed.est.minutes, L.dayMin), why: seed.est.why + (span > 1 ? `, booked for ${span} days in a row` : "") + (big ? ", a big job gets the crew's full day" : ", waiting the longest") });
@@ -134,6 +135,7 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
     `Jobs within ${MAX_KM} km of each other go together. Drive time is the straight line distance on roads at ${SPEED_KMH} km an hour, so it is a guide.`,
     "A job is sized from the same kind of job before at a similar price, or else from its price. The longest waiting job starts each day.",
     "Drive to and from home is not counted.",
+    ...(opts.blackout?.length ? ["The days off are the ones in Settings (No sending on these dates), so the crew is taken as off over the holidays too."] : []),
   ];
   return { account: a, days, unplaced, rules };
 }
@@ -159,14 +161,14 @@ function finish(date: string, crew: number, stops: (Stop & { lat: number | null;
 
 // ---------- Reading Jobber (read only) ----------
 type GV = { startAt: string | null; endAt: string | null; duration: number | null; allDay: boolean; assignedUsers: { nodes: { name: { full: string } }[] }; client: { name: string } | null; property: { address: { city: string | null; coordinates: { latitude: number; longitude: number } | null } } | null; job: { jobNumber: number; total: number } | null; lineItems: { nodes: { name: string }[] } };
-const VISIT_BITS = "startAt endAt duration allDay assignedUsers(first: 6) { nodes { name { full } } } client { name } property { address { city coordinates { latitude longitude } } } job { jobNumber total } lineItems(first: 8) { nodes { name } }";
+const VISIT_BITS = "startAt endAt duration allDay assignedUsers(first: 4) { nodes { name { full } } } client { name } property { address { city coordinates { latitude longitude } } } job { jobNumber total } lineItems(first: 3) { nodes { name } }";
 const toVisit = (v: GV): RVisit => ({ start: v.startAt!, end: v.endAt, minutes: v.duration, allDay: v.allDay, lat: v.property?.address.coordinates?.latitude ?? null, lng: v.property?.address.coordinates?.longitude ?? null, total: v.job?.total ?? 0, items: v.lineItems.nodes.map((x) => x.name), crew: v.assignedUsers.nodes.map((x) => x.name.full.trim()), client: v.client?.name, city: v.property?.address.city ?? "", jobNumber: v.job ? String(v.job.jobNumber) : "" });
 
 async function visitsBetween(env: Env, a: Account, from: string, to: string, pages: number): Promise<RVisit[]> {
   const out: RVisit[] = [];
   let after: string | null = null;
   for (let i = 0; i < pages; i++) {
-    const d: { visits: { nodes: GV[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, a, `query($a: ISO8601DateTime!, $b: ISO8601DateTime!, $c: String) { visits(first: 100, after: $c, filter: { startAt: { after: $a, before: $b } }) { nodes { ${VISIT_BITS} } pageInfo { hasNextPage endCursor } } }`, { a: from, b: to, c: after });
+    const d: { visits: { nodes: GV[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, a, `query($a: ISO8601DateTime!, $b: ISO8601DateTime!, $c: String) { visits(first: 60, after: $c, filter: { startAt: { after: $a, before: $b } }) { nodes { ${VISIT_BITS} } pageInfo { hasNextPage endCursor } } }`, { a: from, b: to, c: after });
     out.push(...d.visits.nodes.filter((v) => v.startAt).map(toVisit));
     if (!d.visits.pageInfo.hasNextPage) break;
     after = d.visits.pageInfo.endCursor;
@@ -179,10 +181,21 @@ export async function routePlan(env: Env, a: Account, now = new Date()): Promise
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
   const tomorrow = new Date(Date.parse(today + "T12:00:00Z") + 86_400_000).toISOString().slice(0, 10);
   const jd = await gql<{ jobs: { nodes: { id: string; jobNumber: number; total: number; createdAt: string; client: { name: string } | null; property: { address: { street1: string | null; city: string | null; coordinates: { latitude: number; longitude: number } | null } } | null; lineItems: { nodes: { name: string }[] } }[] } }>(env, a,
-    `query { jobs(first: 80, filter: { status: unscheduled }) { nodes { id jobNumber total createdAt client { name } property { address { street1 city coordinates { latitude longitude } } } lineItems(first: 8) { nodes { name } } } } }`);
+    `query { jobs(first: 60, filter: { status: unscheduled }) { nodes { id jobNumber total createdAt client { name } property { address { street1 city coordinates { latitude longitude } } } lineItems(first: 4) { nodes { name } } } } }`);
   const jobs: RJob[] = jd.jobs.nodes.map((j) => ({ id: j.id, jobNumber: String(j.jobNumber), client: j.client?.name ?? "", street: j.property?.address.street1 ?? "", city: j.property?.address.city ?? "", lat: j.property?.address.coordinates?.latitude ?? null, lng: j.property?.address.coordinates?.longitude ?? null, total: j.total ?? 0, items: j.lineItems.nodes.map((x) => x.name), createdAt: j.createdAt }));
-  const hist = await visitsBetween(env, a, new Date(now.getTime() - 90 * 86_400_000).toISOString(), now.toISOString(), 3);
-  const booked = await visitsBetween(env, a, new Date(Date.parse(tomorrow + "T08:00:00Z")).toISOString(), new Date(now.getTime() + 30 * 86_400_000).toISOString(), 1);
+  const hist = await visitsBetween(env, a, new Date(now.getTime() - 90 * 86_400_000).toISOString(), now.toISOString(), 4);
+  const booked = await visitsBetween(env, a, new Date(Date.parse(tomorrow + "T08:00:00Z")).toISOString(), new Date(now.getTime() + 45 * 86_400_000).toISOString(), 2);
   const blackout = String((env as unknown as Record<string, string | undefined>).BLACKOUT_DATES ?? "").split(/[,\s]+/).filter(Boolean);
   return { ...planRoutes(a, jobs, hist, booked, { from: tomorrow, blackout }), at: now.toISOString() };
+}
+
+/** The plan, kept for 30 minutes so the page does not use up Jobber's rate limit. */
+export async function routePlanCached(env: Env, a: Account, fresh = false): Promise<Plan & { at: string }> {
+  const { sb } = await import("./db");
+  const [row] = await sb<{ id: number; body: Plan & { at: string } }[]>(env, "GET", `library?kind=eq.routeplan&company=eq.${a}&select=id,body&order=id.desc&limit=1`);
+  if (!fresh && row && Date.now() - Date.parse(row.body.at) < 30 * 60_000) return row.body;
+  const plan = await routePlan(env, a);
+  if (row) await sb(env, "PATCH", `library?id=eq.${row.id}`, { body: plan }, "return=minimal");
+  else await sb(env, "POST", "library", { kind: "routeplan", company: a, body: plan }, "return=minimal");
+  return plan;
 }
