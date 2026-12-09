@@ -1016,7 +1016,8 @@ export default {
     }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean };
+      const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string };
+      if (b.peek) { const Q = await import("./quirks"); const j = (await Q.tdList(env)).find((x) => x.client.toLowerCase().includes(b.peek!.toLowerCase())); return json(j ? await Q.gather(env, j) : { error: "not on the list" }); }
       try { return json(await (await import("./quirks")).quirksNext(env, Math.min(4, b.max ?? 3), b.write !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
     if (url.pathname === "/admin/jobber/read" && req.method === "POST") {

@@ -45,7 +45,7 @@ export function parseQuirks(raw: string): Quirk[] {
   } catch { return []; }
 }
 
-async function gather(env: Env, j: TdJob): Promise<{ text: string; sources: string[] }> {
+export async function gather(env: Env, j: TdJob): Promise<{ text: string; sources: string[] }> {
   const parts: string[] = [], sources: string[] = [];
   const jc = await gql<{ client: { phones: { number: string }[]; notes: { nodes: { message?: string | null; createdAt?: string }[] } } | null }>(env, "lights",
     `query($id: EncodedId!) { client(id: $id) { phones { number } notes(first: 25) { nodes { ... on ClientNote { message createdAt } } } } }`, { id: j.clientId });
@@ -68,17 +68,19 @@ async function gather(env: Env, j: TdJob): Promise<{ text: string; sources: stri
       if (convId) {
         const m = await ghlRaw<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string; messageType?: string }[] } }>(c, "GET", `/conversations/${convId}/messages?limit=60`).catch(() => null);
         const ms = (m?.messages?.messages ?? []).filter((x) => (x.body ?? "").trim() && /SMS|EMAIL|CALL|WEBCHAT|FB|IG/i.test(x.messageType ?? "SMS")).reverse();
-        if (ms.length) { sources.push("GoHighLevel conversation"); parts.push("GOHIGHLEVEL CONVERSATION (oldest first):\n" + ms.map((x) => `${(x.dateAdded ?? "").slice(0, 10)} ${x.direction === "inbound" ? "CUSTOMER" : "US"}: ${(x.body ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
+        if (ms.length) { sources.push(`GoHighLevel conversation (${ms.length})`); parts.push("GOHIGHLEVEL CONVERSATION (oldest first):\n" + ms.map((x) => `${(x.dateAdded ?? "").slice(0, 10)} ${x.direction === "inbound" ? "CUSTOMER" : "US"}: ${(x.body ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
       }
     }
     if (quoKey(env)) {
       const texts: QuoMessage[] = [];
       for (const line of QUO_LINES) {
         const r = await quoGet<{ data: QuoMessage[] }>(env, "/messages", { phoneNumberId: line, "participants[]": phone, limit: 50 }).catch(() => ({ data: [] }));
-        texts.push(...r.data);
+        // Only this customer's messages, whatever the filter returned.
+        texts.push(...r.data.filter((m) => normalizePhone(m.from) === phone || (m.to ?? []).some((t) => normalizePhone(t) === phone)));
       }
-      if (texts.length) { sources.push("Quo texts"); parts.push("QUO TEXTS (oldest first):\n" + texts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((x) => `${x.createdAt.slice(0, 10)} ${x.direction === "incoming" ? "CUSTOMER" : "US"}: ${(x.text ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
+      if (texts.length) { sources.push(`Quo texts (${texts.length})`); parts.push("QUO TEXTS (oldest first):\n" + texts.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((x) => `${x.createdAt.slice(0, 10)} ${x.direction === "incoming" ? "CUSTOMER" : "US"}: ${(x.text ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n")); }
       const calls = await quoGet<{ data: QuoCall[] }>(env, "/calls", { participant: phone, include: "summary,voicemail", limit: 30 }).catch(() => ({ data: [] as QuoCall[] }));
+      calls.data = calls.data.filter((x) => !x.participants || x.participants.some((p) => normalizePhone(p.phoneNumber) === phone));
       const cl = calls.data.map((x) => [x.summary?.summary?.join(" "), x.voicemail?.transcript ? "Voicemail: " + x.voicemail.transcript : ""].filter(Boolean).join(" ")).filter((t) => t.trim());
       if (cl.length) { sources.push("Quo calls"); parts.push("QUO CALL SUMMARIES AND VOICEMAILS:\n" + calls.data.filter((x) => x.summary?.summary?.length || x.voicemail?.transcript).map((x) => `${x.createdAt.slice(0, 10)}: ${[x.summary?.summary?.join(" "), x.voicemail?.transcript ? "Voicemail: " + x.voicemail.transcript : ""].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500)}`).join("\n")); }
     }
