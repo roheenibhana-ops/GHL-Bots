@@ -41,7 +41,8 @@ export const SETTINGS: SettingDef[] = [
   { key: "DASH_AUTO_FROM", group: "Follow ups (Dash)", label: "Start sending by himself on (date)", help: "Only matters when Follow ups is set to Auto. Until this date, like 2026-11-30, his follow ups still wait on the Approvals page. Leave empty to start straight away.", type: "text" },
   { key: "DASH_PROMO_DAYS", group: "Follow ups (Dash)", label: "Days before following up a promo with no reply", help: "How many days after the promo text Dash waits before one follow up.", type: "number" },
   { key: "WINDOW_START", group: "Hours", label: "Start texting at (hour, 0 to 23)", help: "Pacific time. 8 means 8am.", type: "number" },
-  { key: "WINDOW_END", group: "Hours", label: "Stop texting at (hour, 0 to 23)", help: "Pacific time. 20 means 8pm.", type: "number" },
+  { key: "WINDOW_END", group: "Hours", label: "Stop texting at in winter (hour, 0 to 23)", help: "Pacific time, while the clocks are on standard time (November to March). 20 means 8pm.", type: "number" },
+  { key: "WINDOW_END_SUMMER", group: "Hours", label: "Stop texting at in summer (hour, 0 to 23)", help: "Pacific time, while the clocks are on daylight saving (March to November). 21 means 9pm.", type: "number" },
   ...MODEL_SETTINGS,
 ];
 
@@ -97,7 +98,9 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.FLOWS_BUDGET !== undefined && map.FLOWS_BUDGET !== "") o.FLOWS_BUDGET = map.FLOWS_BUDGET;
   set("PROMO_OWNER_ID", map.PROMO_OWNER_ID);
   if (map.WINDOW_START !== undefined && map.WINDOW_START !== "") { o.QUIET_END_HOUR = map.WINDOW_START; o.BOT_START_HOUR = map.WINDOW_START; }
-  if (map.WINDOW_END !== undefined && map.WINDOW_END !== "") { o.QUIET_START_HOUR = map.WINDOW_END; o.BOT_END_HOUR = map.WINDOW_END; }
+  // Texting stops at 8pm in winter and 9pm in summer (owner, 2026-12-09), switching with the Pacific clocks.
+  const end = pacificSummer(new Date()) ? (map.WINDOW_END_SUMMER || "21") : map.WINDOW_END;
+  if (end !== undefined && end !== "") { o.QUIET_START_HOUR = end; o.BOT_END_HOUR = end; }
   if (map.PAUSE_ALL === "true") { o.BOT_MODE = "off"; o.SENDING_ENABLED = "false"; }
   return o as unknown as Env;
 }
@@ -239,6 +242,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     TAKEDOWN_WORDS: map.TAKEDOWN_WORDS ?? "",
     WINDOW_START: map.WINDOW_START ?? e.BOT_START_HOUR ?? "8",
     WINDOW_END: map.WINDOW_END ?? e.BOT_END_HOUR ?? "20",
+    WINDOW_END_SUMMER: map.WINDOW_END_SUMMER ?? "21",
   };
   return base;
 }
@@ -264,4 +268,9 @@ export function validSetting(key: string, value: string): string | null {
 export async function saveSetting(env: Env, key: string, value: string): Promise<void> {
   await sb(env, "POST", "settings?on_conflict=key", { key, value, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
   cache = null;
+}
+
+/** Are the Pacific clocks on daylight saving (summer) on this day? Pure. */
+export function pacificSummer(now: Date): boolean {
+  return /PDT/.test(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", timeZoneName: "short" }).format(now));
 }

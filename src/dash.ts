@@ -687,7 +687,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const now = new Date();
       const hour = pacificMsSinceMidnight(now) / 3_600_000;
       return json({ campaign: eff.BATCH_CAMPAIGN, ...buildPlan({
-        rows, today: pacificDate(now), windowOpen: hour < Number(eff.WINDOW_END),
+        rows, today: pacificDate(now), windowOpen: hour < Number(env.BOT_END_HOUR ?? eff.WINDOW_END),
         cap: Number(eff.DAILY_CAP), capDates: eff.DAILY_CAP_DATES, blackout: eff.BLACKOUT_DATES, startOn: eff.START_ON, deadline: lastDeadline(eff.PROMO_DEADLINE, eff.PROMO_DEADLINE_STEPS) ?? undefined,
         sending: eff.PAUSE_ALL !== "true" && eff.SENDING_ENABLED === "true",
       }) });
