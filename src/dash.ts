@@ -345,6 +345,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         }
       } catch (e) { return json({ error: (e as Error).message }, 500); }
     }
+    if (p === "/admin/dash/routes") {
+      try { return json(await (await import("./routeplan")).routePlan(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo")); }
+      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+    }
     if (p.startsWith("/admin/dash/calls")) {
       const CG = await import("./callgrade");
       try {
