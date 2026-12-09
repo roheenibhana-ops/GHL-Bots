@@ -41,10 +41,30 @@ export function internalSummary(first: string, bits: { service?: string; source?
   return [`Quote request from ${first || "a customer"} (internal).`, bits.service ? `Service: ${bits.service}.` : "", bits.address ? `Address: ${bits.address}.` : "", bits.source ? `Lead source: ${bits.source}.` : "", bits.by ? `Captured by: ${bits.by}.` : ""].filter(Boolean).join(" ");
 }
 
-/** The text to the team. Internal only: it never goes to a customer. Pure. */
-export function alertText(a: Account, p: { name: string; phone?: string; address?: string; summary?: string; internal: boolean; by?: string }): string {
-  const head = p.internal ? `New internal lead${p.by ? " captured by " + p.by : ""}` : "New quote request";
-  return [`${COMPANY[a]}: ${head} from ${p.name || "a customer with no name"}${p.phone ? ", " + p.phone : ""}.`, p.address ?? "", (p.summary ?? "").slice(0, 400)].filter((x) => x.trim()).join(" ");
+/** (916) 519-4603 from +19165194603. Pure. */
+export function usPhone(p?: string): string {
+  const d = (p ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : (p ?? "");
+}
+const title = (t: string) => t.replace(/\b\w/g, (x) => x.toUpperCase());
+/** The services on the contact's tags, by name, e.g. "Residential Christmas Lights". Pure. */
+export function serviceFromTags(a: Account, tags: string[] = []): string {
+  const known = [...CHAT_SERVICES[a].map(([t]) => t), ...(a === "lights" ? ["residential holiday lights", "permanent smart lights", "commercial lights"] : [])];
+  const low = tags.map((t) => t.toLowerCase().trim());
+  return [...new Set(known.filter((k) => low.includes(k)))].map(title).join(", ");
+}
+
+/**
+ * The text to the team. Internal only: it never goes to a customer. The same words as the "New lead" email from the
+ * GoHighLevel workflow it replaces (owner, 2026-12-10: the text has to carry everything the email does). Pure.
+ */
+export function alertText(a: Account, p: { name: string; phone?: string; address?: string; summary?: string; internal: boolean; by?: string; service?: string }): string {
+  const who = p.name || "a customer with no name";
+  const head = p.internal
+    ? `New internal lead${p.by ? " captured by " + p.by : ""} for ${who}${p.service ? " (" + p.service + ")" : ""}`
+    : `New Quote Request from ${who}${p.service ? " for " + p.service : ""}`;
+  const parts = [`${head}${p.phone ? " - " + usPhone(p.phone) : ""}.`, p.address?.trim() ? `${p.address.trim()} -` : "", (p.summary ?? "").trim().slice(0, 1400)];
+  return `${COMPANY[a]}: ${parts.filter(Boolean).join(" ")}`.replace(/ -$/, "");
 }
 
 /** The customer's quote details, signed as the team. Fixed wording: no price, no date, no link of our own. Pure. */

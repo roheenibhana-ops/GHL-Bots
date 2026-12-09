@@ -1152,6 +1152,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
       // Answers to customers who wrote in go out as soon as their 5 minutes are up (owner, 2026-12-09), not only on the agents' own run.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 3 && ((await (await import("./agentlive")).sendAgentTexts(env, 2, true).catch(() => ({ sent: 0 }))).sent)) return;
+      // The 5 minute safety net: a customer message nobody has answered gets answered (owner, 2026-12-09).
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./agentlive")).answerMissed(env).catch(() => null))) return;
       // And one job that has photos but still no report card after an hour is told to the team.
       // The day's Jobber schedule is noted through the day, so a visit taken off it later still shows on the day's list, flagged.
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 3) { const h = Number(new Date(event.scheduledTime).toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hour12: false })); if (h >= 6 && h < 20) await (await import("./cardauto")).daySeen(env).catch(() => null); }

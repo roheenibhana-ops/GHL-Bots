@@ -656,7 +656,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const phones = I.alertPhones((env as unknown as Record<string, string | undefined>).LEAD_ALERT_PHONES);
       if (!phones.length) did.push("no team text: no numbers are set");
       else {
-        const body = I.alertText(a, { name, phone: ct.phone, address: [ct.address1, ct.city, ct.state, ct.postalCode].filter(Boolean).join(", "), summary, internal, by });
+        const body = I.alertText(a, { name, phone: ct.phone, address: [ct.address1, [ct.city, [ct.state, ct.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(" ")].filter(Boolean).join(", "), summary, internal, by, service: I.serviceFromTags(a, ct.tags) });
         let sent = 0;
         for (const ph of phones) {
           const dup = await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${encodeURIComponent(ph)}`).catch(() => null);

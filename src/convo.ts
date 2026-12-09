@@ -11,7 +11,7 @@ import { createGutterQuote, linkMessage, toldOldPrice } from "./quote";
 import { botAllowed, inSendWindow, isStopMessage, normalizePhone } from "./safety";
 import type { Account, Env } from "./types";
 
-export interface InboundPayload { contactId?: string; locationId?: string; body?: string; direction?: string; firstName?: string; phone?: string; attachments?: unknown; /** Dry runs only: act as if this promo text had just been sent from the Lights number. */ testLightsPromo?: string }
+export interface InboundPayload { contactId?: string; locationId?: string; body?: string; direction?: string; firstName?: string; phone?: string; attachments?: unknown; /** Dry runs only: act as if this promo text had just been sent from the Lights number. */ testLightsPromo?: string; /** The 5 minute safety net: the message is already stored, answer it again. */ retry?: boolean }
 type Row = { direction: "inbound" | "outbound"; body: string };
 
 /**
@@ -108,7 +108,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
     log.photo = r.skipped;
   }
   // A reply to one of the agents brought across from GoHighLevel (photo request, quote follow up): the team is told.
-  if (await (await import("./agentlive")).agentInbound(env, account, p.contactId, body, dryRun).catch(() => false)) return { ...log, agent: "reply to an agent text: the team was told" };
+  if (await (await import("./agentlive")).agentInbound(env, account, p.contactId, body, dryRun, { stored: p.retry }).catch(() => false)) return { ...log, agent: "reply to an agent text: the team was told" };
   // The bot speaks as Dunzo Gutters, so it only handles the Dunzo account for now.
   // The one exception: Santa's Lights clients who got the Dunzo promo from the Lights number. Gus answers them there.
   let viaLights = false;
@@ -133,8 +133,8 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   // 2. Ignore a duplicate delivery of the same message.
   const since = new Date(Date.now() - 120_000).toISOString();
   const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(p.contactId)}&direction=eq.inbound&body=eq.${encodeURIComponent(body)}&created_at=gte.${since}&select=id&limit=1`);
-  if (dup.length) return { skipped: "duplicate delivery" };
-  if (!dryRun) await sb(env, "POST", "messages", { account, contact_id: p.contactId, direction: "inbound", body, status: "received", campaign: "bot" }, "return=minimal");
+  if (dup.length && !p.retry) return { skipped: "duplicate delivery" };
+  if (!dryRun && !p.retry) await sb(env, "POST", "messages", { account, contact_id: p.contactId, direction: "inbound", body, status: "received", campaign: "bot" }, "return=minimal");
 
   // 3. What we know so far.
   const [conv] = await sb<{ facts: BotFacts; status: string }[]>(env, "GET", `conversations?contact_id=eq.${encodeURIComponent(p.contactId)}&select=facts,status&limit=1`);

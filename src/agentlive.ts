@@ -651,22 +651,24 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
  * A customer replied to one of the agents' texts. The team is told straight away. After a quote, an answer is also written:
  * on auto it goes 10 minutes later unless a person answers first. Returns true when this was one of the agents' conversations.
  */
-export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean): Promise<boolean> {
+export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean, opt: { force?: boolean; stored?: boolean } = {}): Promise<boolean> {
   if (AGENT_KEYS.every((k) => agentMode(env, k) === "off")) return false;
   const ours = await sb<{ segment: string | null }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=eq.sent&sent_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&order=sent_at.desc&limit=1&select=segment`);
   const c = credsFor(env, a);
   const ct = await getContact(c, contactId);
   // Every customer who writes in gets an answer if no one on the team has replied within 5 minutes, no exceptions
   // (owner, 2026-12-09): leads, open quotes, booked and past customers alike. Promo customers stay with Gus.
-  if (!ours.length && isPromo(env, lc(ct.tags))) return false;
+  if (!opt.force && !ours.length && isPromo(env, lc(ct.tags))) return false;
   const team = [env.ALERT_PHONE, ...String((env as unknown as Record<string, string | undefined>).LEAD_ALERT_PHONES ?? "").split(",")].map((x) => normalizePhone(x ?? "")).filter(Boolean);
   if (team.includes(normalizePhone(ct.phone))) return false;
   if (dryRun) return true;
   const ids = STAGE_IDS[a];
   const opp = (await listOpportunities(c, contactId).catch(() => [])).find((x) => x.pipelineId === ids.pipeline && x.status === "open");
-  const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&direction=eq.inbound&body=eq.${enc(body)}&created_at=gte.${new Date(Date.now() - 120_000).toISOString()}&select=id&limit=1`);
-  if (dup.length) return true;
-  await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
+  if (!opt.stored) {
+    const dup = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&direction=eq.inbound&body=eq.${enc(body)}&created_at=gte.${new Date(Date.now() - 120_000).toISOString()}&select=id&limit=1`);
+    if (dup.length) return true;
+    await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
+  }
   // Anything still waiting was written before they spoke, so it no longer fits.
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
   const seg = ours[0]?.segment ?? "";
@@ -691,6 +693,49 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   }
   await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${why ? ` No reply from the app: ${why}.` : drafted ? (mode === "auto" ? " The app answers in 5 minutes unless one of you does first." : " A reply is drafted on Approvals.") : " Over to you."}`);
   return true;
+}
+
+/** Does this message need nothing back (a bare ok or thanks, a tapback, an opt out)? Pure. */
+export function needsNoAnswer(body: string): boolean {
+  const t = body.trim();
+  return !t || /^\s*(ok(ay)?|k|thanks?( you)?( so much)?|thank you|thx|ty|great|perfect|sounds good|cool|👍)[.!\s]*$/i.test(t)
+    || /^(liked|loved|laughed at|emphasized|disliked) [\u201c"]/i.test(t) || /^\s*(stop|unsubscribe|cancel|end|quit|stopall)\s*$/i.test(t);
+}
+
+/**
+ * The 5 minute safety net (owner, 2026-12-09: one of the bots always acknowledges a message within 5 minutes if no one on
+ * the team has). Finds customer messages from the last 45 minutes that are 4 minutes old or more with nothing sent back,
+ * neither by the app nor by a person in GoHighLevel. Gus gets one more go when he was mid conversation (he was cut off);
+ * otherwise, or if that also came to nothing, the agents answer as they do for any customer. One customer per call.
+ */
+export async function answerMissed(env: Env): Promise<string | null> {
+  const from = new Date(Date.now() - 45 * 60_000).toISOString(), to = new Date(Date.now() - 4 * 60_000).toISOString();
+  const rows = await sb<{ id: string; account: Account; contact_id: string; body: string; campaign: string; created_at: string }[]>(env, "GET",
+    `messages?direction=eq.inbound&status=eq.received&campaign=in.(bot,agent,bot-retry)&created_at=gte.${from}&created_at=lte.${to}&order=created_at.desc&limit=30&select=id,account,contact_id,body,campaign,created_at`);
+  const seen = new Set<string>();
+  for (const m of rows) {
+    if (seen.has(m.contact_id)) continue;
+    seen.add(m.contact_id);
+    const mark = (campaign: string) => sb(env, "PATCH", `messages?id=eq.${m.id}`, { campaign }, "return=minimal");
+    const after = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(m.contact_id)}&direction=eq.outbound&status=neq.skipped&created_at=gt.${enc(m.created_at)}&select=id&limit=1`);
+    if (after.length || needsNoAnswer(m.body)) { await mark(m.campaign.replace(/-retry$/, "") + "-ok"); continue; }
+    const c = credsFor(env, m.account);
+    const th = await thread(c, m.contact_id);
+    if (th.some((x) => x.direction === "outbound" && at(x) > Date.parse(m.created_at))) { await mark(m.campaign.replace(/-retry$/, "") + "-ok"); continue; }
+    if (m.campaign === "bot") {
+      const [conv] = await sb<{ status: string }[]>(env, "GET", `conversations?contact_id=eq.${enc(m.contact_id)}&select=status&limit=1`);
+      if (conv?.status === "active") {
+        await mark("bot-retry");
+        const { handleInbound } = await import("./convo");
+        const r = await handleInbound(env, { contactId: m.contact_id, locationId: c.locationId, body: m.body, direction: "inbound", retry: true });
+        return `Gus had another go for ${m.contact_id}: ${JSON.stringify(r).slice(0, 160)}`;
+      }
+    }
+    await mark(m.campaign.replace(/-retry$/, "") + "-caught");
+    const done = await agentInbound(env, m.account, m.contact_id, m.body, false, { force: true, stored: true });
+    return `Answered ${m.contact_id} after 5 minutes with no reply (${done ? "reply written" : "agents are off"})`;
+  }
+  return null;
 }
 
 // ---------- Reports ----------

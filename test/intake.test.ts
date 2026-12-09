@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chatServiceTags, alertPhones, alertText, detailsText, formHasPhotos, internalSummary, planIntake } from "../src/intake";
+import { chatServiceTags, alertPhones, alertText, serviceFromTags, detailsText, formHasPhotos, internalSummary, planIntake } from "../src/intake";
 import { replyProblems } from "../src/bot";
 
 test("one intake and one details run per new lead, none for old leads or leads with no contact", () => {
@@ -26,7 +26,9 @@ test("the customer text is signed as the team, with no hyphens and nothing that 
 });
 
 test("the team text and the internal summary say who, what and where", () => {
-  expect(alertText("dunzo", { name: "Pat Lee", phone: "+19165550100", address: "10 Main St", summary: "Service: Gutter Cleaning.", internal: true, by: "vic" })).toBe("Dunzo Gutters: New internal lead captured by vic from Pat Lee, +19165550100. 10 Main St Service: Gutter Cleaning.");
+  expect(alertText("dunzo", { name: "Pat Lee", phone: "+19165550100", address: "10 Main St", summary: "Service: Gutter Cleaning.", internal: true, by: "vic" })).toBe("Dunzo Gutters: New internal lead captured by vic for Pat Lee - (916) 555-0100. 10 Main St - Service: Gutter Cleaning.");
+  expect(alertText("lights", { name: "Leo Almanza", phone: "+19165194603", address: "5540 Lemon View Way, Sacramento CA 95824", summary: "Quote Request from Leo\n\nService:\n- Residential Christmas Lights", internal: false, service: serviceFromTags("lights", ["website lead", "residential christmas lights"]) }))
+    .toBe("Santa's Lights: New Quote Request from Leo Almanza for Residential Christmas Lights - (916) 519-4603. 5540 Lemon View Way, Sacramento CA 95824 - Quote Request from Leo\n\nService:\n- Residential Christmas Lights");
   expect(internalSummary("Pat", { service: "Gutter Cleaning", source: "Yard Sign", by: "vic" })).toBe("Quote request from Pat (internal). Service: Gutter Cleaning. Lead source: Yard Sign. Captured by: vic.");
 });
 
