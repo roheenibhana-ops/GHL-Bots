@@ -1014,6 +1014,10 @@ export default {
       await sb(env, "POST", "library", { kind: "tdlist", company: "lights", body: { jobs: b.jobs, at: new Date().toISOString() } }, "return=minimal");
       return json({ saved: b.jobs.length });
     }
+    if (url.pathname === "/admin/takedown/quirks-all") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      return json(await (await import("./quirks")).quirkRows(env));
+    }
     if (url.pathname === "/admin/takedown/plan" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json()) as { plan?: { days?: unknown[] } };
