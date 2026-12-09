@@ -1014,6 +1014,14 @@ export default {
       await sb(env, "POST", "library", { kind: "tdlist", company: "lights", body: { jobs: b.jobs, at: new Date().toISOString() } }, "return=minimal");
       return json({ saved: b.jobs.length });
     }
+    if (url.pathname === "/admin/takedown/plan" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { plan?: { days?: unknown[] } };
+      if (!Array.isArray(b.plan?.days)) return json({ error: "plan.days needed" }, 400);
+      await sb(env, "DELETE", "library?kind=eq.tdplan&company=eq.lights", undefined, "return=minimal");
+      await sb(env, "POST", "library", { kind: "tdplan", company: "lights", body: { ...b.plan, at: new Date().toISOString() } }, "return=minimal");
+      return json({ saved: b.plan!.days!.length });
+    }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string; reverse?: boolean };

@@ -345,6 +345,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         }
       } catch (e) { return json({ error: (e as Error).message }, 500); }
     }
+    if (p === "/admin/dash/tdplan") {
+      const [row] = await sb<{ body: unknown }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=body&order=id.desc&limit=1");
+      return json(row?.body ?? { days: [] });
+    }
     if (p === "/admin/dash/routes") {
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }

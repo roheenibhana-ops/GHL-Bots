@@ -850,8 +850,10 @@ function cgRow(c,box){var b=c.body||{};var dots=el('div','cg-dots');(b.steps||[]
  var row=el('div','row cg-row',null,[cgBox(c),el('div','grow',null,[el('div','nm',cgName(c)+(b.cardTitle?' · '+b.cardTitle:'')),el('div','sub',cgMeta(c)),dots]),el('div','ctags',null,[b.outcome?el('span','tag '+(won?'g':b.outcome==='Not interested'||b.outcome==='No clear next step'?'r':'o'),b.outcome):null])]);
  box.appendChild(row);var open=CGOPEN===c.id;var d=open?cgDetail(c):null;if(d)box.appendChild(d);
  row.onclick=function(){if(d){box.removeChild(d);d=null;CGOPEN=null}else{d=cgDetail(c);box.insertBefore(d,row.nextSibling);CGOPEN=c.id}}}
+var RPTAB='td';
 function vRoutes(p){
  var co=ACC==='lights'?'lights':'dunzo';
+ if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['wait','Jobs waiting']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}}
  var c=el('div','card ops');p.appendChild(c);
  c.appendChild(el('h2',null,'Schedule plan: '+(co==='lights'?'Santa’s Lights':'Dunzo Gutters')));
  var s=el('div','sub','TEST: a proposal only. Nothing is booked in Jobber and no customer is told. The jobs waiting to be scheduled, grouped so the crew works jobs close together on the same day, sized from the quote and from how long the same kind of job took before.');s.style.whiteSpace='normal';c.appendChild(s);
@@ -873,6 +875,28 @@ function vRoutes(p){
   });
   if(d.unplaced.length){var u=el('div','rp-day');mo.appendChild(u);u.appendChild(el('div','rp-h',null,[el('b',null,'Not placed')]));d.unplaced.forEach(function(x){u.appendChild(el('div','rp-stop',null,[el('span','rp-t',''),el('div','rp-mid',null,[el('div',null,'#'+x.jobNumber+' '+x.client),el('div','rp-why',x.why)])]))})}
   var r=el('div','rp-rules');mo.appendChild(r);r.appendChild(el('b',null,'How it decided'));d.rules.forEach(function(x){r.appendChild(el('div',null,x))});
+ }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function vTakedowns(p){
+ var c=el('div','card ops');p.appendChild(c);
+ c.appendChild(el('h2',null,'Takedowns from Jan 2: Santa’s Lights'));
+ var s=el('div','sub','DRAFT for Clark to check. Nothing is booked in Jobber and no customer is told. HOA areas and customers who asked to go first come first, then East Sac and outward by area. Each takedown is sized from last year’s takedown at that home, or from this year’s install time.');s.style.whiteSpace='normal';c.appendChild(s);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
+ api('/admin/dash/tdplan').then(function(d){mo.textContent='';if(!d.days||!d.days.length){mo.appendChild(el('div','empty','No takedown plan yet.'));return}
+  var tot=0;d.days.forEach(function(x){tot+=x.stops.length});
+  var sum=el('div','sub',d.days.length+' crew days, '+tot+' homes'+(d.summary?'. '+d.summary:''));sum.style.margin='8px 0';sum.style.whiteSpace='normal';mo.appendChild(sum);
+  d.days.forEach(function(day){
+   var nice=new Date(day.date+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+   var box=el('div','rp-day');mo.appendChild(box);
+   var pri=day.stops.some(function(x){return x.tier<2});
+   box.appendChild(el('div','rp-h',null,[el('b',null,nice+' · crew '+day.crew+' · '+day.area+(pri?' · HOA / asked first':'')),el('span','rp-m',day.stops.length+' homes · '+Math.round(day.work/6)/10+' h work · '+day.drive+' min driving')]));
+   day.stops.forEach(function(st){
+    var row=el('div','rp-stop');row.appendChild(el('span','rp-t',st.start));
+    var mid=el('div','rp-mid');mid.appendChild(el('div',null,st.client+' · '+[st.street,st.city].filter(Boolean).join(', ')+' · job '+st.jobs.join(', ')));
+    var tags=[];if(st.tier===0)tags.push('asked to go first or HOA rule');else if(st.tier===1)tags.push('HOA area'+(st.hoa?': '+st.hoa:''));if(st.by)tags.push('by '+st.by);
+    mid.appendChild(el('div','rp-why',st.min+' min · '+st.why+(st.drive?' · '+st.drive+' min drive':'')+(tags.length?' · '+tags.join(' · '):'')));
+    (st.quirks||[]).forEach(function(q){var n=el('div','rp-why','• '+q);n.style.color='var(--ink,#222)';mid.appendChild(n)});
+    row.appendChild(mid);box.appendChild(row)})});
+  if(d.notes&&d.notes.length){var r=el('div','rp-rules');mo.appendChild(r);r.appendChild(el('b',null,'How it decided'));d.notes.forEach(function(x){r.appendChild(el('div',null,x))})}
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 function vCalls(p){
  var c=el('div','card ops');p.appendChild(c);var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
