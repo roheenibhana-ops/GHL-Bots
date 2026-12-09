@@ -103,10 +103,11 @@ Rules: only what was actually said in this history, by the customer or the team.
 Answer with JSON only: {"quirks":[{"kind":"...","text":"...","by":"YYYY-MM-DD or null","days":null,"avoid":null}]}. No quirks found: {"quirks":[]}.`;
 
 /** Reads the next few takedown customers for quirks and notes them in Jobber. About 13 outside calls each. */
-export async function quirksNext(env: Env, max = 3, write = true): Promise<{ done: QuirkRow[]; left: number }> {
+export async function quirksNext(env: Env, max = 3, write = true, reverse = false): Promise<{ done: QuirkRow[]; left: number }> {
   const list = await tdList(env);
   const seen = new Set((await quirkRows(env)).map((r) => r.clientId));
   const todo = [...new Map(list.filter((j) => !seen.has(j.clientId)).map((j) => [j.clientId, j])).values()];
+  if (reverse) todo.reverse();
   const done: QuirkRow[] = [];
   for (const j of todo.slice(0, max)) {
     let row: QuirkRow;
