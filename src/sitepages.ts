@@ -16,7 +16,7 @@ async function load(env: Env, a: Account): Promise<Store> {
   return { id: rows[0]?.id ?? null, pages: rows[0]?.body?.pages ?? {} };
 }
 
-const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
 
 /** Title, description and readable text of one page. Pure. */
 export function readPage(html: string): { t: string; d: string; x: string } {
@@ -65,6 +65,8 @@ export function pickPages(pages: Record<string, SitePage>, about: string, n = 5)
   const want = new Set(words(about));
   if (!want.size) return [];
   return Object.entries(pages)
+    // Lists of posts are not worth sending: only real pages and posts.
+    .filter(([url]) => !/\/(category|tag|page|author)\//.test(url))
     .map(([url, p]) => {
       const head = words(`${p.t} ${p.d} ${url.replace(/[-/]/g, " ")}`), body = words(p.x);
       const score = head.filter((w) => want.has(w)).length * 3 + new Set(body.filter((w) => want.has(w))).size;
@@ -79,7 +81,7 @@ export function pickPages(pages: Record<string, SitePage>, about: string, n = 5)
 /** The website block for one text: the best matching pages, the top two with their text, and the links that may be sent. */
 export async function siteBlock(env: Env, a: Account, about: string): Promise<{ text: string; links: string[] }> {
   const st = await load(env, a).catch(() => ({ id: null, pages: {} }) as Store);
-  const top = pickPages(st.pages, about);
+  const top = pickPages(st.pages, about).map(({ url, p }) => ({ url, p: { ...p, t: decode(p.t), d: decode(p.d), x: decode(p.x) } }));
   if (!top.length) return { text: "", links: [] };
   const text = "FROM OUR WEBSITE, the pages that best match what they are talking about. Use what they say to answer properly, like someone who knows the business. You may send ONE of these links, copied exactly, when it genuinely helps them (they asked how something works, want to compare, want to see real jobs). Never send a link just to fill a text:\n" +
     top.map(({ url, p }, i) => `- ${p.t || url} ${url}${p.d ? `\n  ${p.d}` : ""}${i < 2 && p.x ? `\n  Page text: ${p.x.slice(0, 1200)}` : ""}`).join("\n");
