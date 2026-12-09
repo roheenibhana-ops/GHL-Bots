@@ -8,14 +8,17 @@ import type { Account, Env } from "./types";
 
 export type RJob = { id: string; jobNumber: string; client: string; street: string; city: string; lat: number | null; lng: number | null; total: number; items: string[]; createdAt: string };
 export type RVisit = { start: string; end: string | null; minutes: number | null; allDay: boolean; lat: number | null; lng: number | null; total: number; items: string[]; crew: string[]; client?: string; city?: string; jobNumber?: string };
-export type Stop = { jobNumber: string; client: string; city: string; street: string; minutes: number; driveMin: number; start: string; why: string; fixed?: boolean; total: number; lat?: number | null; lng?: number | null };
-export type Day = { date: string; crew: number; stops: Stop[]; workMin: number; driveMin: number; spreadKm: number };
-export type Plan = { account: Account; days: Day[]; unplaced: { jobNumber: string; client: string; why: string }[]; rules: string[] };
+export type Stop = { jobNumber: string; client: string; city: string; street: string; minutes: number; driveMin: number; start: string; startMin?: number; why: string; fixed?: boolean; total: number; lat?: number | null; lng?: number | null };
+/** out and back are the drives from and to the shop; leave and home are the clock times at the shop (days with nothing booked already). */
+export type Day = { date: string; crew: number; stops: Stop[]; workMin: number; driveMin: number; spreadKm: number; out?: number; back?: number; leave?: string; home?: string };
+export type Plan = { account: Account; days: Day[]; unplaced: { jobNumber: string; client: string; why: string }[]; rules: string[]; shop: { lat: number; lng: number; address: string } };
 
 const TZ = "America/Los_Angeles";
 const SPEED_KMH = 45; // Sacramento suburbs and freeway, door to door
 const ROAD = 1.3; // roads are longer than a straight line
 const MAX_KM = 30; // a stop further than this from the rest of the day goes on another day
+/** Where the crews start and finish (from dunzogutters.com). */
+export const SHOP = { lat: 38.59792, lng: -121.26121, address: "11440 Sunrise Gold Cir #20, Rancho Cordova" };
 const MARKETING = /fair deal|financing|every christmas|guarantee|warranty|why choose|^note|^disclaimer/i;
 
 type LL = { lat: number | null; lng: number | null };
@@ -135,29 +138,36 @@ export function planRoutes(a: Account, jobs: RJob[], hist: RVisit[], booked: RVi
     `${L.crews} crew${L.crews > 1 ? "s" : ""} a day, on ${L.weekdays.map((w) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][w]).join(", ")}.`,
     `Jobs within ${MAX_KM} km of each other go together. Drive time is the straight line distance on roads at ${SPEED_KMH} km an hour, so it is a guide.`,
     "A job is sized from the same kind of job before at a similar price, or else from its price. The longest waiting job starts each day.",
-    "Drive to and from home is not counted.",
+    "Within a day the hardest job goes first, even when it is near the shop, and the quicker ones follow. Among jobs of about the same size the crew works from the furthest back toward the shop, so the last job of the day is close to the shop.",
+    "The drive from the shop to the first job and back from the last is shown, but the length of a day is learned from the work itself, so it is not added on top.",
     ...(opts.blackout?.length ? ["The days off are the ones in Settings (No sending on these dates), so the crew is taken as off over the holidays too."] : []),
   ];
-  return { account: a, days, unplaced, rules };
+  return { account: a, days, unplaced, rules, shop: SHOP };
 }
 
 function toStop(j: RJob & { est: { minutes: number; why: string } }): Stop & { lat: number | null; lng: number | null } {
   return { jobNumber: j.jobNumber, client: j.client, city: j.city, street: j.street, minutes: j.est.minutes, driveMin: 0, start: "", why: j.est.why, total: j.total, lat: j.lat, lng: j.lng };
 }
-/** Orders the day nearest next and writes the start times. Booked visits keep their own times. Pure. */
+/** How hard a job is, in steps: 3 for half a day or more, 2 for 1.5 hours, 1 for 45 minutes, else 0. */
+export const effort = (m: number) => (m >= 180 ? 3 : m >= 90 ? 2 : m >= 45 ? 1 : 0);
+/** Orders the day: hardest job first, then by size; among jobs of about the same size, furthest from the shop first,
+ *  so the day works back toward the shop and ends close to it. Booked visits keep their own times. Pure. */
 function finish(date: string, crew: number, stops: Stop[], startMin: number): Day {
   const fixed = stops.filter((s) => s.fixed);
-  const rest = stops.filter((s) => !s.fixed);
-  const order: typeof stops = [];
-  let cur = rest.shift();
-  while (cur) { order.push(cur); const c = cur; rest.sort((x, y) => km(c as LL, x as LL) - km(c as LL, y as LL)); cur = rest.shift(); }
+  const order = stops.filter((s) => !s.fixed).sort((x, y) => effort(y.minutes) - effort(x.minutes) || km(SHOP, y as LL) - km(SHOP, x as LL));
   let t = startMin, drive = 0, spread = 0;
   order.forEach((s, i) => {
     if (i) { const k = km(order[i - 1] as LL, s as LL); s.driveMin = driveMin(k); t += s.driveMin; drive += s.driveMin; spread = Math.max(spread, k); }
-    s.start = clock(t); t += s.minutes;
+    s.start = clock(t); s.startMin = t; t += s.minutes;
   });
   const all = [...fixed, ...order];
-  return { date, crew, stops: all, workMin: all.reduce((s, x) => s + x.minutes, 0), driveMin: drive, spreadKm: Math.round(spread * 10) / 10 };
+  const day: Day = { date, crew, stops: all, workMin: all.reduce((s, x) => s + x.minutes, 0), driveMin: drive, spreadKm: Math.round(spread * 10) / 10 };
+  if (!fixed.length && order.length) {
+    const out = driveMin(km(SHOP, order[0] as LL)), back = driveMin(km(order[order.length - 1] as LL, SHOP));
+    order[0].driveMin = out;
+    Object.assign(day, { out, back, leave: clock(startMin - out), home: clock(t + back), driveMin: drive + out + back });
+  }
+  return day;
 }
 
 // ---------- Reading Jobber (read only) ----------

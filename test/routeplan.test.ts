@@ -38,3 +38,20 @@ describe("route planner", () => {
   });
 });
 const MAXKM_CHECK = 30;
+describe("order within a day", () => {
+  it("does the hardest job first even near the shop, then works back so the last job is closest to the shop", () => {
+    // shop is at 38.598, -121.261. A big repair right by the shop, two cleans further out, one clean near the shop.
+    const jobs = [
+      job("near-small", 38.600, -121.270, 249, "Gutter Cleaning"),
+      job("far-small", 38.640, -121.330, 249, "Gutter Cleaning"),
+      job("big-near", 38.599, -121.265, 900, "Seamless install"),
+      job("mid-small", 38.620, -121.300, 249, "Gutter Cleaning"),
+    ];
+    const p = planRoutes("dunzo", jobs, hist, [], { from: "2026-12-14" });
+    const order = p.days[0].stops.map((s) => s.jobNumber);
+    expect(order[0]).toBe("big-near");
+    expect(order.slice(1)).toEqual(["far-small", "mid-small", "near-small"]);
+    expect(p.days[0].home).toBeTruthy();
+    expect(p.shop.address).toMatch(/Rancho Cordova/);
+  });
+});
