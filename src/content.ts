@@ -41,7 +41,7 @@ const KINDS: Record<string, string> = {
   social: "Write five social media posts for this week, a mix of Facebook and Instagram. For each post give: the platform, the caption, a suggested photo or video idea that uses real job photos or the gallery, and 3 to 5 local hashtags.",
 };
 
-export async function draftContent(env: Env, agentKey: string, override?: { instructions: string; dials: Dials }): Promise<{ text: string; problems: string[]; agent: string }> {
+export async function draftContent(env: Env, agentKey: string, override?: { instructions: string; dials: Dials }, task?: string): Promise<{ text: string; problems: string[]; agent: string }> {
   const def = CONTENT_AGENTS[agentKey];
   if (!def) throw new Error("That is not a content agent");
   const live = override ?? (await loadAgent(env, agentKey));
@@ -68,6 +68,6 @@ export async function draftContent(env: Env, agentKey: string, override?: { inst
     "BUSINESS KNOWLEDGE (the only facts you may use):",
     BUSINESS_KNOWLEDGE,
   ].filter((x) => x !== "").join("\n");
-  const text = await runAgent(env, { name: agentKey, system, maxTokens: def.kind === "blog" ? 2400 : 1400, model: env.BOT_MODEL }, [{ role: "user", content: KINDS[def.kind] }]);
+  const text = await runAgent(env, { name: agentKey, system, maxTokens: def.kind === "blog" || task ? 2400 : 1400, model: env.BOT_MODEL }, [{ role: "user", content: task ?? KINDS[def.kind] }]);
   return { text, problems: contentProblems(text), agent: agentKey };
 }

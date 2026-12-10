@@ -345,6 +345,13 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         }
       } catch (e) { return json({ error: (e as Error).message }, 500); }
     }
+    if (p === "/admin/dash/mkplan" && req.method === "GET") return json((await (await import("./mkplan")).mkGet(env)) ?? { year: 2027, promos: [], pillars: [], rhythm: [], months: [], posts: [] });
+    if (p === "/admin/dash/mkplan" && req.method === "POST") { const b = (await req.json()) as { plan: Record<string, unknown> }; return json(await (await import("./mkplan")).mkSave(env, b.plan ?? {})); }
+    if (p === "/admin/dash/mkplan/write" && req.method === "POST") {
+      const b = (await req.json()) as { co?: string; week?: string; n?: number; note?: string };
+      const week = /^\d{4}-\d{2}-\d{2}$/.test(b.week ?? "") ? b.week! : new Date().toISOString().slice(0, 10);
+      return json(await (await import("./mkplan")).mkWritePosts(env, b.co === "lights" ? "lights" : "dunzo", week, Math.min(8, Math.max(1, b.n ?? 5)), String(b.note ?? "").slice(0, 500)));
+    }
     if (p === "/admin/dash/tdplan") {
       const [row] = await sb<{ body: unknown }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=body&order=id.desc&limit=1");
       return json(row?.body ?? { days: [] });
