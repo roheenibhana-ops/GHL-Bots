@@ -108,7 +108,7 @@ async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
   return all.slice(-25).map((n) => `${(n.dateAdded ?? "").slice(0, 10)}: ${(n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500)}`);
 }
 
-async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = []): Promise<string | null> {
+async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = [], why?: { skip?: boolean }): Promise<string | null> {
   const pb = await livePlaybook(env, a).catch(() => null);
   // What they are talking about, matched against every page on the website, so the answer is as good as the team's.
   const site = await siteBlock(env, a, [situation.replace(/^SITUATION:/, ""), ...history.slice(-6)].join(" ")).catch(() => ({ text: "", links: [] as string[] }));
@@ -125,7 +125,7 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
     FACTS[a],
   ].filter(Boolean).join("\n");
   const raw = await runAgent(env, { name: "dash", system, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
-  if (/^\W*skip\W*$/i.test(raw)) return null;
+  if (/^\W*skip\W*$/i.test(raw)) { if (why) why.skip = true; return null; }
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
   const len = text.replace(/https?:\/\/\S+/g, "").trim().length;
   return replyProblems(text, site.links).length || len > 360 || !text ? null : text;
@@ -413,11 +413,11 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
 }
 
 // ---------- What the agents remember between runs ----------
-interface State { checked: Record<string, string>; stopped: Record<string, boolean>; rehash: Record<string, { month: string; done: string[]; finished?: boolean }> }
+interface State { checked: Record<string, string>; stopped: Record<string, boolean>; rehash: Record<string, { month: string; done: string[]; finished?: boolean }>; resend?: Record<string, number> }
 async function getState(env: Env): Promise<{ id: number | null; s: State }> {
   const rows = await sb<{ id: number; body: Partial<State> }[]>(env, "GET", "library?kind=eq.agentstate&select=id,body&order=id.desc&limit=1");
   const b = rows[0]?.body ?? {};
-  return { id: rows[0]?.id ?? null, s: { checked: b.checked ?? {}, stopped: b.stopped ?? {}, rehash: b.rehash ?? {} } };
+  return { id: rows[0]?.id ?? null, s: { checked: b.checked ?? {}, stopped: b.stopped ?? {}, rehash: b.rehash ?? {}, resend: b.resend ?? {} } };
 }
 async function saveState(env: Env, id: number | null, s: State, today: string): Promise<void> {
   for (const k of Object.keys(s.checked)) if (s.checked[k] !== today) delete s.checked[k];
@@ -809,8 +809,9 @@ export async function rehashReview(env: Env, a: Account, batch = 5): Promise<str
 // ---------- August resend of the January quotes (owner, 2026-12-10). Santa's Lights only. ----------
 /**
  * Every August Clark resends the January repeat quotes to the customers who have not taken them. The app does it for him:
- * the quote again on August 2, then a check in every three weeks until Thanksgiving. Each customer stops as soon as the
- * quote is no longer waiting (they booked, said no, or it was archived), or they have a Christmas job booked another way.
+ * the quote again on August 2, then a check in every three weeks until Thanksgiving. Only repeat customers (a priced
+ * Christmas job last season) with a Christmas quote made this year that is still waiting. Each customer stops for good as
+ * soon as the quote is no longer waiting, they book another way, say no, or opt out.
  */
 export const RESEND_DATES = ["08-02", "08-23", "09-13", "10-04", "10-25", "11-15"];
 /** Thanksgiving: the fourth Thursday of November, as YYYY-MM-DD. Pure. */
@@ -818,87 +819,120 @@ export function thanksgiving(year: number): string {
   const first = new Date(Date.UTC(year, 10, 1)).getUTCDay();
   return `${year}-11-${String(1 + ((4 - first + 7) % 7) + 21).padStart(2, "0")}`;
 }
-/** Which touch (0 to 5) is due today, or null. Only the newest one that has come round; a missed one is never sent late. Pure. */
-export function resendTouch(today: string, sent: number[]): number | null {
+/** The newest touch (0 to 5) that has come round by today, or null before August 2 and from Thanksgiving on. Pure. */
+export function currentTouch(today: string): number | null {
   const y = Number(today.slice(0, 4));
-  if (today > thanksgiving(y)) return null;
+  if (today >= thanksgiving(y)) return null;
   let i = -1;
   RESEND_DATES.forEach((d, k) => { if (`${y}-${d}` <= today) i = k; });
-  if (i < 0 || sent.includes(i)) return null;
-  return i;
+  return i < 0 ? null : i;
 }
-type RQ = { id: string; quoteNumber: string; title: string | null; quoteStatus: string; createdAt: string; clientHubUri: string | null };
-type RClient = { id: string; firstName: string | null; lastName: string | null; phones: { number: string; primary: boolean }[]; emails: { address: string; primary: boolean }[]; jobs: { nodes: { title: string | null; createdAt: string }[] }; quotes: { nodes: { quoteNumber: string; title: string | null; quoteStatus: string; createdAt: string }[] } };
+/** Which touch is due today, or null. Only the newest one; a missed one is never sent late. handled: touches already dealt with. Pure. */
+export function resendTouch(today: string, handled: number[]): number | null {
+  const i = currentTouch(today);
+  return i == null || handled.includes(i) ? null : i;
+}
 const XMAS = /christmas|seasonal|holiday/i;
-/** Is this a repeat quote for this Christmas that is still waiting, from a customer who has not booked another way? Says why not. Pure. */
-export function resendCheck(q: RQ, cl: RClient, year: number): string | null {
-  if (q.quoteStatus !== "awaiting_response") return "the quote is not waiting any more";
-  if (!XMAS.test(q.title ?? "")) return "not a Christmas quote";
-  if (q.createdAt < `${year}-01-01` || q.createdAt >= `${year}-08-01`) return "not made between January and July this year";
-  if (cl.quotes.nodes.some((x) => x.quoteNumber !== q.quoteNumber && XMAS.test(x.title ?? "") && x.createdAt >= `${year}-01-01` && ["approved", "converted"].includes(x.quoteStatus))) return "they took another Christmas quote this year";
-  if (cl.jobs.nodes.some((j) => XMAS.test(j.title ?? "") && !/removal|take ?down/i.test(j.title ?? "") && j.createdAt >= `${year}-02-01`)) return "they have a Christmas job booked this year";
-  return null;
+const isXmas = (title: string | null | undefined, names: string[] = []) => XMAS.test(`${title ?? ""} ${names.join(" ")}`) && !/removal|take ?down/i.test(title ?? "");
+type RQ = { id: string; quoteNumber: string; title: string | null; quoteStatus: string; createdAt: string; clientHubUri: string | null; lineItems?: { nodes: { name: string }[] } };
+/** A waiting Christmas quote made this year before August: worth a closer look. Pure. */
+export function resendCandidate(q: RQ, year: number): boolean {
+  return q.quoteStatus === "awaiting_response" && isXmas(q.title, (q.lineItems?.nodes ?? []).map((l) => l.name)) && q.createdAt >= `${year}-01-01` && q.createdAt < `${year}-08-01`;
 }
-/** The August text: the same quote again, fixed wording, signed as the team. No dashes or hyphens. Pure. */
-export function resendText(first: string | null | undefined, year: number, link: string): string {
-  const hi = first?.trim() ? `Hi ${first.trim()}, it` : "It";
-  return `${hi} is the Santa's Lights team. Here is your quote again for the same display as last year, ready for Christmas ${year}: ${link} A $100 deposit holds your place on our install list. The Santa's Lights team`;
+type RJob = { title: string | null; createdAt: string; total: number; lineItems: { nodes: { name: string }[] } };
+type RCQuote = { quoteNumber: string; title: string | null; quoteStatus: string; createdAt: string };
+/** Is this a repeat customer who has not booked this Christmas another way? Says why not. Pure. */
+export function resendCheck(q: RQ, jobs: RJob[], quotes: RCQuote[], year: number): string | null {
+  const xmasJob = (j: RJob) => isXmas(j.title, j.lineItems.nodes.map((l) => l.name));
+  if (!jobs.some((j) => xmasJob(j) && j.total > 0 && j.createdAt >= `${year - 1}-01-01` && j.createdAt < `${year}-01-15`)) return "not a repeat customer (no priced Christmas job last season)";
+  if (quotes.some((x) => x.quoteNumber !== q.quoteNumber && x.createdAt >= `${year}-01-01` && ["approved", "converted"].includes(x.quoteStatus))) return "they took another quote this year";
+  if (jobs.some((j) => xmasJob(j) && j.createdAt >= `${year}-01-15`)) return "they have a Christmas job booked this year";
+  return null;
 }
 type ResendOut = { looked: number; written: number; stopped: number; waiting: number; why: string[]; drafts?: { who: string; touch: number; text: string }[] };
 
-/** The resend and its follow ups. dry: says who is due and writes the texts, but saves and sends nothing. today can be set for a dry run. */
-export async function augustResend(env: Env, max = 3, dry = false, today = pacific().date): Promise<ResendOut> {
+/** The resend and its follow ups. dry: says who is due and writes the texts, but saves, creates and sends nothing. */
+export async function augustResend(env: Env, max = 1, dry = false, today = pacific().date): Promise<ResendOut> {
   const mode = agentMode(env, "ag_resend"), out: ResendOut = { looked: 0, written: 0, stopped: 0, waiting: 0, why: [] };
   if (mode === "off" && !dry) return out;
   const year = Number(today.slice(0, 4));
-  if (today < `${year}-${RESEND_DATES[0]}` || today > thanksgiving(year)) { out.why.push("outside August 2 to Thanksgiving"); return out; }
+  const touch = currentTouch(today);
+  if (touch == null) { out.why.push("outside August 2 to the day before Thanksgiving"); return out; }
+  const { isBlackout } = await import("./batch");
+  if (isBlackout(env.BLACKOUT_DATES, today)) { out.why.push("today is a day off"); return out; }
   if (!dry && !inWindow(env)) { out.why.push("outside sending hours"); return out; }
   const { id, s } = await getState(env);
+  const done = (s.resend ??= {});
   const c = credsFor(env, "lights");
-  const CB = `id firstName lastName phones { number primary } emails { address primary } jobs(first: 15, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { title createdAt } } quotes(first: 20) { nodes { quoteNumber title quoteStatus createdAt } }`;
+  // handled: this touch is dealt with for this quote. stop: never again this season.
+  const handled = (key: string) => { if (!dry) done[key] = touch; };
+  const stop = (key: string, why: string) => { out.why.push(why); out.stopped++; if (!dry) { s.stopped[key] = true; done[key] = 99; } };
   let after: string | null = null;
-  for (let page = 0; page < 6 && out.looked < max; page++) {
-    const d: { quotes: { nodes: (RQ & { client: RClient })[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await gql(env, "lights",
-      `query($after: String) { quotes(first: 50, after: $after, filter: { status: awaiting_response }) { nodes { id quoteNumber title quoteStatus createdAt clientHubUri client { ${CB} } } pageInfo { hasNextPage endCursor } } }`, { after });
-    for (const q of d.quotes.nodes) {
-      const key = "rs" + q.id;
-      if (s.checked[key] === today || s.stopped[key]) continue;
-      const no = resendCheck(q, q.client, year);
-      if (no) { if (!no.startsWith("not made") && !no.startsWith("not a Christmas")) { out.why.push(`#${q.quoteNumber}: ${no}`); if (!dry) s.stopped[key] = true; out.stopped++; } continue; }
-      if (out.looked >= max) break;
-      out.looked++; if (!dry) s.checked[key] = today;
-      const who = [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || "customer";
-      const stopIt = (why: string) => { out.why.push(`#${q.quoteNumber} ${who}: ${why}`); if (!dry) s.stopped[key] = true; out.stopped++; };
-      try {
-        const phone = normalizePhone(q.client.phones.find((x) => x.primary)?.number ?? q.client.phones[0]?.number ?? "");
-        if (!phone) { stopIt("no mobile number in Jobber"); continue; }
-        if (!q.clientHubUri) { stopIt("Jobber has no customer link for the quote"); continue; }
-        const ct = await getContact(c, (await upsertByPhone(c, phone)).contact.id);
-        const bad = await unsafe(env, ct);
-        if (bad) { stopIt(bad); continue; }
-        const mine = await sb<Mine[]>(env, "GET", `messages?contact_id=eq.${enc(ct.id)}&campaign=eq.${AGENT_CAMPAIGN}&segment=like.resend*&created_at=gte.${year}-07-01&select=contact_id,segment,status,sent_at,created_at`);
-        if (mine.some((m) => WAITING.includes(m.status))) { out.waiting++; continue; }
-        const sent = mine.filter((m) => m.status === "sent").map((m) => Number((m.segment ?? "").split(":")[1]) - 1);
-        const touch = resendTouch(today, sent);
-        if (touch == null) continue;
-        const th = await thread(c, ct.id);
-        // Someone is talking to them this week: leave it, and look again tomorrow.
-        if (th.some((m) => Date.now() - at(m) < 7 * DAY)) { out.waiting++; out.why.push(`#${q.quoteNumber} ${who}: in a conversation this week`); continue; }
-        let text: string | null;
-        if (touch === 0) text = resendText(ct.firstName || q.client.firstName, year, q.clientHubUri);
-        else {
-          const w = await writeText(env, "lights", `SITUATION: ${ct.firstName || q.client.firstName || "This customer"} had their Christmas lights done by us last year. In January we sent them a quote for the same display this Christmas, with a $100 deposit to hold their place, and on August 2 we sent it again. They have not taken it yet. This is check in ${touch + 1} of 6, the last one goes before Thanksgiving. ${sent.length ? "" : "They may not have seen the earlier ones. "}Read the conversation: if they replied, pick up from what they said. Otherwise a short, friendly nudge with a fresh angle each time (the same display going back up, no fuss for them, holding their place with the deposit, an easy way to say not this year). The quote link is added after your text, so do not write a link. Do not state a price or a date for the install. If they said no, asked us to stop, or went with someone else, reply with exactly SKIP.`, lines(th), await notesFor(c, ct.id));
-          text = w ? `${w} ${q.clientHubUri}` : null;
-        }
-        if (!text) { stopIt("the writer chose to send nothing (they may have said no)"); continue; }
-        if (dry) { (out.drafts ??= []).push({ who, touch: touch + 1, text }); out.written++; continue; }
-        await queue(env, "lights", ct, `resend:${touch + 1}`, text, mode);
-        out.written++;
-      } catch (e) { out.why.push(`#${q.quoteNumber} ${who}: ${(e as Error).message.slice(0, 80)}`); }
+  try {
+    for (let page = 0; page < 4 && out.looked < max; page++) {
+      const d: { quotes: { nodes: RQ[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await gql(env, "lights",
+        `query($after: String) { quotes(first: 100, after: $after, filter: { status: awaiting_response }) { nodes { id quoteNumber title quoteStatus createdAt clientHubUri lineItems(first: 8) { nodes { name } } } pageInfo { hasNextPage endCursor } } }`, { after });
+      for (const q of d.quotes.nodes) {
+        const key = "rs" + q.id;
+        // Free skips first, so customers already dealt with never use up a run.
+        if (s.stopped[key] || (done[key] ?? -1) >= touch || s.checked[key] === today || !resendCandidate(q, year)) continue;
+        if (out.looked >= max) break;
+        out.looked++; if (!dry) s.checked[key] = today;
+        let who = `#${q.quoteNumber}`;
+        try {
+          const cd = await gql<{ quote: { client: { firstName: string | null; lastName: string | null; phones: { number: string; primary: boolean }[]; jobs: { nodes: RJob[] }; quotes: { nodes: RCQuote[] } } } | null }>(env, "lights",
+            `query($id: EncodedId!) { quote(id: $id) { client { firstName lastName phones { number primary } jobs(first: 20, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { title createdAt total lineItems(first: 10) { nodes { name } } } } quotes(first: 30) { nodes { quoteNumber title quoteStatus createdAt } } } } }`, { id: q.id });
+          const cl = cd.quote?.client;
+          if (!cl) { stop(key, `${who}: the client is gone from Jobber`); continue; }
+          who = `#${q.quoteNumber} ${[cl.firstName, cl.lastName].filter(Boolean).join(" ")}`.trim();
+          const no = resendCheck(q, cl.jobs.nodes, cl.quotes.nodes, year);
+          if (no) { stop(key, `${who}: ${no}`); continue; }
+          const phone = normalizePhone(cl.phones.find((x) => x.primary)?.number ?? cl.phones[0]?.number ?? "");
+          if (!phone) { stop(key, `${who}: no mobile number in Jobber`); continue; }
+          if (!q.clientHubUri) { stop(key, `${who}: Jobber has no customer link for the quote`); continue; }
+          // A dry run only looks people up; it never makes a contact.
+          const cid = dry
+            ? (await ghlRaw<{ contact?: { id: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${enc(phone)}`).catch(() => ({ contact: null }))).contact?.id
+            : (await upsertByPhone(c, phone)).contact.id;
+          if (!cid) { out.why.push(`${who}: not in GoHighLevel yet (a real run would add them)`); continue; }
+          const ct = await getContact(c, cid);
+          const tags = lc(ct.tags);
+          // Paused or waiting on a person is for now, not for the season: look again tomorrow.
+          if (!tags.includes("bot-opted-out") && (tags.includes("bot-paused") || tags.includes("bot-needs-human"))) { out.waiting++; out.why.push(`${who}: paused or with a person, tried again tomorrow`); continue; }
+          if (isPromo(env, tags)) { stop(key, `${who}: promo customer, Gus has them`); continue; }
+          const bad = await unsafe(env, ct);
+          if (bad) { stop(key, `${who}: ${bad}`); continue; }
+          // Any of our own texts to them that are still waiting, or the normal quote follow ups lately: stay out of the way.
+          const mine = await sb<Mine[]>(env, "GET", `messages?contact_id=eq.${enc(ct.id)}&campaign=eq.${AGENT_CAMPAIGN}&created_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&select=contact_id,segment,status,sent_at,created_at`);
+          if (mine.some((m) => WAITING.includes(m.status))) { out.waiting++; out.why.push(`${who}: a text of ours is still waiting`); continue; }
+          if (mine.some((m) => /^(followup|requote)/.test(m.segment ?? "") && Date.now() - Date.parse(m.created_at) < 21 * DAY)) { out.waiting++; out.why.push(`${who}: the normal quote follow ups are on them`); continue; }
+          const sentHere = (await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(ct.id)}&campaign=eq.${AGENT_CAMPAIGN}&segment=eq.resend:${touch + 1}&created_at=gte.${year}-07-01&select=id&limit=1`)).length;
+          if (sentHere) { handled(key); continue; }
+          const th = await thread(c, ct.id);
+          // Someone is talking to them this week: leave it, and look again tomorrow.
+          if (th.some((m) => Date.now() - at(m) < 7 * DAY)) { out.waiting++; out.why.push(`${who}: in a conversation this week`); continue; }
+          const first = ct.firstName || cl.firstName || "This customer";
+          const situation = touch === 0
+            ? `SITUATION: ${first} had their Christmas lights done by us last season. In January we sent them a quote for the same display this Christmas, with a $100 deposit to hold their place on the install list. They have not taken it yet. Today we are sending that quote to them again, the way we do every August. Write the short text that goes with it: friendly, the same display as last year ready to go again, the deposit holds their place. Read the conversation and the notes first: if they replied since January, pick up from what they said. The quote link is added after your text, so do not write a link. Do not state a price or a date for the install. If they said no, asked us to stop, moved, or went with someone else, reply with exactly SKIP.`
+            : `SITUATION: ${first} had their Christmas lights done by us last season. In January we sent them a quote for the same display this Christmas, with a $100 deposit to hold their place, and in August we sent it again. They have not taken it yet. This is check in ${touch + 1} of 6, the last one goes before Thanksgiving. Read the conversation: if they replied, pick up from what they said. Otherwise a short, friendly nudge with a fresh angle each time (the same display going back up, no fuss for them, the deposit holding their place, an easy way to say not this year). The quote link is added after your text, so do not write a link. Do not state a price or a date for the install. If they said no, asked us to stop, moved, or went with someone else, reply with exactly SKIP.`;
+          const why: { skip?: boolean } = {};
+          const w = await writeText(env, "lights", situation, lines(th), await notesFor(c, ct.id), why);
+          if (!w) {
+            if (why.skip) stop(key, `${who}: they said no or asked for time (the writer chose to send nothing)`);
+            else { out.waiting++; out.why.push(`${who}: the draft broke a rule, written again tomorrow`); }
+            continue;
+          }
+          const text = `${w} ${q.clientHubUri}`;
+          out.written++;
+          if (dry) { (out.drafts ??= []).push({ who, touch: touch + 1, text }); continue; }
+          await queue(env, "lights", ct, `resend:${touch + 1}`, text, mode);
+          handled(key);
+        } catch (e) { out.why.push(`${who}: ${(e as Error).message.slice(0, 80)}`); }
+      }
+      if (!d.quotes.pageInfo.hasNextPage) break;
+      after = d.quotes.pageInfo.endCursor;
     }
-    if (!d.quotes.pageInfo.hasNextPage) break;
-    after = d.quotes.pageInfo.endCursor;
-  }
+  } catch (e) { out.why.push("Jobber: " + (e as Error).message.slice(0, 120)); }
   if (!dry) await saveState(env, id, s, today);
   return out;
 }
