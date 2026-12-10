@@ -24,6 +24,8 @@ export const SETTINGS: SettingDef[] = [
   { key: "PHOTO_MODE", group: "Bot", label: "Photo handling", help: "Off, test, or live. Moves a lead to Photos Received when they send photos.", type: "select", options: ["off", "test", "live"] },
   { key: "QUO_CALL_PAUSE", group: "Bot", label: "Step back after a phone call", help: "On: if someone on the team has spoken to a customer by phone in the last 24 hours, or the customer left a voicemail, the bot does not reply to their text. It passes the conversation to the team with an alert. Needs Quo connected.", type: "select", options: ["on", "off"] },
   { key: "LEAD_ALERT_PHONES", group: "Flows", label: "Who gets a text when a new lead comes in", help: "Mobile numbers, separated by commas. Each one must already be a contact in GoHighLevel, in both companies. Used by the flow New lead comes in. Leave empty for no text.", type: "text" },
+  { key: "TAKEDOWN_DAYS_OFF", group: "Flows", label: "Takedown days off", help: "Days the crew cannot do takedowns (rain, sickness), as year, month, day, comma separated (2027-01-12, 2027-01-13). That evening the rest of the schedule is moved back. Sundays are always off.", type: "text" },
+  { key: "TAKEDOWN_ADJUST", group: "Flows", label: "Takedown evening recut", help: "on: every evening from 6pm Pacific the takedown schedule is moved to match what the crew closed, and new installs are added. off: the schedule is left alone.", type: "select", options: ["on", "off"] },
   { key: "TAKEDOWN_FROM", group: "Flows", label: "First takedown day", help: "The first day lights are taken down, as year, month, day (2027-01-02). Takedowns closed before this day are ignored.", type: "text" },
   { key: "TAKEDOWN_WORDS", group: "Flows", label: "Words that mean a takedown", help: "Separated by commas. A Jobber task or visit in Santa's Lights with one of these in its title counts as a takedown. Leave empty for: take down, takedown, removal.", type: "text" },
   { key: "FLOWS_WATCH", group: "Flows", label: "Watch the flows", help: "On: every few minutes the app looks at what just happened in Jobber, GoHighLevel and Quo and writes down what each flow would have done. It only reads. Nothing is changed in any system, and no Zap is affected.", type: "select", options: ["on", "off"] },
@@ -88,6 +90,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -240,6 +243,8 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     LEAD_ALERT_PHONES: map.LEAD_ALERT_PHONES ?? "",
     TAKEDOWN_FROM: map.TAKEDOWN_FROM ?? "2027-01-02",
     TAKEDOWN_WORDS: map.TAKEDOWN_WORDS ?? "",
+    TAKEDOWN_DAYS_OFF: map.TAKEDOWN_DAYS_OFF ?? "",
+    TAKEDOWN_ADJUST: map.TAKEDOWN_ADJUST ?? "on",
     WINDOW_START: map.WINDOW_START ?? e.BOT_START_HOUR ?? "8",
     WINDOW_END: map.WINDOW_END ?? e.BOT_END_HOUR ?? "20",
     WINDOW_END_SUMMER: map.WINDOW_END_SUMMER ?? "21",

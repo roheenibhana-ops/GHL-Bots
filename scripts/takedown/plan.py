@@ -313,6 +313,7 @@ for day in days:
     out.append({'date': day['date'], 'crew': day['crew'], 'work': day['work'], 'drive': day['drive'], 'out': day['out'], 'back': day['back'], 'home': clock(day['home']), 'homeMin': day['home'], 'backAt': clock(day['backAt']), 'area': ', '.join(c for c, _ in cities.most_common(3)),
       'stops': [{'jobs': s['jobs'], 'jobId': s['jobId'], 'clientId': s['clientId'], 'propertyId': s['propertyId'], 'client': s['client'], 'street': s['street'], 'city': s['city'], 'zip': s['zip'], 'lat': round(s['pos'][0],5), 'lng': round(s['pos'][1],5),
                  'start': clock(s['start']), 'startMin': s['start'], 'lunchBefore': s.get('lunch', False), 'min': s['min'], 'drive': s['drive'], 'why': s['why'], 'tier': s['tier'], 'by': s['by'], 'hoa': s['hoaName'],
+                 'area': area_of(s) if AREAS else s['city'], 'days': sorted(s['days']), 'avoid': sorted(s['avoid']), 'notBefore': s.get('notBefore'),
                  'quirks': [q['text'] for q in s['quirks'] if q['kind'] != 'other' or re.search(r'take ?down|remov|guest house|both|garage|tree|bush|extra', q['text'], re.I)]} for s in day['stops']]})
 json.dump({'shop': {'lat': SHOP[0], 'lng': SHOP[1], 'name': 'Shop', 'address': '11440 Sunrise Gold Cir #20, Rancho Cordova'}, 'days': out, 'unplaced': [s['client'] for s in pool]}, open('tdplan.json', 'w'))
 for day in out:
