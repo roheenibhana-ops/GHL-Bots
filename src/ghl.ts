@@ -140,3 +140,12 @@ export async function conversationMessages(c: GhlCreds, conversationId: string, 
 export async function createOpportunity(c: GhlCreds, o: { pipelineId: string; stageId: string; contactId: string; name: string; assignedTo?: string; source?: string }): Promise<unknown> {
   return oppCall(c, "POST", "/opportunities/", { pipelineId: o.pipelineId, locationId: c.locationId, name: o.name, pipelineStageId: o.stageId, status: "open", contactId: o.contactId, ...(o.assignedTo ? { assignedTo: o.assignedTo } : {}), ...(o.source ? { source: o.source } : {}) });
 }
+
+/** The contact's opportunities with when each was made, so a clean up only touches the ones it should. */
+export async function listOpportunitiesDated(c: GhlCreds, contactId: string): Promise<(Opp & { createdAt?: string })[]> {
+  const r = await oppCall<{ opportunities?: (Opp & { createdAt?: string })[] }>(c, "GET", `/opportunities/search?location_id=${c.locationId}&contact_id=${contactId}&limit=20`);
+  return (r.opportunities ?? []).map((o) => ({ id: o.id, name: o.name, pipelineId: o.pipelineId, pipelineStageId: o.pipelineStageId, status: o.status, createdAt: o.createdAt }));
+}
+export async function deleteOpportunity(c: GhlCreds, oppId: string): Promise<unknown> {
+  return oppCall(c, "DELETE", `/opportunities/${oppId}`);
+}

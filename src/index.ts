@@ -1041,6 +1041,11 @@ export default {
       const b = (await req.json().catch(() => ({}))) as { users?: string[]; max?: number; dry?: boolean };
       try { return json(await (await import("./takedown")).assignTakedowns(env, (b.users ?? []).filter((x) => typeof x === "string"), Math.min(15, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    if (url.pathname === "/admin/takedown/ghl-undo" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { apply?: boolean; max?: number };
+      try { return json(await (await import("./flowlive")).undoTakedownGhl(env, b.apply === true, Math.min(5, Math.max(1, b.max ?? 3)))); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string; reverse?: boolean };

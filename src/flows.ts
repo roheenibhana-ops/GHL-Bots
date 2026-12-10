@@ -246,7 +246,7 @@ const money = (n: number | null | undefined) => (typeof n === "number" ? "$" + n
 /** optional: the customer can choose it (an option). recommended: the option the team suggests. textOnly: a line of words with no price. */
 export interface QItem { name: string; description?: string | null; totalPrice?: number | null; optional?: boolean; recommended?: boolean | null; textOnly?: boolean }
 export interface JQuote { id: string; quoteNumber: string; quoteStatus: string; sentAt?: string | null; approvedAt?: string | null; createdAt?: string | null; updatedAt: string; title?: string | null; total?: number | null; items: QItem[]; person: Person }
-export interface JJob { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt?: string | null; startAt?: string | null; total?: number | null; person: Person }
+export interface JJob { id: string; jobNumber: number; jobStatus: string; title?: string | null; createdAt: string; updatedAt: string; completedAt?: string | null; startAt?: string | null; total?: number | null; person: Person }
 export interface JClientEvent { id: string; createdAt: string; updatedAt: string; person: Person }
 
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -316,8 +316,15 @@ export function planQuote(a: Account, q: JQuote, since: string): Plan[] {
 }
 
 /** prev is the status this job had the last time we looked, if we have seen it before. */
-export function planJob(a: Account, j: JJob, since: string, prev?: string): Plan[] {
+/** A Santa's Lights takedown job ("Removal" and the like). It is just work to do, so it never goes to GoHighLevel or the scoreboard (owner, 2026-12-10). Pure. */
+export function isTakedownJob(a: Account, title: string | null | undefined, words = ["take down", "takedown", "removal"]): boolean {
+  const t = (title ?? "").toLowerCase().replace(/\s+/g, " ");
+  return a === "lights" && words.some((w) => w && t.includes(w));
+}
+
+export function planJob(a: Account, j: JJob, since: string, prev?: string, words?: string[]): Plan[] {
   const out: Plan[] = [];
+  if (isTakedownJob(a, j.title, words)) return out;
   const base = { account: a, subject: who(j.person), at: j.updatedAt, data: j as unknown as Record<string, unknown> };
   if (j.createdAt > since) out.push({ ...base, flow: "job_created", key: `job_created:${a}:${j.id}`, stage: "Job Scheduled", summary: `Job ${j.jobNumber} created`,
     steps: [`Update the contact for ${who(j.person)} and add the tag job scheduled`, "Move the lead to Job Scheduled"] });

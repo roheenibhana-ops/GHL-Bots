@@ -5,6 +5,7 @@ import { ALL_FLOWS, STAGES, quoteValue, planClient, planJob, planNewLead, planPh
 import { credsFor, ghlRaw } from "./ghl";
 import { gql } from "./jobber";
 import { ghlOpportunities } from "./profile";
+import { takedownWords } from "./takedown";
 import { quoGet, quoKey, type QuoCall, type QuoMessage } from "./quo";
 import type { Account, Env } from "./types";
 
@@ -27,19 +28,20 @@ async function jobberPlans(env: Env, a: Account, st: State): Promise<Plan[]> {
   const since = st.since;
   const d = await gql<{
     quotes: { nodes: { id: string; quoteNumber: string; quoteStatus: string; sentAt: string | null; createdAt: string; updatedAt: string; title: string | null; amounts: { total: number }; lineItems: { nodes: { name: string; description: string | null; totalPrice: number | null; optional?: boolean; recommended?: boolean | null; textOnly?: boolean }[] }; client: JC | null; property: { address: Addr } | null }[] };
-    jobs: { nodes: { id: string; jobNumber: number; jobStatus: string; createdAt: string; updatedAt: string; completedAt: string | null; startAt: string | null; total: number; client: JC; property: { address: Addr } | null }[] };
+    jobs: { nodes: { id: string; jobNumber: number; title: string | null; jobStatus: string; createdAt: string; updatedAt: string; completedAt: string | null; startAt: string | null; total: number; client: JC; property: { address: Addr } | null }[] };
     clients: { nodes: (JC & { createdAt: string; updatedAt: string })[] };
   }>(env, a, `query($r: Iso8601DateTimeRangeInput!) {
     quotes(filter: { updatedAt: $r }, first: 40) { nodes { id quoteNumber quoteStatus sentAt createdAt updatedAt title amounts { total } lineItems(first: 12) { nodes { name description totalPrice optional recommended textOnly } } client { ${C} } property { address { street1 city province postalCode } } } }
-    jobs(sort: [{ key: UPDATED_AT, direction: DESCENDING }], first: 30) { nodes { id jobNumber jobStatus createdAt updatedAt completedAt startAt total client { ${C} } property { address { street1 city province postalCode } } } }
+    jobs(sort: [{ key: UPDATED_AT, direction: DESCENDING }], first: 30) { nodes { id jobNumber title jobStatus createdAt updatedAt completedAt startAt total client { ${C} } property { address { street1 city province postalCode } } } }
     clients(filter: { updatedAt: $r }, first: 50) { nodes { ${C} createdAt updatedAt billingAddress { street1 city province postalCode } } }
   }`, { r: { after: since } });
   const plans: Plan[] = [];
+  const words = takedownWords(env);
   for (const q of d.quotes.nodes) plans.push(...planQuote(a, { id: q.id, quoteNumber: q.quoteNumber, quoteStatus: q.quoteStatus, sentAt: q.sentAt, createdAt: q.createdAt, updatedAt: q.updatedAt, title: q.title, total: quoteValue({ total: q.amounts?.total, items: q.lineItems.nodes }), items: q.lineItems.nodes, person: person(q.client, q.property?.address) } satisfies JQuote, since));
   for (const j of d.jobs.nodes) {
     const k = `${a}:${j.id}`;
-    const ev: JJob = { id: j.id, jobNumber: j.jobNumber, jobStatus: j.jobStatus, createdAt: j.createdAt, updatedAt: j.updatedAt, completedAt: j.completedAt, startAt: j.startAt, total: j.total, person: person(j.client, j.property?.address) };
-    if (j.updatedAt > since || st.jobs[k] !== undefined) plans.push(...planJob(a, ev, since, st.jobs[k]));
+    const ev: JJob = { id: j.id, jobNumber: j.jobNumber, title: j.title, jobStatus: j.jobStatus, createdAt: j.createdAt, updatedAt: j.updatedAt, completedAt: j.completedAt, startAt: j.startAt, total: j.total, person: person(j.client, j.property?.address) };
+    if (j.updatedAt > since || st.jobs[k] !== undefined) plans.push(...planJob(a, ev, since, st.jobs[k], words));
     st.jobs[k] = j.jobStatus;
   }
   for (const c of d.clients.nodes) plans.push(...planClient(a, { id: c.id, createdAt: c.createdAt, updatedAt: c.updatedAt, person: person(c, c.billingAddress) } satisfies JClientEvent, since));

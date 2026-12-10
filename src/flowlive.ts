@@ -858,3 +858,50 @@ export async function runNow(env: Env, row: { flow: string; account: Account; ke
     return msg;
   }
 }
+
+/**
+ * Takes the takedown jobs back out of GoHighLevel (owner, 2026-12-10: takedowns are just work, GoHighLevel is the CRM).
+ * For each "Job created" run done for a Santa's Lights takedown job: the lead it opened is deleted, the job scheduled tag
+ * it added comes off, and a contact it made from nothing is deleted. A lead or contact that was there before is left alone.
+ */
+export async function undoTakedownGhl(env: Env, apply: boolean, max = 4, from = "2026-12-10T05:00:00Z", to = "2026-12-10T06:00:00Z") {
+  const { deleteOpportunity, listOpportunitiesDated } = await import("./ghl");
+  const { isTakedownJob } = await import("./flows");
+  const { takedownWords } = await import("./takedown");
+  const c = credsFor(env, "lights");
+  const ids = STAGE_IDS.lights;
+  const words = takedownWords(env);
+  const rows = await sb<{ id: number; subject: string; verdict_note: string | null; plan: { data?: JJob } }[]>(env, "GET",
+    `flow_runs?account=eq.lights&flow=eq.job_created&mode=eq.done&created_at=gte.${from}&created_at=lt.${to}&verdict_note=like.Tagged*&select=id,subject,verdict_note,plan&order=id.asc&limit=${max}`);
+  const out: { who: string; did: string[] }[] = [];
+  for (const r of rows) {
+    const j = r.plan.data;
+    const did: string[] = [];
+    if (!j?.id) { out.push({ who: r.subject, did: ["no job on the run, left alone"] }); continue; }
+    const t = await gql<{ job: { title: string | null } | null }>(env, "lights", `query($id: EncodedId!) { job(id: $id) { title } }`, { id: j.id });
+    if (!isTakedownJob("lights", t.job?.title, words)) { out.push({ who: r.subject, did: [`job #${j.jobNumber} is "${t.job?.title ?? "?"}", not a takedown, left alone`] }); continue; }
+    const phone = normalizePhone(j.person.phone ?? "");
+    const email = (j.person.email ?? "").trim();
+    let id: string | undefined;
+    if (phone) id = (await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${encodeURIComponent(phone)}`).catch(() => null))?.contact?.id;
+    if (!id && email) id = (await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&email=${encodeURIComponent(email)}`).catch(() => null))?.contact?.id;
+    if (!id) { did.push("not in GoHighLevel"); }
+    else {
+      const ct = (await ghlRaw<{ contact?: { dateAdded?: string; tags?: string[] } }>(c, "GET", `/contacts/${id}`)).contact ?? {};
+      const made = !!ct.dateAdded && ct.dateAdded >= from && ct.dateAdded < to;
+      if (made) {
+        did.push("the contact was made by this flow: delete it");
+        if (apply) await ghlRaw(c, "DELETE", `/contacts/${id}`);
+      } else {
+        const opened = (r.verdict_note ?? "").includes("opened a new lead");
+        const opps = (await listOpportunitiesDated(c, id)).filter((o) => o.pipelineId === ids.pipeline && o.pipelineStageId === ids.jobScheduled && !!o.createdAt && o.createdAt >= from && o.createdAt < to);
+        for (const o of opps) { did.push(`delete the lead "${o.name}" it opened`); if (apply) await deleteOpportunity(c, o.id); }
+        if (opened && (ct.tags ?? []).includes("job scheduled")) { did.push("take off the tag job scheduled"); if (apply) await removeTags(c, id, ["job scheduled"]); }
+        if (!opened) did.push("lead and tag were already there before, left alone");
+      }
+    }
+    if (apply) await sb(env, "PATCH", `flow_runs?id=eq.${r.id}`, { verdict_note: `Undone (takedown kept out of GoHighLevel): ${did.join("; ")}`.slice(0, 500) }, "return=minimal");
+    out.push({ who: r.subject, did });
+  }
+  return { looked: rows.length, rows: out };
+}
