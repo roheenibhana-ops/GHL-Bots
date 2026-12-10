@@ -444,7 +444,7 @@ export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 
   const out = { closed: [] as { job: number; was: string }[], left: 0, errors: [] as string[] };
   const open: { id: string; jobNumber: number; jobStatus: string }[] = [];
   let after: string | null = null;
-  for (let p = 0; p < 8; p++) {
+  for (let p = 0; p < 16; p++) {
     const r: { jobs: { nodes: { id: string; jobNumber: number; title: string | null; total: number; jobStatus: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, "lights",
       `query($a: String) { jobs(first: 50, after: $a, searchTerm: "Removal") { nodes { id jobNumber title total jobStatus } pageInfo { hasNextPage endCursor } } }`, { a: after });
     for (const j of r.jobs.nodes) if (j.jobNumber < before && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived" && j.jobStatus !== "requires_invoicing") open.push(j);
