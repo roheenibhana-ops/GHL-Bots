@@ -436,7 +436,10 @@ export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promi
   return out;
 }
 
-/** Last season's takedown jobs still open in Jobber ($0, titled Removal, before this season's bookings): closed so they go to Archived. */
+/**
+ * Last season's takedown jobs still open in Jobber ($0, titled Removal, before this season's bookings): closed so they go to Archived.
+ * Ones already in Requires invoicing are left: their invoice reminder was made when they were closed, and only Jobber itself can delete it.
+ */
 export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 1063): Promise<{ closed: { job: number; was: string }[]; left: number; errors: string[] }> {
   const out = { closed: [] as { job: number; was: string }[], left: 0, errors: [] as string[] };
   const open: { id: string; jobNumber: number; jobStatus: string }[] = [];
@@ -444,7 +447,7 @@ export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 
   for (let p = 0; p < 8; p++) {
     const r: { jobs: { nodes: { id: string; jobNumber: number; title: string | null; total: number; jobStatus: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, "lights",
       `query($a: String) { jobs(first: 50, after: $a, searchTerm: "Removal") { nodes { id jobNumber title total jobStatus } pageInfo { hasNextPage endCursor } } }`, { a: after });
-    for (const j of r.jobs.nodes) if (j.jobNumber < before && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived") open.push(j);
+    for (const j of r.jobs.nodes) if (j.jobNumber < before && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived" && j.jobStatus !== "requires_invoicing") open.push(j);
     if (!r.jobs.pageInfo.hasNextPage) break;
     after = r.jobs.pageInfo.endCursor;
   }
