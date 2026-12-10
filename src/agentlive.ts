@@ -1,5 +1,5 @@
 import { runAgent } from "./agents";
-import { CONSULT, consultBlock, consultFallback, offerLabels, takeBooking, wantsConsult, whenPacific } from "./consult";
+import { CONSULT, consultBlock, consultFallback, takeBooking, wantsConsult, whenPacific } from "./consult";
 import { plainPunctuation, replyProblems } from "./bot";
 import { alertTeam } from "./convo";
 import { sb } from "./db";
@@ -95,10 +95,9 @@ async function had(env: Env, contactId: string, kind: string, days: number): Pro
 }
 
 /** Puts a text in the queue: waiting on Approvals, or approved to send, by the agent's switch. */
-async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false, out?: { id?: string }): Promise<string> {
+async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false, id?: string): Promise<string> {
   const approve = force || mode !== "auto";
-  const made = await sb<{ id: string }[]>(env, "POST", "messages", { account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, out ? "return=representation" : "return=minimal");
-  if (out) out.id = made?.[0]?.id;
+  await sb(env, "POST", "messages", { ...(id ? { id } : {}), account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, "return=minimal");
   return approve ? "it is waiting on Approvals" : "it sends in the next few minutes";
 }
 
@@ -133,7 +132,8 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
   const picked = takeBooking(raw.trim(), consult?.offer ?? []);
   const text = plainPunctuation(picked.text.replace(/^["'\s]+|["'\s]+$/g, ""));
   const len = text.replace(/https?:\/\/\S+/g, "").trim().length;
-  const ok = !replyProblems(text, consult ? [...site.links, CONSULT[a].link] : site.links, offerLabels(consult?.offer ?? [])).length && len <= 360 && !!text;
+  // The checks read the writer's own words: Clark's times are put in by the code, so a date it typed itself is still caught.
+  const ok = !picked.problem && !replyProblems(plainPunctuation(picked.check), consult ? [...site.links, CONSULT[a].link] : site.links).length && len <= 360 && !!text;
   if (ok && picked.slot && why) why.book = picked.slot;
   return ok ? text : null;
 }
@@ -415,7 +415,7 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
             await addNote(c, m.contact_id, `${OUR_NOTE_PREFIX}Booked ${CONSULT[m.account].what} by text for ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
             await alertTeam(env, `Consult booked with Clark: ${fullName(ct)} (${NAME[m.account]}), ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
           } else {
-            text = consultFallback(m.account, ct.firstName);
+            text = consultFallback(m.account, ct.firstName, r.why);
             await alertTeam(env, `${fullName(ct)} (${NAME[m.account]}) picked ${whenPacific(pick.body.slot)} with Clark but it was not booked (${r.why}). They were sent the booking link.`).catch(() => undefined);
           }
         }
@@ -692,7 +692,13 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
     if (dup.length) return true;
     await sb(env, "POST", "messages", { account: a, contact_id: contactId, direction: "inbound", body, status: "received", campaign: AGENT_CAMPAIGN }, "return=minimal");
   }
-  // Anything still waiting was written before they spoke, so it no longer fits.
+  // Anything still waiting was written before they spoke, so it no longer fits. A waiting answer that was going to book a
+  // time with Clark is dropped with it, so the team is told (the new answer may book it again).
+  const waitingAnswers = await sb<{ id: string }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&segment=eq.followup:answer&status=in.(pending_approval,approved)&select=id`).catch(() => []);
+  if (waitingAnswers.length) {
+    const picks = await sb<{ body: { slot: string } }[]>(env, "GET", `library?kind=eq.consultpick&body->>msg=in.(${waitingAnswers.map((x) => x.id).join(",")})&select=body&limit=1`).catch(() => []);
+    if (picks.length) await alertTeam(env, `${fullName(ct)} (${NAME[a]}) picked ${whenPacific(picks[0].body.slot)} with Clark, then wrote again before it was booked: "${body.slice(0, 100)}". Not booked yet, please check.`).catch(() => undefined);
+  }
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
   const seg = ours[0]?.segment ?? "";
   const st = opp?.pipelineStageId ?? "";
@@ -722,11 +728,16 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
     // A message that needs an answer always gets one: if the writer could not write a safe reply, a short holding reply goes instead.
     const send = text ?? (plainOk ? null : `Thanks ${ct.firstName?.trim() || "for your message"}, we have got this and someone from the team will come back to you shortly. The ${NAME[a]} team`);
     if (send) {
-      const q: { id?: string } = {};
-      await queue(env, a, ct, "followup:answer", send, mode, false, q);
+      // The time they picked is booked when this answer actually goes (after the 5 minute wait, or once approved), never
+      // before. The pick is saved first: if that fails, they get the link instead of a text that says it is booked.
+      let body = send;
+      const id = crypto.randomUUID();
+      if (text && w.book) {
+        const saved = await sb(env, "POST", "library", { company: a, kind: "consultpick", body: { msg: id, contactId, slot: w.book } }, "return=minimal").then(() => true).catch(() => false);
+        if (!saved) body = consultFallback(a, ct.firstName);
+      }
+      await queue(env, a, ct, "followup:answer", body, mode, false, id);
       drafted = true;
-      // The time they picked is booked when this answer actually goes (after the 5 minute wait, or once approved), never before.
-      if (text && w.book && q.id) await sb(env, "POST", "library", { company: a, kind: "consultpick", body: { msg: q.id, contactId, slot: w.book } }, "return=minimal");
     }
   }
   await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${why ? ` No reply from the app: ${why}.` : drafted ? (mode === "auto" ? " The app answers in 5 minutes unless one of you does first." : " A reply is drafted on Approvals.") : " Over to you."}`);

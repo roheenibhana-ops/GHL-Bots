@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_LINKS, CONSULT, consultBlock, consultFallback, offerLabels, pickOffer, takeBooking, wantsConsult, whenPacific } from "../src/consult";
+import { BOOKING_LINKS, CONSULT, consultBlock, consultFallback, pickOffer, takeBooking, wantsConsult, whenPacific } from "../src/consult";
 import { BOOKING_LINK } from "../src/booking";
 import { replyProblems } from "../src/bot";
 
@@ -11,18 +11,21 @@ describe("consult with Clark", () => {
     expect(CONSULT.lights.link).toContain("virtual-walkthroughs");
   });
 
-  it("spots someone asking for Clark, a consult, a walkthrough or a call", () => {
-    for (const t of ["Can I talk to Clark?", "could the owner give me a call", "I'd like a consultation", "can we do a walkthrough", "can someone come out and take a look", "can we do a quick video call", "can I book a call", "Is Clark free next week"])
+  it("spots someone asking for Clark, a consult or a walkthrough", () => {
+    for (const t of ["Can I talk to Clark?", "could the owner give me a call", "I'd like a consultation", "can we do a walkthrough", "can we do a video call", "Can Clark call me tomorrow?"])
       expect(wantsConsult(t), t).toBe(true);
   });
 
-  it("does not fire on everyday messages", () => {
-    for (const t of ["How much for a 2 story?", "I'm the owner of the house, my tenant lives there", "ok thanks", "When can you come?", "STOP"])
+  it("does not fire on everyday messages, complaints or a no", () => {
+    for (const t of ["How much for a 2 story?", "I'm the owner of the house, my tenant lives there", "ok thanks", "When can you come?", "STOP",
+      "Hi Clark, is the inspection free?", "Thanks Clark, I am free Tuesday", "Sorry I missed your phone call", "Can I speak to someone?",
+      "talk to a manager, your crew left a mess", "can someone come out and take a look", "please don't book a call", "no need for a walkthrough, just send the quote"])
       expect(wantsConsult(t), t).toBe(false);
   });
 
-  it("keeps going once the link was sent, so a picked time is understood", () => {
+  it("keeps going once the link or a time was sent, so a picked time is understood", () => {
     expect(wantsConsult("Friday works", [{ role: "assistant", content: `Grab a time here ${CONSULT.dunzo.link}` }])).toBe(true);
+    expect(wantsConsult("the first one", [{ role: "assistant", content: "Clark has Fri, Jan 15 at 10:00 AM free, does that suit?" }])).toBe(true);
     expect(wantsConsult("Friday works", [{ role: "assistant", content: "Thanks, we will be in touch" }])).toBe(false);
   });
 
@@ -44,30 +47,46 @@ describe("consult with Clark", () => {
     expect(none).not.toContain("last line BOOK");
   });
 
-  it("takes the BOOK line off and only books a time that was offered", () => {
+  it("fills in the offered times and only books one that was offered", () => {
     const offer = ["2027-01-15T10:00:00-08:00", "2027-01-22T10:00:00-08:00"];
-    expect(takeBooking("You are booked with Clark for Fri, Jan 22 at 10:00 AM.\nBOOK 2", offer)).toEqual({ text: "You are booked with Clark for Fri, Jan 22 at 10:00 AM.", slot: offer[1] });
-    expect(takeBooking("All set.\nBOOK 5", offer).slot).toBeNull();
-    expect(takeBooking("Here is the link", offer)).toEqual({ text: "Here is the link", slot: null });
+    const r = takeBooking("You are booked with Clark for [[2]], a confirmation is on its way.\nBOOK 2", offer);
+    expect(r.slot).toBe(offer[1]);
+    expect(r.text).toBe(`You are booked with Clark for ${whenPacific(offer[1])}, a confirmation is on its way.`);
+    expect(r.problem).toBeUndefined();
+    expect(takeBooking("All set [[1]].\nbook 1.", offer).slot).toBe(offer[0]);
+    expect(takeBooking("All set.\nBOOK 5", offer).problem).toBeTruthy();
+    expect(takeBooking("Clark has [[3]] free", offer).problem).toBeTruthy();
+    expect(takeBooking("BOOK 1 you are set for [[1]]", offer).problem).toBeTruthy();
+    expect(takeBooking("You are booked for Friday!", offer).problem).toBeTruthy();
+    expect(takeBooking("Here is the link", offer)).toEqual({ text: "Here is the link", check: "Here is the link", slot: null });
   });
 
-  it("lets the booking link and the offered times past the guardrails, and nothing else", () => {
+  it("checks the writer's own words, so a date for the work is still blocked", () => {
     const offer = ["2027-01-15T10:00:00-08:00"];
-    const label = offerLabels(offer)[0];
-    const ok = `Clark is free ${label} for a quick video call, want that one? Or pick a time here: ${CONSULT.dunzo.link}`;
-    expect(replyProblems(ok, BOOKING_LINKS, offerLabels(offer))).toEqual([]);
-    expect(replyProblems(ok)).not.toEqual([]); // without the allowances it is blocked
-    expect(replyProblems(`Clark is free Tuesday at 3pm, want that? ${CONSULT.dunzo.link}`, BOOKING_LINKS, offerLabels(offer)).join()).toMatch(/date/);
-    expect(replyProblems(`The crew can come out Friday ${CONSULT.dunzo.link}`, BOOKING_LINKS, offerLabels(offer)).join()).toMatch(/date/);
+    const ok = takeBooking(`Clark has [[1]] free for a quick video call, want that one? Or pick a time here: ${CONSULT.dunzo.link}`, offer);
+    expect(replyProblems(ok.check, BOOKING_LINKS)).toEqual([]);
+    expect(ok.text).toContain(whenPacific(offer[0]));
+    const sneaky = takeBooking(`Clark has [[1]] free, and the crew can come out Friday at 9am ${CONSULT.dunzo.link}`, offer);
+    expect(replyProblems(sneaky.check, BOOKING_LINKS).join()).toMatch(/date/);
+    const typed = takeBooking(`Clark is free Tuesday at 3pm ${CONSULT.dunzo.link}`, offer);
+    expect(replyProblems(typed.check, BOOKING_LINKS).join()).toMatch(/date/);
     expect(replyProblems("Book here https://api.leadconnectorhq.com/widget/bookings/something-else", BOOKING_LINKS).join()).toMatch(/link/);
   });
 
-  it("falls back to the link in house style", () => {
-    for (const a of ["dunzo", "lights"] as const) {
-      const t = consultFallback(a, "Sam");
-      expect(t).toContain(CONSULT[a].link);
-      expect(t.replace(CONSULT[a].link, "")).not.toMatch(/[–—-]/);
+  it("falls back to the link in house style, and says the right thing", () => {
+    for (const a of ["dunzo", "lights"] as const) for (const why of ["the time is no longer free", "the calendar said no: 500", "they already have a visit booked"]) {
+      const t = consultFallback(a, "Sam", why);
+      expect(t.replace(CONSULT[a].link, "")).not.toMatch(/[\u2013\u2014-]/);
       expect(t).toMatch(/team$/);
+      if (/already/.test(why)) { expect(t).not.toContain("http"); expect(t).not.toMatch(/gone/); }
+      else expect(t).toContain(CONSULT[a].link);
     }
   });
+});
+
+import { BY_TEXT, planBookings } from "../src/booking";
+it("a booking made by text is still seen by the booking watcher", () => {
+  const ev = (title: string) => ({ id: "e1", calendarId: CONSULT.dunzo.calendarId, contactId: "c1", title, appointmentStatus: "confirmed", startTime: "2027-01-15T18:00:00Z", dateAdded: "2026-12-10T20:00:00Z", createdBy: { source: "third_party" } });
+  expect(planBookings("dunzo", [ev(`Sam (a video consult with Clark, ${BY_TEXT})`)], "2026-12-10T00:00:00Z", Date.parse("2026-12-10T21:00:00Z")).map((p) => p.flow)).toEqual(["booking_made"]);
+  expect(planBookings("dunzo", [ev("Rehash follow up")], "2026-12-10T00:00:00Z", Date.parse("2026-12-10T21:00:00Z"))).toEqual([]);
 });

@@ -137,7 +137,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
   ],
   Echo: [
     start("A customer texts in", "Any customer of either company: leads, open quotes, booked and past customers. Promo customers are Gus's.", ["GHL"]),
-    check("Does it need an answer?", [["A bare ok or thanks, a tapback, an opt out", "No reply"], ["The team's own number, or a do not contact note", "No reply. The team is told"]]),
+    check("Does it need an answer?", [["A bare ok or thanks, a tapback, an opt out", "No reply"], ["The team's own number", "No reply"], ["A do not contact note", "No reply. The team is told"]]),
     s("Tells the team straight away", "Who wrote and what they said.", ["GHL"]),
     s("Reads everything first", "The whole conversation, the team's notes and the website pages that fit what they asked.", ["GHL", "Claude"]),
     check("Do they want to talk to Clark?", [["Yes", "Offers Clark's open times or the booking link. See Cal"]]),
@@ -191,7 +191,7 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     s("Reads Clark's open times", "From his own calendar in that company: a 30 minute video consult for Dunzo, a 15 minute video walkthrough for Santa's Lights.", ["GHL"]),
     s("Gus or Echo offers a few times, or the booking link", "The earliest time on each of the next few days, never sooner than 3 hours away. The link lets them pick any time.", ["Claude"]),
     check("Did they pick one of those times?", [["No, or a different time", "They get the booking link to choose their own"]]),
-    check("Is the time still free, and do they have nothing else booked?", [["No", "Not booked. They get the link and the team is told"]], "Checked again right before booking, and only when the reply actually sends.", ["GHL"]),
+    check("Is the time still free, and do they have nothing else booked?", [["No", "Not booked. They get the link and the team is told"]], "Checked again right before booking. Echo books only when its answer actually sends; Gus books only in sending hours, never at night.", ["GHL"]),
     s("Books it on Clark's calendar", "GoHighLevel sends its own confirmation. The team gets a text and a note goes on the customer.", ["GHL"]),
     s("Watches both calendars", "A new booking moves the lead to Appointment Set and is noted on the client in Jobber.", ["GHL", "Jobber"]),
     check("Cancelled or a no show?", [["Yes", "One text with the link to pick a new time, unless they already rebooked"]]),

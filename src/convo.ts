@@ -204,9 +204,11 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   }
 
   // 4. Ask the bot. When they want to talk with Clark, it gets his calendar: the link, and his open times to offer. Gus is
-  // Dunzo, so it is the Dunzo consult. Times are only offered on the Dunzo number, where the contact can be booked.
+  // Dunzo, so it is the Dunzo consult. Times are only offered on the Dunzo number, where the contact can be booked, and only
+  // while his reply goes straight out: at night the reply waits for 8am, so nothing is booked then and the link is sent.
   if (wantsConsult(body, built.history)) {
-    const offer = account === "dunzo" ? await (await import("./booking")).consultOffer(env, "dunzo") : [];
+    const now = inSendWindow(new Date(), contact.timezone, Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR));
+    const offer = account === "dunzo" && now ? await (await import("./booking")).consultOffer(env, "dunzo") : [];
     facts.consult = { block: consultBlock("dunzo", offer), offer };
   }
   const { output, facts: next } = await botTurn(env, facts, built.history);
@@ -287,7 +289,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   let reply = output.reply;
   if (output.intent === "ready_for_quote" && env.QUOTE_MODE === "link") {
     const first = contact.firstName ? `${contact.firstName}, ` : "";
-    reply = followUp ? "" : `Thanks ${first}the team will text your quote over to you shortly.`;
+    reply = followUp ? (output.data.book ? reply : "") : `Thanks ${first}the team will text your quote over to you shortly.`;
   }
   // They picked one of Clark's open times: book it before the confirmation goes. If it cannot be booked, they get the link.
   if (output.data.book && account === "dunzo") {
@@ -297,7 +299,7 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
       await addNote(creds, p.contactId, `${OUR_NOTE_PREFIX}Booked a video consult with Clark by text for ${whenPacific(output.data.book)}.`).catch(() => undefined);
       await alert(`Consult booked with Clark: ${name}, ${whenPacific(output.data.book)} (booked by Gus).`);
     } else {
-      reply = consultFallback("dunzo", contact.firstName);
+      reply = consultFallback("dunzo", contact.firstName, r.why);
       await alert(`${name} picked ${whenPacific(output.data.book)} for a consult with Clark but it was not booked (${r.why}). They were sent the booking link.`);
     }
   }

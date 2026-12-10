@@ -25,7 +25,9 @@ export interface BookingData { id: string; contactId: string; startTime: string;
 export const isBookingCalendar = (name: string) => /walkthrough|consultation/i.test(name);
 const active = (s?: string) => !["cancelled", "noshow", "invalid"].includes((s ?? "").toLowerCase());
 /** Team tasks that GoHighLevel puts on the calendar (rehash follow ups) are not customer bookings. */
-const real = (e: CalEvent) => !e.deleted && !!e.contactId && (e.createdBy?.source ?? "") !== "third_party";
+/** The marker on bookings this app makes by text, so they count as customer bookings even though they come in through the API. */
+export const BY_TEXT = "booked by text";
+const real = (e: CalEvent) => !e.deleted && !!e.contactId && ((e.createdBy?.source ?? "") !== "third_party" || (e.title ?? "").includes(BY_TEXT));
 
 const calCache = new Map<Account, { id: string; name: string }[]>();
 export async function bookingCalendars(env: Env, a: Account): Promise<{ id: string; name: string }[]> {
@@ -200,16 +202,20 @@ export async function bookConsult(env: Env, a: Account, contactId: string, slot:
   const c = credsFor(env, a), cal = CONSULT[a];
   const start = Date.parse(slot);
   if (!isFinite(start) || start < now + 30 * 60_000) return { ok: false, why: "the time has passed" };
+  const events = await bookingEvents(env, a, now - 86_400_000, now + 180 * 86_400_000).catch(() => null);
+  if (!events) return { ok: false, why: "the calendar could not be read" };
+  // Already booked for this very time (a retry after the text did not go): nothing more to do, and it is not booked twice.
+  const mine = events.filter((e) => !e.deleted && e.contactId === contactId && active(e.appointmentStatus) && Date.parse(e.startTime) > now);
+  if (mine.some((e) => Date.parse(e.startTime) === start)) return { ok: true, why: `already booked for ${whenPacific(slot)}` };
+  if (mine.length) return { ok: false, why: "they already have a visit booked" };
   const free = await freeSlots(env, a, now).catch(() => null);
   if (!free) return { ok: false, why: "the calendar could not be read" };
   if (!free.some((s) => Date.parse(s) === start)) return { ok: false, why: "the time is no longer free" };
-  const events = await bookingEvents(env, a, now - 86_400_000, now + 180 * 86_400_000).catch(() => null);
-  if (events && hasAnother(events, contactId, "", now)) return { ok: false, why: "they already have a visit booked" };
   try {
     const r = await ghlRaw<{ id?: string; appointment?: { id?: string } }>(c, "POST", "/calendars/events/appointments", {
       calendarId: cal.calendarId, locationId: c.locationId, contactId, assignedUserId: CLARK_USER,
       startTime: slot, endTime: new Date(start + cal.minutes * 60_000).toISOString(),
-      title: `${name} (${cal.what}, booked by text)`, appointmentStatus: "confirmed", toNotify: true,
+      title: `${name} (${cal.what}, ${BY_TEXT})`, appointmentStatus: "confirmed", toNotify: true,
     });
     return { ok: true, why: `booked for ${whenPacific(slot)}`, id: r.id ?? r.appointment?.id };
   } catch (e) { return { ok: false, why: `the calendar said no: ${(e as Error).message.slice(0, 140)}` }; }
