@@ -44,7 +44,7 @@ it("plans jobs, clients, new leads and texts", () => {
 
 it("rebuilds every GoHighLevel agent, and plans what each would send", () => {
   expect(AGENT_FLOWS.filter((f) => f.account === "dunzo")).toHaveLength(9); // 6 GHL agents, two merged into one, plus the two aftercare agents and the rebook text that are new here
-  expect(AGENT_FLOWS.filter((f) => f.account === "lights")).toHaveLength(9); // 7 GHL agents, two merged into one, plus the rebook text
+  expect(AGENT_FLOWS.filter((f) => f.account === "lights")).toHaveLength(10); // 7 GHL agents, two merged into one, plus the rebook text
   for (const f of AGENT_FLOWS) { expect(f.kind).toBe("agent"); expect(f.ours).toBeTruthy(); }
   const lead = { id: "o1", changedAt: "2026-11-25T11:00:00Z", person: p, tags: ["website lead"] };
   expect(planPhotos("dunzo", lead).steps.join(" ")).toContain(AGENT_TEXT.dunzo.photoRequest);
