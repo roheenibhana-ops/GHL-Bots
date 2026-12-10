@@ -14,6 +14,9 @@ for v in s:
     text=' '.join([v['title'],j['title']]+items)
     if re.search(r'no removal',text,re.I): continue
     seasonal_items=[i for i in items if SEAS.search(i) and not re.match(r'\s*(purchase|permanent)',i,re.I)]
+    # A permanent lighting job is not a takedown. A line on it about the customer's old Christmas lights
+    # (e.g. "Early bird installation and recouping existing Christmas lights") does not make it one (Trista Drake, 2027).
+    if PERM.search(j['title']): seasonal_items=[i for i in seasonal_items if not re.search(r'recoup|existing',i,re.I)]
     title_seas=SEAS.search(j['title']) and not PERM.search(j['title'])
     if not (seasonal_items or title_seas): continue
     if not v.get('property') or not v.get('client'): continue
