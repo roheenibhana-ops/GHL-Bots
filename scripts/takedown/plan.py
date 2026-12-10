@@ -67,9 +67,11 @@ for s in S:
 IGN = [x.strip().lower() for x in os.environ.get('IGNORE', '').split(',') if x.strip()]
 for s in S:
     if any(n in s['client'].lower() for n in IGN): s['days'] = set(); s['avoid'] = set()
+# Days the crew does not work, e.g. OFFDAYS=Sun (Clark, 2026-12-10: Monday to Saturday, Sundays off).
+OFF = set(x.strip()[:3].title() for x in os.environ.get('OFFDAYS', '').split(',') if x.strip())
 def ok_day(s, d):
     n = DAYN[d.weekday()]
-    return (not s['days'] or n in s['days']) and n not in s['avoid']
+    return n not in OFF and (not s['days'] or n in s['days']) and n not in s['avoid']
 def prio(s): return (s['tier'], s['by'] or '9999', s['fromEast'] if s['tier'] == 2 else 0)
 pool = sorted(S, key=prio)
 days = []
