@@ -449,10 +449,14 @@ export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 
   for (const j of open.slice(0, max)) {
     if (dry) { out.closed.push({ job: j.jobNumber, was: j.jobStatus }); continue; }
     try {
+      // Never invoice first: a job still set to invoice on completion stays in Requires invoicing even once closed.
+      const e = await gql<{ jobEdit: { job: { id: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($id: EncodedId!, $i: JobEditInput!) { jobEdit(jobId: $id, input: $i) { job { id } userErrors { message } } }`, { id: j.id, i: { invoicing: { invoicingType: "FIXED_PRICE", invoicingSchedule: "NEVER" } } });
+      if (!e.jobEdit.job) { out.errors.push(`#${j.jobNumber}: ${e.jobEdit.userErrors.map((x) => x.message).join("; ").slice(0, 160)}`); continue; }
       const c = await gql<{ jobClose: { job: { jobStatus: string } | null; userErrors: { message: string }[] } }>(env, "lights",
         `mutation($id: EncodedId!, $i: JobCloseInput!) { jobClose(jobId: $id, input: $i) { job { jobStatus } userErrors { message } } }`, { id: j.id, i: { modifyIncompleteVisitsBy: "COMPLETE_PAST_DESTROY_FUTURE" } });
-      if (!c.jobClose.job) { out.errors.push(`#${j.jobNumber}: ${c.jobClose.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
-      out.closed.push({ job: j.jobNumber, was: j.jobStatus });
+      if (!c.jobClose.job) { out.errors.push(`#${j.jobNumber}: ${c.jobClose.userErrors.map((x) => x.message).join("; ").slice(0, 160)}`); continue; }
+      out.closed.push({ job: j.jobNumber, was: `${j.jobStatus} -> ${c.jobClose.job.jobStatus}` });
     } catch (e) { out.errors.push(`#${j.jobNumber}: ${(e as Error).message.slice(0, 160)}`); break; }
   }
   out.left = open.length - (dry ? 0 : out.closed.length);
