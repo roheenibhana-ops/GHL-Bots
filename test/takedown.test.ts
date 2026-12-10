@@ -73,7 +73,16 @@ describe("bistro lighting", () => {
   });
 });
 
-import { hhmm, removalJob } from "../src/takedown";
+import { hhmm, removalJob, pacificStamp, visitSchedule } from "../src/takedown";
+describe("moving booked takedowns", () => {
+  it("reads Jobber times in Pacific and asks for the new time in Pacific", () => {
+    expect(pacificStamp("2027-01-02T15:42:00Z")).toBe("2027-01-02 07:42");
+    const v = visitSchedule({ client: "A", clientId: "c", propertyId: "p", startMin: 428, min: 40 }, "2027-01-15");
+    expect(v.startAt).toEqual({ date: "2027-01-15", time: "07:08:00", timezone: "America/Los_Angeles" });
+    expect(v.endAt.time).toBe("07:48:00");
+  });
+});
+
 describe("booking the takedown plan", () => {
   it("makes a Removal job on the planned day and time, team not notified", () => {
     expect(hhmm(462)).toBe("07:42:00");

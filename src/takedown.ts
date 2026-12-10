@@ -282,3 +282,54 @@ export async function bookTakedowns(env: Env, max = 15, dry = false): Promise<{ 
   out.left = all.filter((x) => !booked[x.s.propertyId]).length - (dry ? Math.min(max, todo.length) : 0);
   return out;
 }
+
+// Wall clock in Pacific for an ISO instant, as "YYYY-MM-DD HH:MM".
+export function pacificStamp(iso: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+export function visitSchedule(s: TdStop, date: string) {
+  const end = Math.min(s.startMin + Math.max(15, s.min), 23 * 60 + 59);
+  const at = (m: number) => ({ date, time: hhmm(m), timezone: "America/Los_Angeles" });
+  return { startAt: at(s.startMin), endAt: at(end) };
+}
+
+// Moves the visits already booked in Jobber to the dates and times of the saved plan. Changes the schedule only:
+// Jobber's visitEditSchedule has no notify option and this sends nothing to customers or the team.
+type Booked2 = Record<string, { id: string; number: number; date: string; start?: number }>;
+export async function moveTakedowns(env: Env, max = 12, dry = true): Promise<{ moved: { client: string; job: number; from: string; to: string }[]; same: number; left: number; errors: string[] }> {
+  const [row] = await sb<{ body: { days: { date: string; stops: TdStop[] }[] } }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=body&order=id.desc&limit=1");
+  if (!row) throw new Error("no takedown plan saved");
+  const [bk] = await sb<{ id: number; body: Booked2 }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
+  if (!bk) throw new Error("nothing booked yet");
+  const booked = bk.body;
+  const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date }))).filter((x) => booked[x.s.propertyId]);
+  const todo = all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; });
+  const out = { moved: [] as { client: string; job: number; from: string; to: string }[], same: all.length - todo.length, left: 0, errors: [] as string[] };
+  let done = 0;
+  for (const { s, date } of todo) {
+    if (done >= max) break;
+    const b = booked[s.propertyId];
+    const want = `${date} ${hhmm(s.startMin).slice(0, 5)}`;
+    try {
+      const r = await gql<{ job: { visits: { nodes: { id: string; startAt: string | null; completedAt: string | null }[] } } | null }>(env, "lights",
+        `query($id: EncodedId!) { job(id: $id) { visits(first: 5) { nodes { id startAt completedAt } } } }`, { id: b.id });
+      const v = (r.job?.visits.nodes ?? []).filter((n) => !n.completedAt);
+      if (v.length !== 1) { out.errors.push(`${s.client} (#${b.number}): ${v.length} open visits, left alone`); done++; continue; }
+      const from = v[0].startAt ? pacificStamp(v[0].startAt) : "unscheduled";
+      if (from !== want) {
+        if (dry) { out.moved.push({ client: s.client, job: b.number, from, to: want }); done++; continue; }
+        const m = await gql<{ visitEditSchedule: { visit: { startAt: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+          `mutation($id: EncodedId!, $i: VisitEditScheduleInput!) { visitEditSchedule(id: $id, input: $i) { visit { startAt } userErrors { message } } }`, { id: v[0].id, i: visitSchedule(s, date) });
+        if (!m.visitEditSchedule.visit) { out.errors.push(`${s.client} (#${b.number}): ${m.visitEditSchedule.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); done++; continue; }
+        out.moved.push({ client: s.client, job: b.number, from, to: pacificStamp(m.visitEditSchedule.visit.startAt) });
+      }
+      if (dry) { done++; continue; }
+      booked[s.propertyId] = { ...b, date, start: s.startMin };
+      await sb(env, "PATCH", `library?id=eq.${bk.id}`, { body: booked }, "return=minimal");
+      done++;
+    } catch (e) { out.errors.push(`${s.client}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  out.left = all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; }).length;
+  return out;
+}
