@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKING_LINKS, CONSULT, consultBlock, consultFallback, pickOffer, takeBooking, wantsConsult, whenPacific } from "../src/consult";
+import { BOOKING_LINKS, CONSULT, consultBlock, consultFallback, isHoliday, pickOffer, takeBooking, wantsConsult, whenPacific } from "../src/consult";
 import { BOOKING_LINK } from "../src/booking";
 import { replyProblems } from "../src/bot";
 
@@ -101,4 +101,13 @@ it("keeps Clark's times to sentences about the call, and reads openers right", (
   expect(wantsConsult("I don't mind when, can Clark call me?")).toBe(true);
   expect(wantsConsult("please don't book a call")).toBe(false);
   expect(wantsConsult("no need for a walkthrough, just send the quote")).toBe(false);
+});
+
+it("never offers a call with Clark on a holiday or a day off", () => {
+  const now = Date.parse("2026-12-20T17:00:00Z");
+  const slots = ["2026-12-25T12:00:00-08:00", "2027-01-01T12:00:00-08:00", "2027-01-08T12:00:00-08:00", "2027-01-15T12:00:00-08:00"];
+  expect(pickOffer(slots, now)).toEqual(["2027-01-08T12:00:00-08:00", "2027-01-15T12:00:00-08:00"]);
+  expect(pickOffer(slots, now, 3, 3, (d) => d === "2027-01-08")).toEqual(["2027-01-15T12:00:00-08:00"]);
+  expect(isHoliday("2027-11-25")).toBe(true); // Thanksgiving 2027
+  expect(isHoliday("2027-11-26")).toBe(false);
 });

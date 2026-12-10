@@ -52,17 +52,27 @@ export function wantsConsult(latest: string, recent: { role: "user" | "assistant
  * The times to offer: from Clark's free slots (ISO, from GoHighLevel), the earliest on each of the next few days, at
  * least `leadHours` ahead so nobody is booked for an hour from now. Pure.
  */
-export function pickOffer(slots: string[], now = Date.now(), max = 3, leadHours = 3): string[] {
+export function pickOffer(slots: string[], now = Date.now(), max = 3, leadHours = 3, isDayOff: (day: string) => boolean = () => false): string[] {
   const out: string[] = [], days = new Set<string>();
   for (const s of [...slots].sort((x, y) => Date.parse(x) - Date.parse(y))) {
     const t = Date.parse(s);
     if (!isFinite(t) || t < now + leadHours * 3_600_000) continue;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(t));
-    if (days.has(day)) continue;
+    if (days.has(day) || isHoliday(day) || isDayOff(day)) continue;
     days.add(day); out.push(s);
     if (out.length >= max) break;
   }
   return out;
+}
+
+/** Days nobody is offered a call with Clark, even when his calendar shows him free. Pure. */
+export function isHoliday(day: string): boolean {
+  const [y, m, d] = day.split("-").map(Number);
+  const md = day.slice(5);
+  if (["12-24", "12-25", "12-26", "12-31", "01-01", "07-04"].includes(md)) return true;
+  // Thanksgiving: the fourth Thursday of November.
+  if (m === 11) { const first = new Date(Date.UTC(y, 10, 1)).getUTCDay(); if (d === 1 + ((4 - first + 7) % 7) + 21) return true; }
+  return false;
 }
 
 /**

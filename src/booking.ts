@@ -191,7 +191,8 @@ export async function freeSlots(env: Env, a: Account, now = Date.now(), days = 3
 
 /** The few times worth offering a customer by text. Never throws: no times just means the link is sent instead. */
 export async function consultOffer(env: Env, a: Account, now = Date.now()): Promise<string[]> {
-  return pickOffer(await freeSlots(env, a, now).catch(() => []), now);
+  const { isBlackout } = await import("./batch");
+  return pickOffer(await freeSlots(env, a, now).catch(() => []), now, 3, 3, (day) => isBlackout(env.BLACKOUT_DATES, day));
 }
 
 /**
