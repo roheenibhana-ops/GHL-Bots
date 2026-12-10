@@ -1,0 +1,3 @@
+# Working files hold customer details and gate codes: never commit them.
+*.json
+!hoa.json

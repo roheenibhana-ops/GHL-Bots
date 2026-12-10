@@ -264,7 +264,10 @@ export async function bookTakedowns(env: Env, max = 15, dry = false): Promise<{ 
   const booked: Booked = bk?.body ?? {};
   let bid = bk?.id ?? null;
   const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date })));
-  const todo = all.filter((x) => !booked[x.s.propertyId]);
+  // Booked means booked this season: last season's entry for the same home does not count (takedowns repeat every year).
+  const from = takedownFrom(env);
+  const isBooked = (pid: string) => !!booked[pid] && booked[pid].date >= from;
+  const todo = all.filter((x) => !isBooked(x.s.propertyId));
   const out = { made: [] as { client: string; date: string; job?: number }[], already: all.length - todo.length, left: 0, errors: [] as string[] };
   for (const { s, date } of todo.slice(0, max)) {
     if (dry) { out.made.push({ client: s.client, date }); continue; }
@@ -279,7 +282,7 @@ export async function bookTakedowns(env: Env, max = 15, dry = false): Promise<{ 
       else bid = (await sb<{ id: number }[]>(env, "POST", "library", { kind: "tdbooked", company: "lights", body: booked }, "return=representation"))[0]?.id ?? null;
     } catch (e) { out.errors.push(`${s.client}: ${(e as Error).message.slice(0, 160)}`); break; }
   }
-  out.left = all.filter((x) => !booked[x.s.propertyId]).length - (dry ? Math.min(max, todo.length) : 0);
+  out.left = all.filter((x) => !isBooked(x.s.propertyId)).length - (dry ? Math.min(max, todo.length) : 0);
   return out;
 }
 
@@ -303,7 +306,7 @@ export async function moveTakedowns(env: Env, max = 12, dry = true): Promise<{ m
   const [bk] = await sb<{ id: number; body: Booked2 }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
   if (!bk) throw new Error("nothing booked yet");
   const booked = bk.body;
-  const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date }))).filter((x) => booked[x.s.propertyId]);
+  const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date }))).filter((x) => booked[x.s.propertyId] && booked[x.s.propertyId].date >= takedownFrom(env));
   const todo = all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; });
   const out = { moved: [] as { client: string; job: number; from: string; to: string }[], same: all.length - todo.length, left: 0, errors: [] as string[] };
   let done = 0;
@@ -342,7 +345,8 @@ export async function assignTakedowns(env: Env, userIds: string[], max = 12, dry
   const [bk] = await sb<{ id: number; body: Booked3 }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
   if (!bk) throw new Error("nothing booked yet");
   const booked = bk.body;
-  const keys = Object.keys(booked).sort((a, b) => (booked[a].date + String(booked[a].start ?? 0).padStart(4, "0")).localeCompare(booked[b].date + String(booked[b].start ?? 0).padStart(4, "0")));
+  const from = takedownFrom(env);
+  const keys = Object.keys(booked).filter((k) => booked[k].date >= from).sort((a, b) => (booked[a].date + String(booked[a].start ?? 0).padStart(4, "0")).localeCompare(booked[b].date + String(booked[b].start ?? 0).padStart(4, "0")));
   const todo = keys.filter((k) => booked[k].crew !== crew);
   const out = { assigned: [] as { client: string; job: number }[], same: keys.length - todo.length, left: 0, errors: [] as string[] };
   for (const k of todo.slice(0, max)) {
@@ -379,7 +383,8 @@ async function bookedRow(env: Env) {
 /** Sets each booked takedown job to never invoice. */
 export async function noInvoiceTakedowns(env: Env, max = 12, dry = true): Promise<{ done: number[]; left: number; errors: string[] }> {
   const bk = await bookedRow(env);
-  const keys = Object.keys(bk.body).filter((k) => !bk.body[k].noInvoice);
+  const from = takedownFrom(env);
+  const keys = Object.keys(bk.body).filter((k) => bk.body[k].date >= from && !bk.body[k].noInvoice);
   const out = { done: [] as number[], left: 0, errors: [] as string[] };
   for (const k of keys.slice(0, max)) {
     const b = bk.body[k];
@@ -393,7 +398,7 @@ export async function noInvoiceTakedowns(env: Env, max = 12, dry = true): Promis
       out.done.push(b.number);
     } catch (e) { out.errors.push(`#${b.number}: ${(e as Error).message.slice(0, 160)}`); break; }
   }
-  out.left = Object.keys(bk.body).filter((k) => !bk.body[k].noInvoice).length;
+  out.left = Object.keys(bk.body).filter((k) => bk.body[k].date >= from && !bk.body[k].noInvoice).length;
   return out;
 }
 
@@ -407,7 +412,7 @@ export function closeDue(booked: BookedT, today: string, max: number): string[] 
 export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promise<{ closed: number[]; open: number; errors: string[] }> {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(now));
   const out = { closed: [] as number[], open: 0, errors: [] as string[] };
-  if (today < "2027-01-02") return out;
+  if (today < takedownFrom(env)) return out;
   // Once a day, in the evening, after the crew has stopped their timers (Clark, 2026-12-10).
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }).format(new Date(now)));
   if (hour < 19) return out;
@@ -440,14 +445,22 @@ export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promi
  * Last season's takedown jobs still open in Jobber ($0, titled Removal, before this season's bookings): closed so they go to Archived.
  * Ones already in Requires invoicing are left: their invoice reminder was made when they were closed, and only Jobber itself can delete it.
  */
-export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 1063): Promise<{ closed: { job: number; was: string }[]; left: number; errors: string[] }> {
+export async function closeOldRemovals(env: Env, max = 10, dry = true, before?: number): Promise<{ closed: { job: number; was: string }[]; left: number; errors: string[] }> {
   const out = { closed: [] as { job: number; was: string }[], left: 0, errors: [] as string[] };
+  if (before === undefined) {
+    // This season's takedown jobs are the ones booked since the first takedown day; anything numbered below them is older.
+    const bk = await bookedRow(env);
+    const nums = Object.values(bk.body).filter((b) => b.date >= takedownFrom(env)).map((b) => b.number);
+    if (!nums.length) throw new Error("no takedowns booked this season yet, so there is nothing to tell old from new");
+    before = Math.min(...nums);
+  }
+  const limit = before;
   const open: { id: string; jobNumber: number; jobStatus: string }[] = [];
   let after: string | null = null;
   for (let p = 0; p < 16; p++) {
     const r: { jobs: { nodes: { id: string; jobNumber: number; title: string | null; total: number; jobStatus: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, "lights",
       `query($a: String) { jobs(first: 50, after: $a, searchTerm: "Removal") { nodes { id jobNumber title total jobStatus } pageInfo { hasNextPage endCursor } } }`, { a: after });
-    for (const j of r.jobs.nodes) if (j.jobNumber < before && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived" && j.jobStatus !== "requires_invoicing") open.push(j);
+    for (const j of r.jobs.nodes) if (j.jobNumber < limit && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived" && j.jobStatus !== "requires_invoicing") open.push(j);
     if (!r.jobs.pageInfo.hasNextPage) break;
     after = r.jobs.pageInfo.endCursor;
   }
