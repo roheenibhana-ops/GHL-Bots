@@ -403,11 +403,14 @@ export function closeDue(booked: BookedT, today: string, max: number): string[] 
     .sort((a, b) => (booked[a].looked ?? "").localeCompare(booked[b].looked ?? "") || booked[a].date.localeCompare(booked[b].date)).slice(0, max);
 }
 
-/** Closes each takedown job whose visit has been completed. Runs on the cron; reads nothing before the first takedown day. */
+/** Closes each takedown job whose visit has been completed, from 7pm Pacific each day. Runs on the cron; reads nothing before the first takedown day. */
 export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promise<{ closed: number[]; open: number; errors: string[] }> {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(now));
   const out = { closed: [] as number[], open: 0, errors: [] as string[] };
   if (today < "2027-01-02") return out;
+  // Once a day, in the evening, after the crew has stopped their timers (Clark, 2026-12-10).
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }).format(new Date(now)));
+  if (hour < 19) return out;
   const bk = await bookedRow(env).catch(() => null);
   if (!bk) return out;
   const due = closeDue(bk.body, today, max);

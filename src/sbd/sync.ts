@@ -241,7 +241,7 @@ export function jobKindOf(q: { title?: string | null; lineItems?: Nodes<{ name?:
   return /perm|trimlight|gemstone|year[- ]?round/i.test(text) ? "permanent" : "christmas";
 }
 
-/** A takedown: a $0 job titled Removal, takedown or take down. Its labor still counts as a cost, but it is not an install. Pure. */
+/** A takedown: a $0 job titled Removal, takedown or take down. Not an install, so the scoreboard leaves it out. Pure. */
 export function isRemovalJob(j: { title?: string | null; total?: number | null }): boolean {
   const t = String(j.title ?? "").toLowerCase().replace(/\s+/g, " ");
   return Number(j.total ?? 0) === 0 && ["removal", "takedown", "take down"].some((w) => t.includes(w));
@@ -256,6 +256,8 @@ export function jobRows(j: {
   lineItems?: Nodes<{ totalCost?: number | null }>;
 }, excluded: ReadonlySet<string> = new Set(), rates: ReadonlyMap<string, number> = new Map()): EventRow[] {
   if (j.jobNumber === undefined || j.jobNumber === null) return [];
+  // Takedowns are not installs: the scoreboard leaves them out altogether (owner, 2026-12-10).
+  if (isRemovalJob(j)) return [];
   const client_id = j.client?.id;
   const returning_customer = returningOf(j.client);
   const done = iso(j.endAt);

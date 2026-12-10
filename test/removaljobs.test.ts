@@ -10,10 +10,9 @@ describe("takedown jobs on the scoreboard and in Jobber", () => {
     expect(isRemovalJob({ title: "Gutter guard removal", total: 450 })).toBe(false);
     expect(isRemovalJob({ title: "Christmas Light Package", total: 0 })).toBe(false);
   });
-  it("keeps the takedown's labor but marks it as a removal, not an install kind", () => {
-    const [r] = jobRows({ jobNumber: 1063, title: "Removal", total: 0, endAt: "2027-01-02T16:30:00Z", jobCosting: { labourCost: 80, labourDuration: 3600 } });
-    expect(r.job_kind).toBe("removal");
-    expect(r.labor_cost).toBe(80);
+  it("leaves takedown jobs off the scoreboard altogether", () => {
+    expect(jobRows({ jobNumber: 1063, title: "Removal", total: 0, endAt: "2027-01-02T16:30:00Z", jobCosting: { labourCost: 80, labourDuration: 3600 } })).toEqual([]);
+    expect(jobRows({ jobNumber: 1064, title: "Christmas Light Package", total: 1200, endAt: "2027-01-02T16:30:00Z" }).length).toBe(1);
   });
   it("leaves takedowns out of install speed", () => {
     const t = jobTime([
