@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bistroNotBefore, isTakedown, nextSeasonQuote, parseBistro, planTakedowns, repeatLines, requoteEmailHtml, requoteMessage, requoteText, seasonJob, seasonOf, takedownPhotos, type SeasonJob, type TdEvent } from "../src/takedown";
+import { threeYearLine, bistroNotBefore, isTakedown, nextSeasonQuote, parseBistro, planTakedowns, repeatLines, requoteEmailHtml, requoteMessage, requoteText, seasonJob, seasonOf, takedownPhotos, type SeasonJob, type TdEvent } from "../src/takedown";
 
 const WORDS = ["take down", "takedown", "removal"];
 const client = { id: "c1", firstName: "Mary", lastName: "Kuhl", phones: [{ number: "9165550101", primary: true }], emails: [{ address: "m@example.com", primary: true }] };
@@ -91,3 +91,17 @@ describe("booking the takedown plan", () => {
     expect(j.lineItems[0]).toMatchObject({ name: "Removal", unitPrice: 0 });
   });
 });
+
+describe("3 year agreements", () => {
+  const j = (names: string[]) => ({ id: "j", jobNumber: 1, title: "Christmas Light Package", createdAt: "2026-10-01T00:00:00Z", total: 1700, jobStatus: "archived", property: null, lineItems: { nodes: names.map((name) => ({ name, description: null, quantity: 1, unitPrice: 0 })) } }) as SeasonJob;
+  it("finds the loyalty and price protection lines", () => {
+    expect(threeYearLine(j(["ROOFLINE: Seasonal Christmas Lights", "3-YEAR LOYALTY SAVINGS"]))).toBe("3-YEAR LOYALTY SAVINGS");
+    expect(threeYearLine(j(["3-YEAR PRICE PROTECTION PLAN"]))).toBe("3-YEAR PRICE PROTECTION PLAN");
+    expect(threeYearLine(j(["3 Year Loyalty Savings"]))).toBe("3 Year Loyalty Savings");
+  });
+  it("leaves ordinary jobs and leases alone", () => {
+    expect(threeYearLine(j(["ROOFLINE: Seasonal Christmas Lights", "EVERY CHRISTMAS PACKAGE INCLUDES"]))).toBeNull();
+    expect(threeYearLine(j(["3-YEAR LEASE: Minleon Permanent Lighting"]))).toBeNull();
+  });
+});
+

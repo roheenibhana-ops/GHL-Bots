@@ -105,6 +105,10 @@ export function seasonJob(jobs: SeasonJob[], season: number): SeasonJob | null {
 export function nextSeasonQuote(quotes: ClientQuote[], season: number): ClientQuote | null {
   return quotes.find((q) => /christmas|seasonal|holiday/i.test(q.title ?? "") && q.createdAt >= `${season + 1}-01-01` && q.quoteStatus.toLowerCase() !== "archived") ?? null;
 }
+/** A 3 year agreement on this season's job ("3-YEAR LOYALTY SAVINGS": 2026, 2027 and 2028 at 10% off in years 2 and 3, or a
+ *  price protection plan). Next season is already agreed, so the usual repeat quote at the same price with a deposit is wrong
+ *  for them: it waits until Clark says how those customers are handled. Pure. */
+export const threeYearLine = (job: SeasonJob) => job.lineItems.nodes.find((l) => /\b(3|three)[\s-]*(year|yr|season)s?\b.*\b(loyalty|price protection|agreement|contract)/i.test(l.name))?.name ?? null;
 /** The lines of the repeat quote: what they had this season, at the same prices. Pure. */
 export function repeatLines(job: SeasonJob) {
   return job.lineItems.nodes.filter((l) => l.name.trim()).map((l) => ({ name: l.name.slice(0, 250), description: l.description ?? "", quantity: l.quantity || 1, unitPrice: l.unitPrice ?? 0, saveToProductsAndServices: false }));
@@ -132,6 +136,8 @@ export async function requotePlan(env: Env, clientId: string, season: number): P
   if (!d.client) return { problem: "the client is gone from Jobber" };
   const job = seasonJob(d.client.jobs.nodes, season);
   if (!job) return { problem: "there is no priced Christmas job this season to repeat" };
+  const deal = threeYearLine(job);
+  if (deal) return { problem: `they are on a 3 year agreement (${deal.trim()}), so next season is already agreed: held for Clark` };
   const has = nextSeasonQuote(d.client.quotes.nodes, season);
   if (has) return { problem: `they already have a quote for next season (#${has.quoteNumber})` };
   const propertyId = job.property?.id ?? d.client.clientProperties.nodes[0]?.id;
