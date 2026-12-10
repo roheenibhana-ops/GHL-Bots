@@ -147,7 +147,7 @@ export function recut(plan: Plan, done: Set<string>, gone: Set<string>, today: s
     days = plan.days.filter((d) => d.date > today); changed = false;
   } else {
     let seq = byArea([...left, ...ahead]);
-    for (const a of added) seq = insertStop(seq, a);
+    for (const a of added) if (!seq.some((x) => x.propertyId === a.propertyId)) seq = insertStop(seq, a);
     days = cutDays(seq, from, off);
   }
   const late = days.flatMap((d) => d.stops.filter((s) => s.by && d.date > s.by).map((s) => ({ client: s.client, by: s.by!, date: d.date })));
@@ -183,11 +183,11 @@ export function stateOf(j: JobState | null | undefined): "done" | "open" | "gone
 
 // What counts as Christmas lights to take down on a job: a seasonal line (tdlist.py), not permanent lighting, not the
 // customer's old lights being recouped, not a $0 text line. A permanent job with real seasonal lines still counts.
-const SEAS = /seasonal|christmas|roof ?line|full display|wreath|garland|grinch|rudolph|griswold|light package|tree light|tree wrap|bush|shrub|stakes?\b|railings?|garage frame|good|better|best/i;
+const SEAS = /\b(seasonal|christmas light|roof ?line|full display|wreaths?|garlands?|grinch|rudolph|griswold|light package|tree lights?|tree wraps?|bush(es)?|shrubs?|stakes?|railings?|garage frame)\b|\b(good|better|best)\s*(package|option|display)?\s*$/i;
 const NOT = /^\s*(purchase|permanent|3-?\s*year|lease|minleon(?!.*seasonal)|bistro|every minleon|every christmas package|flexible financing|financing|early bird|influencer|discount|referral|the santa.s lights christmas package( includes)?:?\s*$)|recoup|existing|permanently installed|everlast/i;
 export function seasonalLines(names: string[]): string[] { return names.filter((n) => SEAS.test(n) && !NOT.test(n)); }
 export function isInstallJob(title: string | null, names: string[]): boolean {
-  if (/remov|take ?down|no removal/i.test(title ?? "")) return false;
+  if (/remov|take[\s-]?down/i.test(title ?? "")) return false;
   return seasonalLines(names).length > 0 || /free christmas/i.test(title ?? "");
 }
 /** The install belongs to this season: a visit on the calendar or done in the five months before the first takedown day. Pure. */
@@ -229,8 +229,8 @@ export function newStop(j: NewJob, plan: Plan): Stop | null {
 }
 
 // ---------- The evening run ----------
-type State = { day: string; step: "look" | "plan" | "book" | "assign" | "move" | "done"; since: string; done: string[]; gone: string[]; pending: string[]; skip: number[];
-  added?: Stop[]; note?: string; moved?: number; fails?: number };
+type State = { day: string; step: "look" | "plan" | "book" | "assign" | "move" | "tell" | "done"; since: string; done: string[]; gone: string[]; pending: string[]; skip: number[];
+  added?: Stop[]; note?: string; moved?: number; fails?: number; lastLeft?: number };
 const pacific = (now: number) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
@@ -274,9 +274,12 @@ export async function adjustTick(env: Env, now = Date.now()): Promise<boolean> {
     // A failed step is tried again next minute, up to five times, then the evening is given up and the team is told.
     const st = await loadState(env).catch(() => null);
     if (!st) return false;
-    const fails = (st.body.fails ?? 0) + 1;
+    const today = pacific(now).date;
+    // An error on the evening's first step is counted against tonight, not added to last night's record.
+    const base: State = st.body.day === today ? st.body : { ...st.body, day: today, step: "look", added: [], note: undefined, moved: 0, fails: 0 };
+    const fails = (base.fails ?? 0) + 1;
     const msg = (e as Error).message.slice(0, 120);
-    await saveState(env, st.id, fails >= 5 ? { ...st.body, step: "done", fails } : { ...st.body, fails }).catch(() => undefined);
+    await saveState(env, st.id, fails >= 5 ? { ...base, step: "done", fails } : { ...base, fails }).catch(() => undefined);
     if (fails >= 5) { const { alertTeam } = await import("./convo"); await alertTeam(env, `Takedowns: tonight's schedule check stopped (${msg}). Nothing was changed after that point.`).catch(() => undefined); }
     return true;
   }
@@ -295,7 +298,7 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
   if (!planRow) return false;
   const plan = planRow.body;
   if (!plan.days.length || today > plan.days[plan.days.length - 1].date) return false;
-  let s: State = s0.day === today ? s0 : { ...s0, day: today, step: "look", added: [], note: undefined, moved: 0, fails: 0 };
+  let s: State = s0.day === today ? s0 : { ...s0, day: today, step: "look", added: [], note: undefined, moved: 0, fails: 0, lastLeft: undefined };
 
   if (s.step === "look") {
     const [bk] = await sb<{ body: Record<string, { id: string; number: number; date: string }> }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=body&order=id.desc&limit=1");
@@ -313,10 +316,10 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
     const known = new Set([...inPlan, ...Object.keys(booked).filter((p) => booked[p].date >= from)]);
     const knownStreets = new Set(plan.days.flatMap((d) => d.stops.map((x) => street(x.street))));
     const jobs: NewJob[] = [];
-    let after: string | null = null, more = false;
+    let after: string | null = null, more: boolean;
     for (let page = 0; page < 4; page++) {
       const r: { jobs: { nodes: NewJob[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await gql(env, "lights",
-        `query($a: ISO8601DateTime!, $c: String) { jobs(first: 30, after: $c, filter: { createdAt: { after: $a } }) { nodes { ${JOBF} } pageInfo { hasNextPage endCursor } } }`, { a: s.since, c: after });
+        `query($a: ISO8601DateTime!, $c: String) { jobs(first: 30, after: $c, sort: [{ key: CREATED_AT, direction: ASCENDING }], filter: { createdAt: { after: $a } }) { nodes { ${JOBF} } pageInfo { hasNextPage endCursor } } }`, { a: s.since, c: after });
       jobs.push(...r.jobs.nodes);
       more = r.jobs.pageInfo.hasNextPage;
       if (!more) break;
@@ -327,7 +330,8 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
       const pr = await gql<Record<string, NewJob | null>>(env, "lights", q, {});
       jobs.push(...Object.values(pr).filter((x): x is NewJob => !!x));
     }
-    const pending = new Set(s.pending);
+    // A pending job that Jobber no longer has is dropped.
+    const pending = new Set(s.pending.slice(15));
     for (const j of jobs) {
       pending.delete(j.id);
       if (s.skip.includes(j.jobNumber) || !isInstallJob(j.title, j.lineItems.nodes.map((l) => l.name))) continue;
@@ -340,8 +344,9 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
       const ns = newStop(j, plan);
       if (ns) { added.push(ns); known.add(pid); knownStreets.add(street(ns.street)); }
     }
+    // Oldest first, so the mark moves on to the newest job read and the next evening carries on from there.
     const latest = jobs.filter((j) => !s.pending.includes(j.id)).map((j) => j.createdAt).sort().pop();
-    s = { ...s, step: "plan", done: [...done], gone: [...gone], pending: [...pending].slice(0, 60), added, since: !more && latest && latest > s.since ? latest : s.since };
+    s = { ...s, step: "plan", done: [...done], gone: [...gone], pending: [...pending].slice(0, 60), added, since: latest && latest > s.since ? latest : s.since };
     await saveState(env, st?.id ?? null, s);
     return true;
   }
@@ -350,25 +355,33 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
     const off = daysOff(env);
     const r = recut(plan, new Set(s.done), new Set(s.gone), today < from ? addDays(from, -1) : today, off, s.added ?? []);
     if (!r.changed) {
-      s = { ...s, step: "done", note: today >= from ? `Takedowns: today went to plan. Tomorrow ${r.days[0]?.stops.length ?? 0} homes, ${r.days[0]?.area ?? ""}.` : undefined };
+      // Nothing to recut, but the bookings and Jobber are still checked against the plan (a short evening before may have stopped early).
+      s = { ...s, step: "book", note: today >= from ? `Takedowns: today went to plan. Tomorrow ${r.days[0]?.stops.length ?? 0} homes, ${r.days[0]?.area ?? ""}.` : undefined };
     } else {
-      const past = plan.days.filter((d) => d.date <= today).map((d) => ({ ...d, stops: d.stops.filter((x) => new Set(s.done).has(x.propertyId)) })).filter((d) => d.stops.length);
+      const doneSet = new Set(s.done);
+      const past = plan.days.filter((d) => d.date <= today).map((d) => ({ ...d, stops: d.stops.filter((x) => doneSet.has(x.propertyId)) }));
+      // Homes done ahead of their day are kept on today's record.
+      const early = plan.days.filter((d) => d.date > today).flatMap((d) => d.stops.filter((x) => doneSet.has(x.propertyId)));
+      if (early.length) { const t = past.find((d) => d.date === today); if (t) t.stops = [...t.stops, ...early]; else past.push({ date: today, crew: 1, stops: early }); }
       const what = [r.left.length ? `${r.left.length} left over from today go first tomorrow` : "", r.early ? `${r.early} done early, the rest moved up` : "",
         (s.added ?? []).length ? `new install added: ${(s.added ?? []).map((x) => x.client).join(", ")}` : ""].filter(Boolean).join("; ") || "days off changed";
-      const body: Plan = { ...plan, days: [...past, ...r.days], adjusted: [...(plan.adjusted ?? []).slice(-40), { at: new Date(now).toISOString(), what }] };
-      await sb(env, "DELETE", "library?kind=eq.tdplan&company=eq.lights", undefined, "return=minimal");
-      await sb(env, "POST", "library", { kind: "tdplan", company: "lights", body }, "return=minimal");
+      const body: Plan = { ...plan, days: [...past.filter((d) => d.stops.length).sort((a, b) => a.date.localeCompare(b.date)), ...r.days], adjusted: [...(plan.adjusted ?? []).slice(-40), { at: new Date(now).toISOString(), what }] };
+      // The new plan is written first and the old one removed only after, so a failure never leaves no plan.
+      const [made] = await sb<{ id: number }[]>(env, "POST", "library?select=id", { kind: "tdplan", company: "lights", body }, "return=representation");
+      if (!made?.id) throw new Error("the new plan was not saved");
+      await sb(env, "DELETE", `library?kind=eq.tdplan&company=eq.lights&id=lt.${made.id}`, undefined, "return=minimal");
       const last = r.days[r.days.length - 1]?.date;
       const late = r.late.length ? ` Past their date: ${r.late.slice(0, 4).map((x) => `${x.client} (${x.by.slice(5)})`).join(", ")}.` : "";
-      s = { ...s, step: (s.added ?? []).length ? "book" : "move", note: `Takedowns adjusted: ${what}. Tomorrow ${r.days[0]?.stops.length ?? 0} homes, ${r.days[0]?.area ?? ""}. Last day now ${last}.${late}` };
+      s = { ...s, step: "book", note: `Takedowns adjusted: ${what}. Tomorrow ${r.days[0]?.stops.length ?? 0} homes, ${r.days[0]?.area ?? ""}. Last day now ${last}.${late}` };
     }
     await saveState(env, st?.id ?? null, s);
     return true;
   }
 
   if (s.step === "book") {
+    // Every home on the plan has its Removal job: new installs, and any booking that failed on an earlier evening.
     const b = await bookTakedowns(env, 8, false);
-    if (b.left === 0 || b.errors.length) s = { ...s, step: "assign", note: s.note + (b.errors.length ? ` Booking problem: ${b.errors[0]}` : "") };
+    if (b.left === 0 || b.errors.length) s = { ...s, step: "assign", note: (s.note ?? "") + (b.made.length ? ` Booked ${b.made.length}.` : "") + (b.errors.length ? ` Booking problem: ${b.errors[0]}` : "") };
     await saveState(env, st?.id ?? null, s);
     return true;
   }
@@ -382,11 +395,21 @@ async function adjustStep(env: Env, now: number): Promise<boolean> {
     return true;
   }
   if (s.step === "move") {
-    const m = await moveTakedowns(env, 12, false);
+    // Only homes from tomorrow on: a home on today or before is done or left over, and the plan has already put left overs ahead.
+    const m = await moveTakedowns(env, 8, false, false, 0, today);
     s = { ...s, moved: (s.moved ?? 0) + m.moved.length };
-    if (m.left === 0 || (!m.moved.length && m.errors.length)) s = { ...s, step: "done", note: `${s.note ?? ""} ${s.moved} visits moved in Jobber.${m.errors.length ? ` Not moved: ${m.errors.slice(0, 2).join("; ")}` : ""}` };
+    // Finished when nothing is off, or when a tick made no headway (the same homes still off, each with a problem).
+    const stuck = m.errors.length > 0 && s.lastLeft !== undefined && m.left >= s.lastLeft;
+    if (m.left === 0 || stuck) s = { ...s, step: "tell", note: `${s.note ?? ""}${s.moved ? ` ${s.moved} visits moved in Jobber.` : ""}${m.errors.length ? ` Not moved: ${m.errors.slice(0, 2).join("; ")}` : ""}` };
+    else s = { ...s, lastLeft: m.left };
     await saveState(env, st?.id ?? null, s);
-    if (s.step === "done" && s.note) { const { alertTeam } = await import("./convo"); await alertTeam(env, s.note.trim()); }
+    return true;
+  }
+  if (s.step === "tell") {
+    // The team text goes on a minute of its own, so a busy minute cannot lose it.
+    s = { ...s, step: "done" };
+    await saveState(env, st?.id ?? null, s);
+    if (s.note?.trim()) { const { alertTeam } = await import("./convo"); await alertTeam(env, s.note.trim()).catch(() => undefined); }
     return true;
   }
   return false;

@@ -26,6 +26,9 @@ describe("evening recut", () => {
     for (const d of days) expect(d.homeMin!).toBeLessThanOrEqual(ENDMIN);
     expect(days.flatMap((d) => d.stops.map((s) => s.propertyId)).sort()).toEqual(seq.map((s) => s.propertyId).sort());
     expect(days[0].stops.map((s) => s.propertyId)).toContain("h0");
+    // Each day holds the next homes in order: no home on a day comes before one on the day before.
+    const idx = (id: string) => Number(id.slice(1));
+    for (let i = 1; i < days.length; i++) expect(Math.min(...days[i].stops.map((s) => idx(s.propertyId)))).toBeGreaterThan(Math.max(...days[i - 1].stops.map((s) => idx(s.propertyId))));
   });
   const plan: Plan = { days: [
     { date: "2027-01-04", stops: [st("a", 38.67, -121.17, 120), st("b", 38.68, -121.16, 120)] },
@@ -52,6 +55,14 @@ describe("evening recut", () => {
   it("moves everything back on a rain day", () => {
     const r = recut(plan, new Set(["a", "b"]), none, "2027-01-04", new Set(["2027-01-05"]));
     expect(r.days[0].date).toBe("2027-01-06");
+  });
+  it("adds a new install once, even when the evening is run again", () => {
+    const n = st("n", 38.70, -121.15, 30);
+    const once = recut(plan, new Set(["a", "b"]), none, "2027-01-04", none, [n]);
+    expect(once.days.flatMap((d) => d.stops).filter((s) => s.propertyId === "n").length).toBe(1);
+    const again = recut({ days: once.days }, new Set(), none, "2027-01-04", none, [n]);
+    expect(again.days.flatMap((d) => d.stops).filter((s) => s.propertyId === "n").length).toBe(1);
+    expect(again.changed).toBe(true);
   });
   it("flags a home pushed past its date", () => {
     const p: Plan = { days: [{ date: "2027-01-04", stops: [st("a", 38.67, -121.17, 400), st("b", 38.68, -121.16, 30, { by: "2027-01-04" })] }] };
@@ -82,6 +93,9 @@ describe("reading Jobber", () => {
     expect(isInstallJob("Removal", ["Roofline seasonal lights"])).toBe(false);
     expect(isInstallJob("Permanent lighting", ["Minleon permanent lights", "Recouping existing Christmas lights"])).toBe(false);
     expect(isInstallJob("Bistro", ["Bistro lighting"])).toBe(false);
+    expect(isInstallJob("Take-down", ["Roofline seasonal lights"])).toBe(false);
+    expect(isInstallJob("Gutter repair", ["Best gutter guard brand"])).toBe(false);
+    expect(isInstallJob("Christmas Light Package", ["Better"])).toBe(true);
   });
   it("only counts an install from this season", () => {
     expect(installThisSeason([], "2027-01-02")).toBe("wait");
