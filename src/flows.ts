@@ -176,7 +176,7 @@ function agentsFor(a: Account): FlowDef[] {
        { app: "AI", title: "Text a short check that the quote came through", detail: "Once per quote and household. Skipped if anyone has already confirmed it with them." },
        { app: "AI", title: "Answer questions from what is approved", detail: "Free quotes, firm price before work, licensed and insured, the guarantee. Anything about exact price, availability, refunds or a complaint goes to the team." },
        { app: "Clock", title: "Follow up while the quote is open", detail: "No more than one message in 3 hours and never the same purpose twice in a day. Holds off for a week if they ask for time." }]),
-    f("ag_approved", "Thank you when a quote is approved", dz ? "Cal" : "Prancer", "04. Quote Approval SMS",
+    f("ag_approved", "Thank you when a quote is approved", dz ? "Dash" : "Dasher", "04. Quote Approval SMS",
       "One thank you text when a customer approves their quote. The wording is fixed, so it needs no AI.",
       { app: "Jobber", title: "A quote is approved" },
       [SAFE, { app: "GoHighLevel", title: "Text the thank you, once", detail: `"${T.approved("{first name}")}"` }]),
@@ -189,38 +189,38 @@ function agentsFor(a: Account): FlowDef[] {
       { app: "Clock", title: `Every day, ${dz ? "8pm" : "9pm"}` },
       [{ app: "GoHighLevel", title: "Read today's leads, stages and messages" }, { app: "AI", title: "Write the bottom line", detail: "What moved, what is stuck, what needs a person tomorrow." }, { app: "You", title: "Shown on the Director page" }]),
   ];
-  list.push(f("ag_details", "Quote details to a new lead", "Dash", dz ? "GoHighLevel workflow: 01A. New Web Lead (its customer text)" : "GoHighLevel workflow: 01A. Quote Requested From Website Or Internal Lead (its customer text and email)",
+  list.push(f("ag_details", "Quote details to a new lead", dz ? "Dash" : "Rudolph", dz ? "GoHighLevel workflow: 01A. New Web Lead (its customer text)" : "GoHighLevel workflow: 01A. Quote Requested From Website Or Internal Lead (its customer text and email)",
     "When a new lead comes in, they get one text with the details of the quote they asked for, and the same by email when the agent is set to send by itself. Signed as the team: the GoHighLevel one signed as Clark.",
     { app: "GoHighLevel", title: "A lead is created", detail: "Two minutes after, so its details are in place." },
     [{ app: "Filter", title: "Have their details already gone out?", detail: "From GoHighLevel, the team or the app. Then nothing is sent, so nobody gets it twice while the GoHighLevel workflow is still on." }, SAFE,
      { app: "GoHighLevel", title: "Text their quote details", detail: "Fixed wording around what they asked for. A summary with a price that is not approved is left out." },
      { app: "GoHighLevel", title: "Email the same", detail: "Only when the agent is on auto." }]));
-  list.push(f("ag_rebook", "Rebook after a cancelled or missed visit", "Dash", "New: not in GoHighLevel",
+  list.push(f("ag_rebook", "Rebook after a cancelled or missed visit", "Cal", "New: not in GoHighLevel",
     "When a customer cancels a visit or does not show, one text with the link to pick a new time. GoHighLevel's own calendar still sends its standard confirmation and reminder texts.",
     { app: "GoHighLevel", title: "A booking is cancelled or marked no show" },
     [{ app: "Filter", title: "Do they already have another visit booked?", detail: "Then nothing is sent." }, SAFE,
      { app: "GoHighLevel", title: "Text one line with the booking link", detail: "Fixed wording, signed as the team. Once per booking, and never for a visit that fell through more than two days ago." }]));
   if (!dz) list.push(
-    f("ag_requote", "Takedown: repeat quote for next season", "Dash", "New: not in GoHighLevel",
+    f("ag_requote", "Takedown: repeat quote for next season", "Dasher", "New: not in GoHighLevel",
       "When a takedown is closed, the customer gets the same display quoted for next Christmas at the same price, with a $100 deposit to hold their place. It goes by text and email. On approve, the draft waits in Jobber for a person to send it.",
       { app: "Jobber", title: "A takedown task or visit is closed", detail: "From the first takedown day (January 2). Once per customer per season." },
       [{ app: "Jobber", title: "Find this season's Christmas job", detail: "Stops if there is none with a price, or if they already have a quote for next season." }, SAFE,
        { app: "Jobber", title: "Make the repeat quote with a $100 deposit", detail: "The same lines and prices as this season's job." },
        { app: "GoHighLevel", title: "Text and email the quote link", detail: "Fixed wording, signed as the team. Once only." }]));
   if (!dz) list.push(
-    f("ag_resend", "August: resend the January quotes", "Dash", "New: not in GoHighLevel",
+    f("ag_resend", "August: resend the January quotes", "Dasher", "New: not in GoHighLevel",
       "What Clark did by hand every August. Repeat customers who have not taken their January quote get it again on August 2, then a check in on Aug 23, Sep 13, Oct 4, Oct 25 and Nov 15. Nothing after Thanksgiving. Each customer stops as soon as they book, say no, or the quote is no longer waiting.",
       { app: "Clock", title: "August 2 to Thanksgiving, 5pm to 8pm Pacific" },
       [{ app: "Jobber", title: "Christmas quotes made January to July that are still waiting", detail: "Skips anyone who took another Christmas quote or has a Christmas job booked this year." }, SAFE,
        { app: "GoHighLevel", title: "August 2: the quote link again", detail: "Fixed wording, signed as the team." },
        { app: "AI", title: "Then five check ins, three weeks apart", detail: "Written fresh from the conversation, with the quote link. No price and no install date. A missed one is never sent late." }]));
   if (dz) list.push(
-    f("ag_upgrade", "Upgrades they left, 60 days on", "Dash", "New: not in GoHighLevel",
+    f("ag_upgrade", "Upgrades they left, 60 days on", "Sunny", "New: not in GoHighLevel",
       "When a customer approves a report card quote but leaves some of the upgrades, one text 60 days later asks about what they left. Written fresh from what the crew saw on their house. Once only.",
       { app: "Clock", title: "60 days after a report card quote is approved" },
       [{ app: "Jobber", title: "Which upgrades did they leave?", detail: "Stops if they took everything, or if anything has been quoted or booked since." }, SAFE,
        { app: "AI", title: "Text one check in about what they left", detail: "Names the upgrade and what the crew saw. No price and no date. Never a second one." }]),
-    f("ag_clean", "Six month clean reminder", "Dash", "New: not in GoHighLevel",
+    f("ag_clean", "Six month clean reminder", "Sunny", "New: not in GoHighLevel",
       "Six months after a clean, one text to say it is about due again. Only for customers who have had nothing done or booked since and are not on a repeating plan.",
       { app: "Clock", title: "Six months after a clean is finished" },
       [{ app: "Jobber", title: "Has anything happened since?", detail: "Stops if a later job is done or booked, they are on a repeating plan, or they have an open quote." }, SAFE,

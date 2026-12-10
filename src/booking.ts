@@ -2,6 +2,8 @@ import { sb } from "./db";
 import { credsFor, ghlRaw } from "./ghl";
 import { STAGES, planLost, type Plan } from "./flows";
 import type { Account, Env } from "./types";
+import { CONSULT, pickOffer, whenPacific } from "./consult";
+export { whenPacific };
 
 /**
  * Walkthrough and consultation bookings, read from the GoHighLevel calendars themselves. This replaces the two GoHighLevel
@@ -12,10 +14,7 @@ import type { Account, Env } from "./types";
  */
 export const CLARK_USER = "hfwlso27OslzgAPY8lm1";
 /** The public booking page of Clark's calendar in each company. The only link a rebook text may carry. */
-export const BOOKING_LINK: Record<Account, string> = {
-  dunzo: "https://api.leadconnectorhq.com/widget/bookings/dunzo-gutters-appointment",
-  lights: "https://api.leadconnectorhq.com/widget/bookings/virtual-walkthroughs",
-};
+export const BOOKING_LINK: Record<Account, string> = { dunzo: CONSULT.dunzo.link, lights: CONSULT.lights.link };
 export const VISIT_WORD: Record<Account, string> = { dunzo: "appointment", lights: "walkthrough" };
 export const OFF_TAG = { cancelled: "appointment cancelled", noshow: "no show" } as const;
 
@@ -47,15 +46,6 @@ export async function bookingEvents(env: Env, a: Account, fromMs: number, toMs: 
     out.push(...(d.events ?? []).map((e) => ({ ...e, calendarName: cal.name })));
   }
   return out;
-}
-
-/** "Tue, Dec 9 at 2:00 PM", in Sacramento time. Pure. */
-export function whenPacific(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" }).format(d);
-  const time = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" }).format(d);
-  return `${day} at ${time}`;
 }
 
 const who = (e: CalEvent) => { const f = e.appointmentMeta?.defaultFormDetails; return { name: [f?.firstName, f?.lastName].filter(Boolean).join(" ").trim() || (e.title ?? "").trim() || "A customer", phone: f?.phone, email: f?.email }; };
@@ -186,4 +176,41 @@ export async function watchBookings(env: Env, now = Date.now()): Promise<{ seen:
     else await sb(env, "POST", "library", { company: "all", kind: "bookingstate", body: { since: started } }, "return=minimal");
   }
   return { seen, errors };
+}
+
+// ---------- Booking a consult with Clark ----------
+
+/** Clark's open times on the company's consult calendar over the next month, as GoHighLevel gives them (ISO, Pacific). */
+export async function freeSlots(env: Env, a: Account, now = Date.now(), days = 31): Promise<string[]> {
+  const c = credsFor(env, a);
+  const d = await ghlRaw<Record<string, { slots?: string[] } | string>>(c, "GET", `/calendars/${CONSULT[a].calendarId}/free-slots?startDate=${now}&endDate=${now + days * 86_400_000}&timezone=America/Los_Angeles`);
+  return Object.values(d).flatMap((v) => (typeof v === "object" && v && Array.isArray(v.slots) ? v.slots : []));
+}
+
+/** The few times worth offering a customer by text. Never throws: no times just means the link is sent instead. */
+export async function consultOffer(env: Env, a: Account, now = Date.now()): Promise<string[]> {
+  return pickOffer(await freeSlots(env, a, now).catch(() => []), now);
+}
+
+/**
+ * Books the time a customer picked on Clark's calendar. Checks first that the time is still free and that they have no
+ * other visit coming up. GoHighLevel sends its own confirmation; the booking watcher then does the stage, tags and Jobber note.
+ */
+export async function bookConsult(env: Env, a: Account, contactId: string, slot: string, name: string, now = Date.now()): Promise<{ ok: boolean; why: string; id?: string }> {
+  const c = credsFor(env, a), cal = CONSULT[a];
+  const start = Date.parse(slot);
+  if (!isFinite(start) || start < now + 30 * 60_000) return { ok: false, why: "the time has passed" };
+  const free = await freeSlots(env, a, now).catch(() => null);
+  if (!free) return { ok: false, why: "the calendar could not be read" };
+  if (!free.some((s) => Date.parse(s) === start)) return { ok: false, why: "the time is no longer free" };
+  const events = await bookingEvents(env, a, now - 86_400_000, now + 180 * 86_400_000).catch(() => null);
+  if (events && hasAnother(events, contactId, "", now)) return { ok: false, why: "they already have a visit booked" };
+  try {
+    const r = await ghlRaw<{ id?: string; appointment?: { id?: string } }>(c, "POST", "/calendars/events/appointments", {
+      calendarId: cal.calendarId, locationId: c.locationId, contactId, assignedUserId: CLARK_USER,
+      startTime: slot, endTime: new Date(start + cal.minutes * 60_000).toISOString(),
+      title: `${name} (${cal.what}, booked by text)`, appointmentStatus: "confirmed", toNotify: true,
+    });
+    return { ok: true, why: `booked for ${whenPacific(slot)}`, id: r.id ?? r.appointment?.id };
+  } catch (e) { return { ok: false, why: `the calendar said no: ${(e as Error).message.slice(0, 140)}` }; }
 }

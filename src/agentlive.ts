@@ -1,4 +1,5 @@
 import { runAgent } from "./agents";
+import { CONSULT, consultBlock, consultFallback, offerLabels, takeBooking, wantsConsult, whenPacific } from "./consult";
 import { plainPunctuation, replyProblems } from "./bot";
 import { alertTeam } from "./convo";
 import { sb } from "./db";
@@ -46,7 +47,7 @@ export const agentMode = (env: Env, key: string): AgentMode => agentModes((env a
 const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
 const FACTS: Record<Account, string> = {
   dunzo: "FACTS YOU MAY USE, and no others: quotes and inspections are free, the price is firm before any work begins, the team is licensed and insured, and the work has a 30 day guarantee.",
-  lights: "State no facts about price, timing, availability or guarantees. If they need one, say the team will come back to them.",
+  lights: "State no facts about price, timing, availability or guarantees. If they need one, say the team will come back to them. The one exception is Clark's open times for a walkthrough, when they are given under CLARK'S CALENDAR.",
 };
 const DAY = 86_400_000, HOUR = 3_600_000;
 const enc = encodeURIComponent;
@@ -94,9 +95,10 @@ async function had(env: Env, contactId: string, kind: string, days: number): Pro
 }
 
 /** Puts a text in the queue: waiting on Approvals, or approved to send, by the agent's switch. */
-async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false): Promise<string> {
+async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false, out?: { id?: string }): Promise<string> {
   const approve = force || mode !== "auto";
-  await sb(env, "POST", "messages", { account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, "return=minimal");
+  const made = await sb<{ id: string }[]>(env, "POST", "messages", { account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, out ? "return=representation" : "return=minimal");
+  if (out) out.id = made?.[0]?.id;
   return approve ? "it is waiting on Approvals" : "it sends in the next few minutes";
 }
 
@@ -108,7 +110,7 @@ async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
   return all.slice(-25).map((n) => `${(n.dateAdded ?? "").slice(0, 10)}: ${(n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500)}`);
 }
 
-async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = [], why?: { skip?: boolean }): Promise<string | null> {
+async function writeText(env: Env, a: Account, situation: string, history: string[], notes: string[] = [], why?: { skip?: boolean; book?: string }, consult?: { block: string; offer: string[] }): Promise<string | null> {
   const pb = await livePlaybook(env, a).catch(() => null);
   // What they are talking about, matched against every page on the website, so the answer is as good as the team's.
   const site = await siteBlock(env, a, [situation.replace(/^SITUATION:/, ""), ...history.slice(-6)].join(" ")).catch(() => ({ text: "", links: [] as string[] }));
@@ -123,12 +125,17 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
     "YOUR JOB is to help this customer get to yes, the way our best salesperson would (owner, 2026-12-09). Clear up whatever is holding them back: answer the real question behind what they said, compare options honestly when they are weighing them up, show proof (a real job, a guide on our website), make the next step feel easy, and when they are ready, tell them how to go ahead. Warm and helpful, never pushy, and never make anything up: only mention what they, the notes or the website actually said, and never add a detail or worry of your own.",
     "FIXED RULES: one text, one to three short sentences, under 300 characters not counting a link. Answer what they actually asked, properly, the way someone on the team who knows the work would. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work: if they ask when, say honestly how booking works and that the team will confirm their day. At most one link, copied exactly from FROM OUR WEBSITE or PAGES YOU MAY LINK, and only when it genuinely helps; put it at the end on its own. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
+    // Clark's calendar, when they want to talk with Clark (owner, 2026-12-10). Its link and its offered times are allowed.
+    consult?.block ?? "",
   ].filter(Boolean).join("\n");
   const raw = await runAgent(env, { name: "dash", system, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) { if (why) why.skip = true; return null; }
-  const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
+  const picked = takeBooking(raw.trim(), consult?.offer ?? []);
+  const text = plainPunctuation(picked.text.replace(/^["'\s]+|["'\s]+$/g, ""));
   const len = text.replace(/https?:\/\/\S+/g, "").trim().length;
-  return replyProblems(text, site.links).length || len > 360 || !text ? null : text;
+  const ok = !replyProblems(text, consult ? [...site.links, CONSULT[a].link] : site.links, offerLabels(consult?.offer ?? [])).length && len <= 360 && !!text;
+  if (ok && picked.slot && why) why.book = picked.slot;
+  return ok ? text : null;
 }
 
 // ---------- Photos ----------
@@ -397,8 +404,24 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       if (!stop && seg === "followup:answer" && th.some((x) => x.direction === "outbound" && at(x) > made)) stop = "someone on the team already answered them";
       if (!stop && seg === "followup:answer" && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";
       if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); res.skipped++; continue; }
-      await sendSms(c, m.contact_id, m.body);
-      await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString() }, "return=minimal");
+      let text = m.body;
+      // An answer that books a consult with Clark: book the time first. If it cannot be booked, they get the link instead.
+      if (seg === "followup:answer") {
+        const [pick] = await sb<{ id: number; body: { slot: string } }[]>(env, "GET", `library?kind=eq.consultpick&body->>msg=eq.${m.id}&select=id,body&limit=1`);
+        if (pick) {
+          const r = await (await import("./booking")).bookConsult(env, m.account, m.contact_id, pick.body.slot, fullName(ct));
+          await sb(env, "PATCH", `library?id=eq.${pick.id}`, { body: { ...pick.body, msg: m.id, result: r } }, "return=minimal").catch(() => undefined);
+          if (r.ok) {
+            await addNote(c, m.contact_id, `${OUR_NOTE_PREFIX}Booked ${CONSULT[m.account].what} by text for ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
+            await alertTeam(env, `Consult booked with Clark: ${fullName(ct)} (${NAME[m.account]}), ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
+          } else {
+            text = consultFallback(m.account, ct.firstName);
+            await alertTeam(env, `${fullName(ct)} (${NAME[m.account]}) picked ${whenPacific(pick.body.slot)} with Clark but it was not booked (${r.why}). They were sent the booking link.`).catch(() => undefined);
+          }
+        }
+      }
+      await sendSms(c, m.contact_id, text);
+      await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "sent", sent_at: new Date().toISOString(), ...(text !== m.body ? { body: text } : {}) }, "return=minimal");
       res.sent++;
       // The polite no was approved by a person: now mark the lead the way the GoHighLevel agent did.
       if (seg === "photos:ghost") {
@@ -685,11 +708,26 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
   const reaction = /^(liked|loved|laughed at|emphasized|disliked) \u201c|^(liked|loved|laughed at|emphasized|disliked) "/i.test(body.trim());
   if (!why && !reaction && mode !== "off") {
     const what = body === "[sent a photo or attachment]" ? "They sent a photo with no words." : "";
-    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). ${what} Nobody on the team has answered yet, so you answer now, the way the best person on our team would: read everything, deal with what they actually said or asked, properly and specifically, and move things forward. If it is a concern or a problem with work we did, take it seriously, show you understand exactly what they described, and tell them what happens next (the team will look at it and come back to them). If they ask for something you cannot give in a text (an exact price that is not on the approved list, a firm date, a change to the quote, a refund), say so honestly, give what you can, and tell them the team will confirm it with them today. Only if their message is just a thanks or ok and needs nothing back, reply with exactly SKIP.`, lines(await thread(c, contactId)).concat(`CUSTOMER: ${body.slice(0, 600)}`).slice(-30), await notesFor(c, contactId)).catch(() => null);
+    const th = await thread(c, contactId);
+    // They want to talk with Clark, a consult or a walkthrough: the writer gets his calendar (link and open times).
+    const recent = th.slice(-4).map((m) => ({ role: m.direction === "inbound" ? "user" as const : "assistant" as const, content: m.body ?? "" }));
+    let consult: { block: string; offer: string[] } | undefined;
+    if (wantsConsult(body, recent)) {
+      const offer = await (await import("./booking")).consultOffer(env, a);
+      consult = { block: consultBlock(a, offer), offer };
+    }
+    const w: { skip?: boolean; book?: string } = {};
+    const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} ${where} and just wrote to us (their message is the last line of the conversation). ${what} Nobody on the team has answered yet, so you answer now, the way the best person on our team would: read everything, deal with what they actually said or asked, properly and specifically, and move things forward. If it is a concern or a problem with work we did, take it seriously, show you understand exactly what they described, and tell them what happens next (the team will look at it and come back to them). If they ask for something you cannot give in a text (an exact price that is not on the approved list, a firm date, a change to the quote, a refund), say so honestly, give what you can, and tell them the team will confirm it with them today. Only if their message is just a thanks or ok and needs nothing back, reply with exactly SKIP.`, lines(th).concat(`CUSTOMER: ${body.slice(0, 600)}`).slice(-30), await notesFor(c, contactId), w, consult).catch(() => null);
     const plainOk = /^\s*(ok(ay)?|k|thanks?( you)?|thank you|ty|great|perfect|sounds good|cool|👍)[.!\s]*$/i.test(body);
     // A message that needs an answer always gets one: if the writer could not write a safe reply, a short holding reply goes instead.
     const send = text ?? (plainOk ? null : `Thanks ${ct.firstName?.trim() || "for your message"}, we have got this and someone from the team will come back to you shortly. The ${NAME[a]} team`);
-    if (send) { await queue(env, a, ct, "followup:answer", send, mode); drafted = true; }
+    if (send) {
+      const q: { id?: string } = {};
+      await queue(env, a, ct, "followup:answer", send, mode, false, q);
+      drafted = true;
+      // The time they picked is booked when this answer actually goes (after the 5 minute wait, or once approved), never before.
+      if (text && w.book && q.id) await sb(env, "POST", "library", { company: a, kind: "consultpick", body: { msg: q.id, contactId, slot: w.book } }, "return=minimal");
+    }
   }
   await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}".${why ? ` No reply from the app: ${why}.` : drafted ? (mode === "auto" ? " The app answers in 5 minutes unless one of you does first." : " A reply is drafted on Approvals.") : " Over to you."}`);
   return true;
