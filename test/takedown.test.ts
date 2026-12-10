@@ -72,3 +72,13 @@ describe("bistro lighting", () => {
     expect(bistroNotBefore(2026)).toBe("2027-03-01");
   });
 });
+
+import { hhmm, removalJob } from "../src/takedown";
+describe("booking the takedown plan", () => {
+  it("makes a Removal job on the planned day and time, team not notified", () => {
+    expect(hhmm(462)).toBe("07:42:00");
+    const j = removalJob({ client: "A", clientId: "c", propertyId: "p", startMin: 462, min: 45 }, "2027-01-02");
+    expect(j).toMatchObject({ propertyId: "p", title: "Removal", timeframe: { startAt: "2027-01-02" }, scheduling: { createVisits: true, notifyTeam: false, startTime: "07:42:00", endTime: "08:27:00" } });
+    expect(j.lineItems[0]).toMatchObject({ name: "Removal", unitPrice: 0 });
+  });
+});

@@ -235,3 +235,50 @@ export async function bringFromLights(env: Env, who: { phone: string | null; nam
   if (!made?.clientProperties.nodes[0]) throw new Error("Jobber would not make the client: " + cc.clientCreate.userErrors.map((e) => e.message).join("; ").slice(0, 160));
   return { clientId: made.id, propertyId: made.clientProperties.nodes[0].id, made: true, name: made.name };
 }
+
+// ---------- 4. Booking the takedown plan into Jobber (owner, 2026-12-10) ----------
+/**
+ * Puts the saved takedown plan into Santa's Lights' Jobber the way last season's were made: one job per home titled
+ * "Removal", one $0 line, one visit on the planned day at the planned time. The team is not notified and nothing goes
+ * to the customer from here. Once per home: what was made is kept by property (library kind tdbooked), so running it
+ * again only makes what is missing. Jobber's own visit reminders are a Jobber setting the app cannot see or change.
+ */
+export interface TdStop { client: string; clientId: string; propertyId: string; startMin: number; min: number; street?: string }
+/** Wall clock HH:MM:SS from minutes after midnight. Pure. */
+export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
+/** The jobCreate input for one stop on one day. Pure. */
+export function removalJob(s: TdStop, date: string) {
+  return {
+    propertyId: s.propertyId, title: "Removal",
+    invoicing: { invoicingType: "FIXED_PRICE", invoicingSchedule: "ON_COMPLETION" },
+    timeframe: { startAt: date, durationUnits: "DAYS", durationValue: 1 },
+    scheduling: { createVisits: true, notifyTeam: false, startTime: hhmm(s.startMin), endTime: hhmm(Math.min(s.startMin + Math.max(15, s.min), 23 * 60 + 59)) },
+    lineItems: [{ name: "Removal", quantity: 1, unitPrice: 0, saveToProductsAndServices: false }],
+  };
+}
+type Booked = Record<string, { id: string; number: number; date: string }>;
+export async function bookTakedowns(env: Env, max = 15, dry = false): Promise<{ made: { client: string; date: string; job?: number }[]; already: number; left: number; errors: string[] }> {
+  const [row] = await sb<{ body: { days: { date: string; stops: TdStop[] }[] } }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=body&order=id.desc&limit=1");
+  if (!row) throw new Error("no takedown plan saved");
+  const [bk] = await sb<{ id: number; body: Booked }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
+  const booked: Booked = bk?.body ?? {};
+  let bid = bk?.id ?? null;
+  const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date })));
+  const todo = all.filter((x) => !booked[x.s.propertyId]);
+  const out = { made: [] as { client: string; date: string; job?: number }[], already: all.length - todo.length, left: 0, errors: [] as string[] };
+  for (const { s, date } of todo.slice(0, max)) {
+    if (dry) { out.made.push({ client: s.client, date }); continue; }
+    try {
+      const r = await gql<{ jobCreate: { job: { id: string; jobNumber: number } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($i: JobCreateAttributes!) { jobCreate(input: $i) { job { id jobNumber } userErrors { message } } }`, { i: removalJob(s, date) });
+      if (!r.jobCreate.job) { out.errors.push(`${s.client}: ${r.jobCreate.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
+      booked[s.propertyId] = { id: r.jobCreate.job.id, number: r.jobCreate.job.jobNumber, date };
+      out.made.push({ client: s.client, date, job: r.jobCreate.job.jobNumber });
+      // Saved after every job, so a run cut short never makes the same job twice.
+      if (bid) await sb(env, "PATCH", `library?id=eq.${bid}`, { body: booked }, "return=minimal");
+      else bid = (await sb<{ id: number }[]>(env, "POST", "library", { kind: "tdbooked", company: "lights", body: booked }, "return=representation"))[0]?.id ?? null;
+    } catch (e) { out.errors.push(`${s.client}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  out.left = all.filter((x) => !booked[x.s.propertyId]).length - (dry ? Math.min(max, todo.length) : 0);
+  return out;
+}

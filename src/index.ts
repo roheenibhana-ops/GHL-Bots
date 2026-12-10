@@ -1026,6 +1026,11 @@ export default {
       await sb(env, "POST", "library", { kind: "tdplan", company: "lights", body: { ...b.plan, at: new Date().toISOString() } }, "return=minimal");
       return json({ saved: b.plan!.days!.length });
     }
+    if (url.pathname === "/admin/takedown/book" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean };
+      try { return json(await (await import("./takedown")).bookTakedowns(env, Math.min(20, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string; reverse?: boolean };
