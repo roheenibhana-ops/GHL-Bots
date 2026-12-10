@@ -1051,6 +1051,11 @@ export default {
       const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean };
       try { return json(await (await import("./takedown")).noInvoiceTakedowns(env, Math.min(20, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    if (url.pathname === "/admin/takedown/close-old" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean };
+      try { return json(await (await import("./takedown")).closeOldRemovals(env, Math.min(15, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string; reverse?: boolean };

@@ -432,3 +432,29 @@ export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promi
   await sb(env, "PATCH", `library?id=eq.${bk.id}`, { body: bk.body }, "return=minimal");
   return out;
 }
+
+/** Last season's takedown jobs still open in Jobber ($0, titled Removal, before this season's bookings): closed so they go to Archived. */
+export async function closeOldRemovals(env: Env, max = 10, dry = true, before = 1063): Promise<{ closed: { job: number; was: string }[]; left: number; errors: string[] }> {
+  const out = { closed: [] as { job: number; was: string }[], left: 0, errors: [] as string[] };
+  const open: { id: string; jobNumber: number; jobStatus: string }[] = [];
+  let after: string | null = null;
+  for (let p = 0; p < 8; p++) {
+    const r: { jobs: { nodes: { id: string; jobNumber: number; title: string | null; total: number; jobStatus: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, "lights",
+      `query($a: String) { jobs(first: 50, after: $a, searchTerm: "Removal") { nodes { id jobNumber title total jobStatus } pageInfo { hasNextPage endCursor } } }`, { a: after });
+    for (const j of r.jobs.nodes) if (j.jobNumber < before && j.title === "Removal" && Number(j.total) === 0 && j.jobStatus !== "archived") open.push(j);
+    if (!r.jobs.pageInfo.hasNextPage) break;
+    after = r.jobs.pageInfo.endCursor;
+  }
+  open.sort((a, b) => a.jobNumber - b.jobNumber);
+  for (const j of open.slice(0, max)) {
+    if (dry) { out.closed.push({ job: j.jobNumber, was: j.jobStatus }); continue; }
+    try {
+      const c = await gql<{ jobClose: { job: { jobStatus: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($id: EncodedId!, $i: JobCloseInput!) { jobClose(jobId: $id, input: $i) { job { jobStatus } userErrors { message } } }`, { id: j.id, i: { modifyIncompleteVisitsBy: "COMPLETE_PAST_DESTROY_FUTURE" } });
+      if (!c.jobClose.job) { out.errors.push(`#${j.jobNumber}: ${c.jobClose.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
+      out.closed.push({ job: j.jobNumber, was: j.jobStatus });
+    } catch (e) { out.errors.push(`#${j.jobNumber}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  out.left = open.length - (dry ? 0 : out.closed.length);
+  return out;
+}
