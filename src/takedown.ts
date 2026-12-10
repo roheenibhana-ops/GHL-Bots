@@ -333,3 +333,35 @@ export async function moveTakedowns(env: Env, max = 12, dry = true): Promise<{ m
   out.left = all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; }).length;
   return out;
 }
+
+// Puts the named crew on every booked takedown visit. Only the assignment changes; the app sends nothing.
+type Booked3 = Record<string, { id: string; number: number; date: string; start?: number; crew?: string }>;
+export async function assignTakedowns(env: Env, userIds: string[], max = 12, dry = true): Promise<{ assigned: { client: string; job: number }[]; same: number; left: number; errors: string[] }> {
+  if (!userIds.length) throw new Error("no crew given");
+  const crew = [...userIds].sort().join(",");
+  const [bk] = await sb<{ id: number; body: Booked3 }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
+  if (!bk) throw new Error("nothing booked yet");
+  const booked = bk.body;
+  const keys = Object.keys(booked).sort((a, b) => (booked[a].date + String(booked[a].start ?? 0).padStart(4, "0")).localeCompare(booked[b].date + String(booked[b].start ?? 0).padStart(4, "0")));
+  const todo = keys.filter((k) => booked[k].crew !== crew);
+  const out = { assigned: [] as { client: string; job: number }[], same: keys.length - todo.length, left: 0, errors: [] as string[] };
+  for (const k of todo.slice(0, max)) {
+    const b = booked[k];
+    try {
+      const r = await gql<{ job: { client: { name: string } | null; visits: { nodes: { id: string; completedAt: string | null }[] } } | null }>(env, "lights",
+        `query($id: EncodedId!) { job(id: $id) { client { name } visits(first: 5) { nodes { id completedAt } } } }`, { id: b.id });
+      const v = (r.job?.visits.nodes ?? []).filter((n) => !n.completedAt);
+      const name = r.job?.client?.name ?? `#${b.number}`;
+      if (v.length !== 1) { out.errors.push(`${name} (#${b.number}): ${v.length} open visits, left alone`); continue; }
+      if (dry) { out.assigned.push({ client: name, job: b.number }); continue; }
+      const m = await gql<{ visitEditAssignedUsers: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($id: EncodedId!, $i: VisitEditAssignedUsersInput!) { visitEditAssignedUsers(visitId: $id, input: $i) { visit { id } userErrors { message } } }`, { id: v[0].id, i: { assignedUserIds: userIds } });
+      if (!m.visitEditAssignedUsers.visit) { out.errors.push(`${name} (#${b.number}): ${m.visitEditAssignedUsers.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
+      booked[k] = { ...b, crew };
+      await sb(env, "PATCH", `library?id=eq.${bk.id}`, { body: booked }, "return=minimal");
+      out.assigned.push({ client: name, job: b.number });
+    } catch (e) { out.errors.push(`#${b.number}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  out.left = keys.filter((k) => booked[k].crew !== crew).length;
+  return out;
+}
