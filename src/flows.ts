@@ -207,6 +207,13 @@ function agentsFor(a: Account): FlowDef[] {
       [{ app: "Jobber", title: "Find this season's Christmas job", detail: "Stops if there is none with a price, or if they already have a quote for next season." }, SAFE,
        { app: "Jobber", title: "Make the repeat quote with a $100 deposit", detail: "The same lines and prices as this season's job." },
        { app: "GoHighLevel", title: "Text and email the quote link", detail: "Fixed wording, signed as the team. Once only." }]));
+  if (!dz) list.push(
+    f("ag_resend", "August: resend the January quotes", "Dash", "New: not in GoHighLevel",
+      "What Clark did by hand every August. Repeat customers who have not taken their January quote get it again on August 2, then a check in on Aug 23, Sep 13, Oct 4, Oct 25 and Nov 15. Nothing after Thanksgiving. Each customer stops as soon as they book, say no, or the quote is no longer waiting.",
+      { app: "Clock", title: "August 2 to Thanksgiving, 5pm to 8pm Pacific" },
+      [{ app: "Jobber", title: "Christmas quotes made January to July that are still waiting", detail: "Skips anyone who took another Christmas quote or has a Christmas job booked this year." }, SAFE,
+       { app: "GoHighLevel", title: "August 2: the quote link again", detail: "Fixed wording, signed as the team." },
+       { app: "AI", title: "Then five check ins, three weeks apart", detail: "Written fresh from the conversation, with the quote link. No price and no install date. A missed one is never sent late." }]));
   if (dz) list.push(
     f("ag_upgrade", "Upgrades they left, 60 days on", "Dash", "New: not in GoHighLevel",
       "When a customer approves a report card quote but leaves some of the upgrades, one text 60 days later asks about what they left. Written fresh from what the crew saw on their house. Once only.",
