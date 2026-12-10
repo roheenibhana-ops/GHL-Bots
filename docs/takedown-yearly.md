@@ -7,11 +7,11 @@ Do this every December for the January takedowns. It was first done this way for
 - Each takedown is a **$0 job in Jobber titled "Removal"**, one per home, with one visit. Never tasks, and never a visit added to the original install job (that would reopen paid, archived jobs).
 - Every takedown job is set to **"Don't remind me to invoice"** (invoicing schedule NEVER). No invoices, no payment requests, nothing to QuickBooks.
 - The **first removal each day starts at 7am** (the crew leaves the shop in time to be there), there is a **30 minute lunch gap around noon**, and the **last removal is done by 4pm**; the drive back is after that. The goal is as many homes as fit by 4pm. The times are a guide: the crew is ahead on some homes and behind on others and it evens out (Clark, 2026-12-10). `ONSITE=1` in the planner does all of this.
-- Clark's Jobber **visit reminder is on** (text 1 day before at 5pm), so customers get a text the evening before with the visit time. Check with him before Jan 1 whether he wants it on for takedowns.
+- Clark's Jobber **visit reminder stays on** for takedowns (text 1 day before at 5pm): customers must know the crew is coming to take the lights down (Clark, 2026-12-10). Do not ask about switching it off. It shows the visit time, so the visits must be at the planned times before the first reminder goes out.
 - The crew uses the visit as normal: "on my way" texts and start/stop timers.
 - Each evening from 7pm Pacific the app closes that day's finished takedown jobs, so they go to **Archived**, not Action Required or Requires invoicing.
 - Takedown jobs never go to **GoHighLevel** (it is the CRM, a takedown is just work) and the **scoreboard** ignores them. Both filter on a $0 job titled Removal, takedown or take down.
-- Nothing is texted or emailed to customers or the crew about the schedule unless Clark asks. Jobber's own client visit reminders are Clark's setting (Settings, Client notifications): remind him to check it.
+- The app itself texts and emails nothing about the schedule unless Clark asks. Jobber's own visit reminder (above) is what tells each customer.
 
 ## Steps
 
