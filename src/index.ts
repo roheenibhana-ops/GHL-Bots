@@ -1226,7 +1226,7 @@ export default {
       // Santa's Lights takedowns closed in Jobber, read on a run of their own (nothing is read before the first takedown day).
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 6) { const t = await (await import("./takedown")).watchTakedowns(env).catch(() => null); if (t?.seen) return; }
       // The crew closes takedown jobs themselves, as at Dunzo (Clark, 2026-12-10): the app never closes them.
-      // From 6pm Pacific: what closed and what is still open, and the rest of the takedown schedule moved to match (one step a minute).
+      // From 4:40pm Pacific (before Jobber's 5pm reminders): what closed and what is still open, and the rest of the takedown schedule moved to match (one step a minute).
       if (await (await import("./tdadjust")).adjustTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;

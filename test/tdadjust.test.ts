@@ -104,3 +104,12 @@ describe("reading Jobber", () => {
     expect(installThisSeason([{ startAt: null, completedAt: null }], "2027-01-02")).toBe("wait");
   });
 });
+
+import { adjustAt } from "../src/tdadjust";
+describe("evening start time", () => {
+  it("starts at 4:40pm unless set", () => {
+    expect(adjustAt({} as never)).toBe(16 * 60 + 40);
+    expect(adjustAt({ TAKEDOWN_ADJUST_AT: "16:30" } as never)).toBe(16 * 60 + 30);
+    expect(adjustAt({ TAKEDOWN_ADJUST_AT: "3:00" } as never)).toBe(16 * 60 + 40);
+  });
+});

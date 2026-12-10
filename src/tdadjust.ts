@@ -1,6 +1,6 @@
 // Santa's Lights takedowns: the schedule kept true every evening (Clark, 2026-12-10).
 //
-// Every day from 6pm Pacific the app reads which takedown jobs the crew closed in Jobber and which are still open, and
+// Every day from 4:40pm Pacific (done before Jobber's 5pm reminders go out) the app reads which takedown jobs the crew closed in Jobber and which are still open, and
 // recuts the rest of the schedule from the next working day in the same area order: what was left over today goes first
 // tomorrow (the crew is still in that area), extra work done today moves everything up, and a rain or sick day moves
 // everything back. The order of the areas is never changed, so the crew never goes back to an area it has finished.
@@ -232,12 +232,13 @@ export function newStop(j: NewJob, plan: Plan): Stop | null {
 type State = { day: string; step: "look" | "plan" | "book" | "assign" | "move" | "tell" | "done"; since: string; done: string[]; gone: string[]; pending: string[]; skip: number[];
   added?: Stop[]; note?: string; moved?: number; fails?: number; lastLeft?: number };
 const pacific = (now: number) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), minute: Number(p.minute) };
 };
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
 export const daysOff = (env: Env) => new Set((E(env).TAKEDOWN_DAYS_OFF ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)));
-export const adjustHour = (env: Env) => { const h = Number(E(env).TAKEDOWN_ADJUST_HOUR ?? "18"); return h >= 12 && h <= 22 ? h : 18; };
+/** Minutes after midnight Pacific when the evening run starts: 4:40pm, so tomorrow's visits are right before Jobber's 5pm reminder (Roheeni, 2026-12-10). */
+export const adjustAt = (env: Env) => { const m = /^(\d{1,2}):(\d{2})$/.exec((E(env).TAKEDOWN_ADJUST_AT ?? "").trim()); const v = m ? Number(m[1]) * 60 + Number(m[2]) : 16 * 60 + 40; return v >= 12 * 60 && v <= 22 * 60 ? v : 16 * 60 + 40; };
 
 async function loadPlan(env: Env) {
   const [row] = await sb<{ id: number; body: Plan }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=id,body&order=id.desc&limit=1");
@@ -286,8 +287,8 @@ export async function adjustTick(env: Env, now = Date.now()): Promise<boolean> {
 }
 async function adjustStep(env: Env, now: number): Promise<boolean> {
   if ((E(env).TAKEDOWN_ADJUST ?? "on") === "off") return false;
-  const { date: today, hour } = pacific(now);
-  if (hour < adjustHour(env) || hour >= 23) return false;
+  const { date: today, hour, minute } = pacific(now);
+  if (hour * 60 + minute < adjustAt(env) || hour >= 23) return false;
   const from = takedownFrom(env);
   // From a month before the first takedown day (new installs are still going in) until the plan is finished.
   if (today < addDays(from, -30)) return false;
