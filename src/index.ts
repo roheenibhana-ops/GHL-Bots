@@ -1033,8 +1033,8 @@ export default {
     }
     if (url.pathname === "/admin/takedown/move" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean };
-      try { return json(await (await import("./takedown")).moveTakedowns(env, Math.min(15, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+      const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean; verify?: boolean; skip?: number };
+      try { return json(await (await import("./takedown")).moveTakedowns(env, Math.min(b.verify ? 40 : 15, Math.max(1, b.max ?? 1)), b.dry !== false, !!b.verify, Math.max(0, b.skip ?? 0))); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
     if (url.pathname === "/admin/takedown/assign" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);

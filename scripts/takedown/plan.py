@@ -5,7 +5,12 @@ HOA = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {} # zip -> {"name"
 import os
 START = dt.date.fromisoformat(os.environ['START'])  # the first takedown day, the TAKEDOWN_FROM setting
 import os
-CREWS = 1; DAYMIN = int(os.environ.get("DAYMIN", "480")); STARTMIN = 7*60; MAXKM = 20; SPEED = 40; ROAD = 1.3
+CREWS = 1; DAYMIN = int(os.environ.get("DAYMIN", "480")); STARTMIN = 7*60;
+# ONSITE=1: the day is timed at the houses, not shop to shop (Clark, 2026-12-10): the first removal starts at 7am, the last one
+# finishes by ENDMIN (4pm), and there is a LUNCH minute break once it is past LUNCHAT. DAYMIN is then the minutes from the first
+# house to the end of the last one, lunch included. The drives out and back sit outside it.
+ONSITE = bool(os.environ.get("ONSITE")); LUNCH = int(os.environ.get("LUNCH", "60")); LUNCHAT = int(os.environ.get("LUNCHAT", str(11*60+30)))
+MAXKM = 20; SPEED = 40; ROAD = 1.3
 EAST_SAC = (38.5700, -121.4530)  # East Sacramento (McKinley Park)
 SHOP = (38.59792, -121.26121)  # 11440 Sunrise Gold Cir, Rancho Cordova
 def km(a, b):
@@ -18,10 +23,16 @@ def retime(day):
     while route:
         route.sort(key=lambda s: km(order[-1]['pos'], s['pos'])); order.append(route.pop(0))
     t = STARTMIN; dr = 0; prev = SHOP
+    if ONSITE: t -= drive(km(SHOP, order[0]['pos']))
+    ate = not ONSITE
     for s in order:
-        s['drive'] = drive(km(prev, s['pos'])); t += s['drive']; dr += s['drive']; s['start'] = t; t += s['min']; prev = s['pos']
+        s['drive'] = drive(km(prev, s['pos'])); t += s['drive']; dr += s['drive']
+        s['lunch'] = False
+        if not ate and t >= LUNCHAT and s is not order[0]: t += LUNCH; ate = True; s['lunch'] = True
+        s['start'] = t; t += s['min']; prev = s['pos']
     back = drive(km(prev, SHOP))
-    day.update(stops=order, work=sum(s['min'] for s in order), drive=dr + back, out=order[0]['drive'], back=back, home=t + back)
+    # In ONSITE mode "home" is when the last removal ends (the limit Clark set); the shop return is after that.
+    day.update(stops=order, work=sum(s['min'] for s in order), drive=dr + back, out=order[0]['drive'], back=back, home=t if ONSITE else t + back, backAt=t + back)
 def est(j):
     if j.get('lastRemovalMin'): return max(15, j['lastRemovalMin']), 'last year\'s takedown took %d min' % j['lastRemovalMin']
     m = j['installMin'] or 0
@@ -69,7 +80,7 @@ while pool and len(days) < 200:
         seed = next((s for s in pool if ok_day(s, d)), None)
         if not seed: continue
         pool.remove(seed)
-        route = [seed]; ret = drive(km(seed['pos'], SHOP)); used = seed['min'] + 2*ret
+        route = [seed]; ret = drive(km(seed['pos'], SHOP)); used = seed['min'] + (LUNCH if ONSITE else 2*ret)
         while True:
             best = None; bk = 1e9
             for s in pool:
@@ -92,7 +103,8 @@ while changed:
             if o is day: continue
             k=min(km(a['pos'],b['pos']) for a in o['stops'] for b in day['stops'])
             extra=sum(s['min'] for s in day['stops'])+drive(k)*2
-            if k<bk and o["work"]+o["drive"]+extra<=DAYMIN+int(os.environ.get("FOLD","30")) and all(ok_day(s,dt.date.fromisoformat(o['date'])) for s in day['stops']): best,bk=o,k
+            fits = (lambda: (lambda tr: (retime(tr), tr['home'] <= STARTMIN + DAYMIN + int(os.environ.get("FOLD","30")))[1])({'stops': o['stops'] + day['stops']})) if ONSITE else (lambda: o["work"]+o["drive"]+extra<=DAYMIN+int(os.environ.get("FOLD","30")))
+            if k<bk and fits() and all(ok_day(s,dt.date.fromisoformat(o['date'])) for s in day['stops']): best,bk=o,k
         if best:
             best['stops']+=day['stops']; days.remove(day)
             retime(best)
@@ -110,6 +122,16 @@ if os.environ.get("COMPACT"):
 CUT=os.environ.get("CUT"); ENDMIN=int(os.environ.get("ENDMIN","960"))
 if CUT:
   for _rep in range(5):
+      # A day that runs past the end time gives up its stops, last first, to another day that suits them and still ends in time.
+      for day in [x for x in days if x['home'] > ENDMIN]:
+          for s in sorted(day['stops'], key=lambda s: -s['start']):
+              if day['home'] <= ENDMIN or len(day['stops']) == 1: break
+              best = None; bh = 1e9
+              for o in days:
+                  if o is day or o['date'] > min(CUT, s['by'] or CUT) or not ok_day(s, dt.date.fromisoformat(o['date'])): continue
+                  trial = {'stops': o['stops'] + [s]}; retime(trial)
+                  if trial['home'] <= ENDMIN and trial['home'] - o['home'] < bh: best, bh = o, trial['home'] - o['home']
+              if best: best['stops'].append(s); retime(best); day['stops'].remove(s); retime(day)
       lim=lambda s:min(CUT,s['by'] or CUT)
       for day in [x for x in days if any(x['date']>lim(s) for s in x['stops'])]:
           for s in [s for s in day['stops'] if day['date']>lim(s)]:
@@ -128,20 +150,17 @@ if CUT:
           d+=dt.timedelta(days=1)
       days=placed+pend
 
+# Trying a stop on other days re-times the shared stop rows, so every day is timed afresh before it is written out.
+for day in days: retime(day)
 def clock(m): h, mm = divmod(m, 60); return '%d:%02d%s' % ((h-1) % 12 + 1, mm, 'am' if h < 12 else 'pm')
 out = []
 for day in days:
     cities = collections.Counter(s['city'] for s in day['stops'])
-    out.append({'date': day['date'], 'crew': day['crew'], 'work': day['work'], 'drive': day['drive'], 'out': day['out'], 'back': day['back'], 'home': clock(day['home']), 'homeMin': day['home'], 'area': ', '.join(c for c, _ in cities.most_common(3)),
+    out.append({'date': day['date'], 'crew': day['crew'], 'work': day['work'], 'drive': day['drive'], 'out': day['out'], 'back': day['back'], 'home': clock(day['home']), 'homeMin': day['home'], 'backAt': clock(day['backAt']), 'area': ', '.join(c for c, _ in cities.most_common(3)),
       'stops': [{'jobs': s['jobs'], 'jobId': s['jobId'], 'clientId': s['clientId'], 'propertyId': s['propertyId'], 'client': s['client'], 'street': s['street'], 'city': s['city'], 'zip': s['zip'], 'lat': round(s['pos'][0],5), 'lng': round(s['pos'][1],5),
-                 'start': clock(s['start']), 'startMin': s['start'], 'min': s['min'], 'drive': s['drive'], 'why': s['why'], 'tier': s['tier'], 'by': s['by'], 'hoa': s['hoaName'],
+                 'start': clock(s['start']), 'startMin': s['start'], 'lunchBefore': s.get('lunch', False), 'min': s['min'], 'drive': s['drive'], 'why': s['why'], 'tier': s['tier'], 'by': s['by'], 'hoa': s['hoaName'],
                  'quirks': [q['text'] for q in s['quirks'] if q['kind'] != 'other' or re.search(r'take ?down|remov|guest house|both|garage|tree|bush|extra', q['text'], re.I)]} for s in day['stops']]})
 json.dump({'shop': {'lat': SHOP[0], 'lng': SHOP[1], 'name': 'Shop', 'address': '11440 Sunrise Gold Cir #20, Rancho Cordova'}, 'days': out, 'unplaced': [s['client'] for s in pool]}, open('tdplan.json', 'w'))
 for day in out:
     print(day['date'], DAYN[dt.date.fromisoformat(day['date']).weekday()], 'crew', day['crew'], len(day['stops']), 'stops', day['work'], 'min +', day['drive'], 'drive | home', day['home'], '|', day['area'], '| priority' if any(s['tier'] < 2 for s in day['stops']) else '')
 print('days', len(out), 'unplaced', len(pool))
-if os.environ.get("DBG"):
-    sh=[s for x in days for s in x['stops'] if 'Shivi' in s['client']][0]
-    for o in days:
-        if dt.date.fromisoformat(o['date']).weekday()==4 and sh not in o['stops']:
-            tr={'stops':o['stops']+[sh]}; retime(tr); print('DBG',o['date'],o['home'],tr['home'],ok_day(sh,dt.date.fromisoformat(o['date'])))

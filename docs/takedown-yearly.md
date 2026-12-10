@@ -6,7 +6,7 @@ Do this every December for the January takedowns. It was first done this way for
 
 - Each takedown is a **$0 job in Jobber titled "Removal"**, one per home, with one visit. Never tasks, and never a visit added to the original install job (that would reopen paid, archived jobs).
 - Every takedown job is set to **"Don't remind me to invoice"** (invoicing schedule NEVER). No invoices, no payment requests, nothing to QuickBooks.
-- The **first removal each day starts at 7am** (the crew leaves the shop in time to be there); every stop after it is timed for when the crew arrives. After planning, shift each day so its first stop is 7:00 before booking.
+- The **first removal each day starts at 7am** (the crew leaves the shop in time to be there), there is a **30 minute lunch gap around noon**, and the **last removal is done by 4pm**; the drive back is after that. The goal is as many homes as fit by 4pm. The times are a guide: the crew is ahead on some homes and behind on others and it evens out (Clark, 2026-12-10). `ONSITE=1` in the planner does all of this.
 - Clark's Jobber **visit reminder is on** (text 1 day before at 5pm), so customers get a text the evening before with the visit time. Check with him before Jan 1 whether he wants it on for takedowns.
 - The crew uses the visit as normal: "on my way" texts and start/stop timers.
 - Each evening from 7pm Pacific the app closes that day's finished takedown jobs, so they go to **Archived**, not Action Required or Requires invoicing.
@@ -15,18 +15,18 @@ Do this every December for the January takedowns. It was first done this way for
 
 ## Steps
 
-1. **Ask Clark** how many crews, what hours (2027: one crew, 7am to 4pm, shop to shop), the last day (2027: Jan 28), and who is on the crew.
+1. **Ask Clark** how many crews, what hours (2027: one crew, first removal 7am, 30 minute lunch, last removal done by 4pm), the last day (2027: Jan 28), and who is on the crew.
 2. **Settings**: set `TAKEDOWN_FROM` (Flows group) to the first takedown day. The booking, crew, close and clean up steps only count bookings on or after it, so last year's are left alone. Update the dates in `scripts/takedown/hoa.json`.
 3. **Pull the jobs** (in a scratch folder, not the repo: the files hold customer details and gate codes). `ADMIN_TOKEN` is the dashboard admin token, from the environment, never typed into a file.
    - `python3 scripts/takedown/pull.py <YEAR>-09-15T00:00:00Z <YEAR>-12-31T00:00:00Z season.json`
    - `python3 scripts/takedown/pull.py <YEAR-1>-09-15T00:00:00Z <YEAR>-02-28T00:00:00Z last.json`
    - `python3 scripts/takedown/tdlist.py` makes `tdlist.json`.
 4. **Quirks**: `POST /admin/takedown/quirks` in batches reads each customer's texts, calls and notes and writes what the crew should know on the Jobber client. Then `GET /admin/takedown/quirks-all`, keep the longest row per client, save as `quirks.json` keyed by client id.
-5. **Plan**: `START=<first day> CUT=<last day> COMPACT=1 DAYMIN=525 FOLD=15 ENDMIN=965 python3 scripts/takedown/plan.py tdlist.json quirks.json hoa.json`
-   - Check: every home placed, last day on or before `CUT`, no HOA or customer date missed, back at the shop by about 4pm (`ENDMIN` is minutes after midnight).
+5. **Plan**: `ONSITE=1 LUNCH=30 START=<first day> CUT=<last day> COMPACT=1 DAYMIN=525 FOLD=15 ENDMIN=960 python3 scripts/takedown/plan.py tdlist.json quirks.json hoa.json`
+   - Check: every home placed, last day on or before `CUT`, no HOA or customer date missed, the last removal of each day done by 4pm (`ENDMIN` is minutes after midnight). Try `DAYMIN` 525 to 570 and keep the one that finishes soonest without going past 4pm (2027: 525, done Jan 26).
    - A day a customer was promised for another visit (a repair) is not a takedown rule: list them in `IGNORE=name,name`.
    - Save with `POST /admin/takedown/plan {plan}`, with `notes` and `summary` saying what was decided. It shows on the Schedule plan page.
-6. **Book in Jobber** (only once Clark has looked at the plan): `POST /admin/takedown/book {"max":15,"dry":false}` until nothing is left. It makes the Removal jobs, never invoice, team not notified. Later changes to the plan: save the new plan, then `POST /admin/takedown/move`. Crew: `POST /admin/takedown/assign {"users":[Jobber user ids]}`. Each is a dry run unless `"dry":false`; try one first and check it in Jobber.
+6. **Book in Jobber** (only once Clark has looked at the plan): `POST /admin/takedown/book {"max":15,"dry":false}` until nothing is left. It makes the Removal jobs, never invoice, team not notified. Later changes to the plan: save the new plan, then `POST /admin/takedown/move` until nothing is left, then check every visit in Jobber with `POST /admin/takedown/move {"verify":true,"max":40,"skip":0}` (then skip 40, 80, ...): `moved` must be empty. Crew: `POST /admin/takedown/assign {"users":[Jobber user ids]}`. Each is a dry run unless `"dry":false`; try one first and check it in Jobber.
 7. **Check**: count the Removal visits in Jobber against the plan, and check no takedown reached GoHighLevel (`flow_runs` for `job_created` stay empty for them).
 8. **After the season** (February): `POST /admin/takedown/close-old {"max":12,"dry":false}` archives any of the season's takedown jobs still open. Ones in Requires invoicing can only be cleared in Jobber (Billing, Reminders, Delete); with never invoice set from the start there should be none.
 

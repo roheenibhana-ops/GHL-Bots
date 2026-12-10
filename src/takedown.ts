@@ -300,14 +300,16 @@ export function visitSchedule(s: TdStop, date: string) {
 // Moves the visits already booked in Jobber to the dates and times of the saved plan. Changes the schedule only:
 // Jobber's visitEditSchedule has no notify option and this sends nothing to customers or the team.
 type Booked2 = Record<string, { id: string; number: number; date: string; start?: number }>;
-export async function moveTakedowns(env: Env, max = 12, dry = true): Promise<{ moved: { client: string; job: number; from: string; to: string }[]; same: number; left: number; errors: string[] }> {
+export async function moveTakedowns(env: Env, max = 12, dry = true, verify = false, skip = 0): Promise<{ moved: { client: string; job: number; from: string; to: string }[]; same: number; left: number; errors: string[] }> {
   const [row] = await sb<{ body: { days: { date: string; stops: TdStop[] }[] } }[]>(env, "GET", "library?kind=eq.tdplan&company=eq.lights&select=body&order=id.desc&limit=1");
   if (!row) throw new Error("no takedown plan saved");
   const [bk] = await sb<{ id: number; body: Booked2 }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
   if (!bk) throw new Error("nothing booked yet");
   const booked = bk.body;
   const all = row.body.days.flatMap((d) => d.stops.map((s) => ({ s, date: d.date }))).filter((x) => booked[x.s.propertyId] && booked[x.s.propertyId].date >= takedownFrom(env));
-  const todo = all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; });
+  // verify reads every booked visit from Jobber, not just the ones the app thinks are off. It never writes.
+  if (verify) dry = true;
+  const todo = verify ? all.slice(skip) : all.filter((x) => { const b = booked[x.s.propertyId]; return b.date !== x.date || b.start !== x.s.startMin; });
   const out = { moved: [] as { client: string; job: number; from: string; to: string }[], same: all.length - todo.length, left: 0, errors: [] as string[] };
   let done = 0;
   for (const { s, date } of todo) {
