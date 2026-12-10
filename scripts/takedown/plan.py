@@ -3,7 +3,9 @@ L = json.load(open(sys.argv[1]))           # takedown jobs
 Q = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else {}   # clientId -> quirk row
 HOA = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {} # zip -> {"name","by"}
 # Standing yearly rules for one customer, by name (Clark): {"name": {"by": "MM-DD", "why": "..."}}. In rules.json beside this file.
-RULES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules.json'))) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules.json')) else {}
+# Area rules: {"areas": {"Sacramento Land Park and Curtis Park": {"from": "MM-DD", "why": "..."}}}: no takedowns there before that day.
+_R = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules.json'))) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rules.json')) else {}
+RULES = _R.get('customers', {}); AREA_RULES = _R.get('areas', {})
 import os
 START = dt.date.fromisoformat(os.environ['START'])  # the first takedown day, the TAKEDOWN_FROM setting
 import os
@@ -78,6 +80,7 @@ for s in S:
 OFF = set(x.strip()[:3].title() for x in os.environ.get('OFFDAYS', '').split(',') if x.strip())
 def ok_day(s, d):
     n = DAYN[d.weekday()]
+    if s.get('notBefore') and d.isoformat() < s['notBefore']: return False
     return n not in OFF and (not s['days'] or n in s['days']) and n not in s['avoid']
 # AREAS=1 (Clark, 2026-12-10): finish an area and never go back to it. "You cannot do Serrano today, Roseville tomorrow and
 # back to Serrano on Thursday." The homes are grouped into areas, the areas are put in one order (searched so every deadline is
@@ -94,10 +97,23 @@ def workdays(n=80):
 SAC = {'Natomas': '95833 95834 95835 95836 95837', 'East Sac and Midtown': '95811 95814 95816 95819', 'Land Park and Curtis Park': '95817 95818 95820 95822',
        'Arden and College Greens': '95815 95821 95825 95826 95827 95864', 'Pocket and South Sacramento': '95823 95824 95828 95829 95831 95832'}
 def area_of(s):
+    # An area drawn as a box (Serrano inside El Dorado Hills): {"box": [lat_min, lat_max, lng_min, lng_max]}.
+    for nm, r in AREA_RULES.items():
+        b = r.get('box')
+        if b and b[0] <= s['pos'][0] <= b[1] and b[2] <= s['pos'][1] <= b[3]: return r.get('group') or nm
+    if s.get('group'): return s['group']
     if s['city'] == 'Sacramento':
         for k, z in SAC.items():
             if (s['zip'] or '')[:5] in z.split(): return 'Sacramento ' + k
     return s['city']
+for s in S:
+    box = next((r_ for r_ in AREA_RULES.values() if r_.get('box') and r_['box'][0] <= s['pos'][0] <= r_['box'][1] and r_['box'][2] <= s['pos'][1] <= r_['box'][3]), None)
+    if box: s['lead'] = True  # a box area goes first inside its group (Serrano, then the rest of El Dorado Hills and Folsom)
+    r = box or AREA_RULES.get(area_of(s)) or AREA_RULES.get(s['city'])
+    if r and r.get('from'): s['notBefore'] = '%d-%s' % (START.year, r['from'])
+    if r and r.get('by'): s['by'] = min(s['by'] or '9999', '%d-%s' % (START.year, r['by']))
+    if r and r.get('early'): s['early'] = float(r['early'])
+    if r and r.get('group'): s['group'] = r['group']
 def make_areas(S, big=480, small=int(os.environ.get('SMALL', '150'))):
     # An area is a city, split by zip code when the city is big (Sacramento), with tiny ones joined to the nearest area.
     g = collections.defaultdict(list)
@@ -114,8 +130,8 @@ def make_areas(S, big=480, small=int(os.environ.get('SMALL', '150'))):
     while changed:
         changed = False
         for a in sorted(areas, key=lambda a: sum(x['min'] for x in a['stops'])):
-            if sum(x['min'] for x in a['stops']) >= small or len(areas) < 2 or any(x.get('rule') for x in a['stops']): continue
-            o = min((b for b in areas if b is not a), key=lambda b: km(cen(a), cen(b)))
+            if sum(x['min'] for x in a['stops']) >= small or len(areas) < 2 or any(x.get('rule') or x.get('notBefore') for x in a['stops']): continue
+            o = min((b for b in areas if b is not a and not any(x.get('notBefore') for x in b['stops'])), key=lambda b: km(cen(a), cen(b)))
             if km(cen(a), cen(o)) > float(os.environ.get('JOINKM', '18')): continue
             o['stops'] += a['stops']; o['name'] = o['name'] if sum(x['min'] for x in o['stops']) else a['name']; areas.remove(a); changed = True; break
     for a in areas: a['c'] = cen(a); a['min'] = sum(x['min'] for x in a['stops']); a['by'] = min([x['by'] for x in a['stops'] if x['by']] or [None], key=lambda v: v or '9999'); a['first'] = any(x['tier'] == 0 for x in a['stops'])
@@ -126,7 +142,8 @@ def chain(order):
     for a in order:
         rest = list(a['stops'])
         while rest:
-            n = min(rest, key=lambda x: km(prev, x['pos'])); rest.remove(n); out.append((a, n)); prev = n['pos']
+            lead = [x for x in rest if x.get('lead')]
+            n = min(lead or rest, key=lambda x: km(prev, x['pos'])); rest.remove(n); out.append((a, n)); prev = n['pos']
     return out
 def cut_days(order):
     seq = chain(order); WD = workdays(); days = []; i = 0; wait = []
@@ -161,6 +178,8 @@ def score(days, n_total):
     late = sum(1 for d in days for s in d['stops'] if s['by'] and d['date'] > s['by'])
     # Customers who asked to be first: how far into the schedule they land.
     firsts = sum(i for i, d in enumerate(days) for s in d['stops'] if s['tier'] == 0 and not s['by'])
+    # Areas Clark wants done as early as possible.
+    early = sum(i * s['early'] for i, d in enumerate(days) for s in d['stops'] if s.get('early'))
     over = sum(1 for d in days if CUT_ and d['date'] > CUT_)
     placed = sum(len(d['stops']) for d in days)
     # An area spread over days that are not next to each other.
@@ -171,7 +190,7 @@ def score(days, n_total):
     # Jumping across the region from one day to the next (Placer one day, Elk Grove the next, Placer again).
     cen = [(sum(x['pos'][0] for x in d['stops']) / len(d['stops']), sum(x['pos'][1] for x in d['stops']) / len(d['stops'])) for d in days]
     jump = sum(km(a, b) for a, b in zip(cen, cen[1:]))
-    return (n_total - placed) * 1e7 + late * 1e6 + gaps * 1e5 + over * 2e4 + len(days) * 3000 + sum(d['drive'] for d in days) * 10 + jump * float(os.environ.get('JUMPW', '60')) + firsts * 3
+    return (n_total - placed) * 1e7 + late * 1e6 + gaps * 1e5 + over * 2e4 + len(days) * 3000 + sum(d['drive'] for d in days) * 10 + jump * float(os.environ.get('JUMPW', '60')) + firsts * 3 + early * float(os.environ.get('EARLYW', '400'))
 def area_plan():
     areas = make_areas(S)
     for a in areas:

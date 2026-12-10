@@ -1,1 +1,44 @@
-{"Debbie Rapport": {"by": "01-07", "why": "Clark, 2026-12-10: has to be down by January 7 every year"}}
+{
+ "customers": {
+  "Debbie Rapport": {
+   "by": "01-07",
+   "why": "Clark, 2026-12-10: has to be down by January 7 every year"
+  }
+ },
+ "areas": {
+  "Serrano": {
+   "box": [
+    38.678,
+    38.696,
+    -121.07,
+    -121.028
+   ],
+   "by": "01-15",
+   "early": 3,
+   "why": "Clark, 2026-12-10: Serrano (El Dorado Hills HOA) first, the artist streets and Gresham, Greenview, Moreau, Leighton",
+   "group": "Folsom and El Dorado Hills"
+  },
+  "Sacramento Land Park and Curtis Park": {
+   "from": "01-20",
+   "why": "Clark, 2026-12-10: Land Park and Curtis Park can be done after January 20"
+  },
+  "Folsom": {
+   "by": "01-15",
+   "early": true,
+   "group": "Folsom and El Dorado Hills",
+   "why": "Clark, 2026-12-10: HOA gated communities, all of Folsom by January 15, batched with El Dorado Hills straight after Serrano, as early as possible"
+  },
+  "El Dorado Hills": {
+   "by": "01-15",
+   "early": true,
+   "group": "Folsom and El Dorado Hills",
+   "why": "Clark, 2026-12-10: Serrano and the El Dorado Hills HOAs, batched with Folsom, as early as possible"
+  },
+  "Gold River": {
+   "by": "01-10",
+   "early": 1,
+   "group": "Folsom and El Dorado Hills",
+   "why": "Clark, 2026-12-10: Gold River by January 10, done with the Folsom and El Dorado Hills batch"
+  }
+ }
+}
