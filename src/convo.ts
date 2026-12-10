@@ -287,18 +287,19 @@ export async function handleInbound(env: Env, p: InboundPayload, dryRun = false)
   const testPerson = tags.includes("bot-test");
   // One clear text when the quote link goes out, not a chatty reply plus the link repeating the same thing. If the quote could not be made, never promise it.
   let reply = output.reply;
-  if (output.intent === "ready_for_quote" && env.QUOTE_MODE === "link") {
+  // A turn that booked a time with Clark keeps its confirmation; the quote link, if made, goes after it.
+  if (output.intent === "ready_for_quote" && env.QUOTE_MODE === "link" && !output.data.book) {
     const first = contact.firstName ? `${contact.firstName}, ` : "";
-    reply = followUp ? (output.data.book ? reply : "") : `Thanks ${first}the team will text your quote over to you shortly.`;
+    reply = followUp ? "" : `Thanks ${first}the team will text your quote over to you shortly.`;
   }
   // They picked one of Clark's open times: book it before the confirmation goes. If it cannot be booked, they get the link.
   if (output.data.book && account === "dunzo") {
     const r = await (await import("./booking")).bookConsult(env, "dunzo", p.contactId, output.data.book, name);
     log.consult = r;
-    if (r.ok) {
+    if (r.ok && !r.already) {
       await addNote(creds, p.contactId, `${OUR_NOTE_PREFIX}Booked a video consult with Clark by text for ${whenPacific(output.data.book)}.`).catch(() => undefined);
       await alert(`Consult booked with Clark: ${name}, ${whenPacific(output.data.book)} (booked by Gus).`);
-    } else {
+    } else if (!r.ok) {
       reply = consultFallback("dunzo", contact.firstName, r.why);
       await alert(`${name} picked ${whenPacific(output.data.book)} for a consult with Clark but it was not booked (${r.why}). They were sent the booking link.`);
     }

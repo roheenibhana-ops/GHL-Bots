@@ -129,7 +129,7 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
   ].filter(Boolean).join("\n");
   const raw = await runAgent(env, { name: "dash", system, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) { if (why) why.skip = true; return null; }
-  const picked = takeBooking(raw.trim(), consult?.offer ?? []);
+  const picked = consult ? takeBooking(raw.trim(), consult.offer) : { text: raw.trim(), check: raw.trim(), slot: null as string | null, problem: undefined as string | undefined };
   const text = plainPunctuation(picked.text.replace(/^["'\s]+|["'\s]+$/g, ""));
   const len = text.replace(/https?:\/\/\S+/g, "").trim().length;
   // The checks read the writer's own words: Clark's times are put in by the code, so a date it typed itself is still caught.
@@ -411,10 +411,10 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
         if (pick) {
           const r = await (await import("./booking")).bookConsult(env, m.account, m.contact_id, pick.body.slot, fullName(ct));
           await sb(env, "PATCH", `library?id=eq.${pick.id}`, { body: { ...pick.body, msg: m.id, result: r } }, "return=minimal").catch(() => undefined);
-          if (r.ok) {
+          if (r.ok && !r.already) {
             await addNote(c, m.contact_id, `${OUR_NOTE_PREFIX}Booked ${CONSULT[m.account].what} by text for ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
             await alertTeam(env, `Consult booked with Clark: ${fullName(ct)} (${NAME[m.account]}), ${whenPacific(pick.body.slot)}.`).catch(() => undefined);
-          } else {
+          } else if (!r.ok) {
             text = consultFallback(m.account, ct.firstName, r.why);
             await alertTeam(env, `${fullName(ct)} (${NAME[m.account]}) picked ${whenPacific(pick.body.slot)} with Clark but it was not booked (${r.why}). They were sent the booking link.`).catch(() => undefined);
           }

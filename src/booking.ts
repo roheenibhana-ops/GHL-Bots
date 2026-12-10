@@ -198,15 +198,15 @@ export async function consultOffer(env: Env, a: Account, now = Date.now()): Prom
  * Books the time a customer picked on Clark's calendar. Checks first that the time is still free and that they have no
  * other visit coming up. GoHighLevel sends its own confirmation; the booking watcher then does the stage, tags and Jobber note.
  */
-export async function bookConsult(env: Env, a: Account, contactId: string, slot: string, name: string, now = Date.now()): Promise<{ ok: boolean; why: string; id?: string }> {
+export async function bookConsult(env: Env, a: Account, contactId: string, slot: string, name: string, now = Date.now()): Promise<{ ok: boolean; why: string; id?: string; already?: boolean }> {
   const c = credsFor(env, a), cal = CONSULT[a];
   const start = Date.parse(slot);
   if (!isFinite(start) || start < now + 30 * 60_000) return { ok: false, why: "the time has passed" };
   const events = await bookingEvents(env, a, now - 86_400_000, now + 180 * 86_400_000).catch(() => null);
   if (!events) return { ok: false, why: "the calendar could not be read" };
   // Already booked for this very time (a retry after the text did not go): nothing more to do, and it is not booked twice.
-  const mine = events.filter((e) => !e.deleted && e.contactId === contactId && active(e.appointmentStatus) && Date.parse(e.startTime) > now);
-  if (mine.some((e) => Date.parse(e.startTime) === start)) return { ok: true, why: `already booked for ${whenPacific(slot)}` };
+  const mine = events.filter((e) => real(e) && e.contactId === contactId && active(e.appointmentStatus) && Date.parse(e.startTime) > now);
+  if (mine.some((e) => Date.parse(e.startTime) === start)) return { ok: true, already: true, why: `already booked for ${whenPacific(slot)}` };
   if (mine.length) return { ok: false, why: "they already have a visit booked" };
   const free = await freeSlots(env, a, now).catch(() => null);
   if (!free) return { ok: false, why: "the calendar could not be read" };

@@ -297,6 +297,8 @@ export async function botTurn(env: Env, facts: BotFacts, history: { role: "user"
   const fix = (o: BotOutput | null): BotOutput | null => {
     if (!o) return null;
     const n = Number(o.data.book);
+    // Only a reply written with Clark's calendar in front of it is read for codes and a booking.
+    if (!facts.consult) { const data = { ...o.data }; delete data.book; return { ...o, data }; }
     const t = takeBooking(n >= 1 && !/\bBOOK\s*#?\s*\d\s*$/i.test(o.reply) ? `${o.reply}\nBOOK ${n}` : o.reply, offer);
     const data = { ...o.data };
     delete data.book;

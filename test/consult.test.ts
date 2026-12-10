@@ -90,3 +90,15 @@ it("a booking made by text is still seen by the booking watcher", () => {
   expect(planBookings("dunzo", [ev(`Sam (a video consult with Clark, ${BY_TEXT})`)], "2026-12-10T00:00:00Z", Date.parse("2026-12-10T21:00:00Z")).map((p) => p.flow)).toEqual(["booking_made"]);
   expect(planBookings("dunzo", [ev("Rehash follow up")], "2026-12-10T00:00:00Z", Date.parse("2026-12-10T21:00:00Z"))).toEqual([]);
 });
+
+it("keeps Clark's times to sentences about the call, and reads openers right", () => {
+  const offer = ["2027-01-15T10:00:00-08:00"];
+  expect(takeBooking("Clark has [[1]], and the crew will be out [[1]] to clean", offer).problem).toBeTruthy();
+  expect(takeBooking("Your clean is booked for [[1]].\nBOOK 1", offer).problem).toBeTruthy();
+  expect(takeBooking("You are booked with Clark for [[1]].\nBOOK 1", offer).problem).toBeUndefined();
+  expect(wantsConsult("Not sure what size we need, can we do a walkthrough?")).toBe(true);
+  expect(wantsConsult("Not urgent but could I talk to Clark")).toBe(true);
+  expect(wantsConsult("I don't mind when, can Clark call me?")).toBe(true);
+  expect(wantsConsult("please don't book a call")).toBe(false);
+  expect(wantsConsult("no need for a walkthrough, just send the quote")).toBe(false);
+});

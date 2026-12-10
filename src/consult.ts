@@ -32,7 +32,9 @@ const ASK = [
   /\bwalk ?throughs?\b/i,
   /\bvideo (call|chat|meeting|consult)\b/i,
 ];
-const NOT = /\b(don'?t|do not|dont|no need|not|never|no thanks|without|rather not|instead of)\b[^.?!]{0,25}$/i;
+// A no only counts right before the request ("please don't book a call", "no need for a walkthrough"), not an opener
+// like "Not sure what size we need, can we do a walkthrough?".
+const NOT = /\b(don'?t|do not|dont|no need for|not|never|no thanks|rather not|without)\b[^.,;?!]{0,12}$/i;
 const asks = (t: string) => ASK.some((r) => { const m = t.match(r); return !!m && !NOT.test(t.slice(0, m.index)); });
 /** A time as the code writes it into a text ("Fri, Jan 15 at 10:00 AM"). */
 const LABEL = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} at \d{1,2}:\d{2}\s?(AM|PM)\b/;
@@ -102,6 +104,10 @@ export function takeBooking(text: string, offer: string[]): { text: string; chec
   if (/\bBOOK\s*#?\s*\d\b/.test(t)) return out("it left the BOOK line inside the text");
   // What is checked is the writer's own words, with the codes taken out: any day or time it typed itself is still caught.
   c = t.replace(/\[\[\d\]\]/g, "that time");
+  // A time code may only sit in a sentence about Clark or the call, never one about the work.
+  for (const sentence of t.split(/(?<=[.!?])\s+|\n+/).filter((x) => /\[\[\d\]\]/.test(x)))
+    if (!/\b(clark|call|consult|walkthrough|chat|meeting|booked|book)\b/i.test(sentence) || /\b(crew|clean|cleaning|install|installs|job|work|removal|takedown|team will be out|come out|tech)\b/i.test(sentence))
+      return out("it put one of Clark's times in a sentence that is not about the call with Clark");
   if (/\[\[(\d)\]\]/.test(t)) {
     let bad = false;
     t = t.replace(/\[\[(\d)\]\]/g, (_, d) => { const i = Number(d) - 1; if (i < 0 || i >= offer.length) { bad = true; return ""; } return whenPacific(offer[i]); });

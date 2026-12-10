@@ -893,7 +893,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const byKeys = (m: { keys?: string[]; always?: boolean }) => {
         if (!m.keys?.length) return null;
         // "bot" is Gus himself (Settings, the bot): live, or test, counts as on for the agents that work through him.
-        const on = m.keys.map((k) => k === "bot" ? (eff.BOT_MODE === "live" ? "auto" : "off") : am[k] ?? (fl.has(k) ? "auto" : "off"));
+        const on = m.keys.map((k) => k === "bot" ? (eff.BOT_MODE === "live" || eff.BOT_MODE === "test" ? "auto" : "off") : am[k] ?? (fl.has(k) ? "auto" : "off"));
         if (paused) return by("off", "");
         if (on.every((x) => x === "off")) return m.always ? { label: "Live", tone: "g", note: "Some of this is switched off on the Flows page." } : { label: "Switched off", tone: "", note: "Built, but switched off on the Flows page." };
         const part = on.includes("off") ? " Some of this is still switched off on the Flows page." : "";
