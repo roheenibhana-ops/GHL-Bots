@@ -115,12 +115,12 @@ export const requoteMessage = (season: number) => `Thank you for having us light
 /** The text that carries the quote link. Signed by the team, no dashes or hyphens. Pure. */
 export function requoteText(first: string | null | undefined, season: number, link: string): string {
   const hi = first?.trim() ? `Hi ${first.trim()}, thank` : "Thank";
-  return `${hi} you for having us light up your home this Christmas. Your lights are down and packed away. Here is the same display for Christmas ${nextYear(season)}: ${link} A $${REQUOTE_DEPOSIT} deposit holds your place on our install list. The Santa's Lights team`;
+  return `${hi} you for having us light up your home this Christmas. Your lights are down and packed away. Here is the same display for Christmas ${nextYear(season)}: ${link} A $${REQUOTE_DEPOSIT} deposit holds your place on our install list. Would you like any changes to it? Just reply and let us know. The Santa's Lights team`;
 }
 const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export function requoteEmailHtml(first: string | null | undefined, season: number, link: string): string {
   const p = (x: string) => `<p style="margin:0 0 14px">${x}</p>`;
-  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(first?.trim() ? `Hi ${esc(first.trim())},` : "Hi,")}${p("Thank you for having us light up your home this Christmas. Your lights are down and packed away.")}${p(`We have put together the same display for Christmas ${nextYear(season)}, at the same price. A $${REQUOTE_DEPOSIT} deposit holds your place on our install list.`)}${p(`<a href="${link}" style="display:inline-block;background:#b3121d;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your quote and hold your place</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Santa's Lights team")}</div>`;
+  return `<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#111">${p(first?.trim() ? `Hi ${esc(first.trim())},` : "Hi,")}${p("Thank you for having us light up your home this Christmas. Your lights are down and packed away.")}${p(`We have put together the same display for Christmas ${nextYear(season)}, at the same price. A $${REQUOTE_DEPOSIT} deposit holds your place on our install list.`)}${p("Would you like any changes to the display? Just reply to this email and let us know.")}${p(`<a href="${link}" style="display:inline-block;background:#b3121d;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">See your quote and hold your place</a>`)}${p(`Or open this link: <a href="${link}">${link}</a>`)}${p("The Santa's Lights team")}</div>`;
 }
 
 type RClient = JC & { jobs: { nodes: SeasonJob[] }; quotes: { nodes: ClientQuote[] }; clientProperties: { nodes: { id: string }[] } };

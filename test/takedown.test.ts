@@ -52,6 +52,7 @@ describe("the repeat quote", () => {
     expect(t).toContain("$100 deposit");
     expect(t).toContain("Christmas 2027");
     expect(t).toContain(link);
+    expect(t).toContain("any changes");
     expect(t.endsWith("The Santa's Lights team")).toBe(true);
     for (const x of [t.replace(link, ""), requoteMessage(2026), requoteEmailHtml("Mary", 2026, "").replace(/<[^>]+>/g, " ")]) expect(x).not.toMatch(/[–—-]/);
     expect(requoteText(null, 2026, link).startsWith("Thank you")).toBe(true);
