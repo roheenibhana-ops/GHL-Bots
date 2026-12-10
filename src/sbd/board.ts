@@ -78,7 +78,7 @@ export async function board(env: Env) {
   const salesStart = String(settings.sales_start || settings.season_start);
   const periods = byPeriod(rows, seasonSplit(salesStart, today, seasonStart as never));
   const from = String(settings.labor_tracking_start || settings.season_start);
-  const timed = await sbAll<Record<string, unknown>>(env, `sbd_events?select=occurred_at,labor_hours_per_person,job_kind&stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&occurred_at=gte.${encodeURIComponent(`${from}T00:00:00-08:00`)}&order=occurred_at`);
+  const timed = await sbAll<Record<string, unknown>>(env, `sbd_events?select=occurred_at,labor_hours_per_person,job_kind&stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&or=(job_kind.is.null,job_kind.neq.removal)&occurred_at=gte.${encodeURIComponent(`${from}T00:00:00-08:00`)}&order=occurred_at`);
   const repDays = await sbAll<RepDay>(env, `sbd_sales_daily?select=*&date=gte.${salesStart}&order=date`);
   // Average job, this season against the same July to December days last year (owner, 2026-12-08).
   const span = (from: string, to: string) => { let jobs = 0, revenue = 0; for (const r of rows) if (String(r.date) >= from && String(r.date) <= to) { jobs += Number(r.jobs_sold) || 0; revenue += Number(r.revenue_sold) || 0; } return { jobs, revenue, value: jobs ? revenue / jobs : 0, from, to }; };

@@ -22,7 +22,8 @@ const avg = (list) => median(list.map((e) => e.labor_hours_per_person))
  */
 export function jobTime(events, today) {
   const dayOf = (e) => new Date(e.occurred_at).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
-  const mine = (events ?? []).filter((e) => num(e.labor_hours_per_person) > 0 && dayOf(e) <= today)
+  // Takedowns are not installs, so they stay out of install speed (their labor still counts as a cost).
+  const mine = (events ?? []).filter((e) => e.job_kind !== 'removal' && num(e.labor_hours_per_person) > 0 && dayOf(e) <= today)
   const since = addDays(today, -13)
   const recent = mine.filter((e) => dayOf(e) >= since)
   const kind = (k) => {

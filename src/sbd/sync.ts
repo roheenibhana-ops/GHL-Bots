@@ -29,7 +29,7 @@ export interface EventRow {
   /** Average hours per person on the job: total hours divided by the people who logged time. */
   labor_hours_per_person?: number;
   /** Christmas or permanent lights, read from the approved quote (jobs only). */
-  job_kind?: "christmas" | "permanent" | null;
+  job_kind?: "christmas" | "permanent" | "removal" | null;
   /** What the client enquired about, read from their Jobber tags: Christmas, Permanent, Both, Bistro & patio, Events or Commercial (lead and sold rows). */
   product?: string | null;
   /** The quote's status in Jobber (awaiting_response, approved ...), on quote rows, so quotes still waiting for an answer can be counted. */
@@ -241,8 +241,14 @@ export function jobKindOf(q: { title?: string | null; lineItems?: Nodes<{ name?:
   return /perm|trimlight|gemstone|year[- ]?round/i.test(text) ? "permanent" : "christmas";
 }
 
+/** A takedown: a $0 job titled Removal, takedown or take down. Its labor still counts as a cost, but it is not an install. Pure. */
+export function isRemovalJob(j: { title?: string | null; total?: number | null }): boolean {
+  const t = String(j.title ?? "").toLowerCase().replace(/\s+/g, " ");
+  return Number(j.total ?? 0) === 0 && ["removal", "takedown", "take down"].some((w) => t.includes(w));
+}
+
 export function jobRows(j: {
-  jobNumber?: number; jobStatus?: string; endAt?: string; total?: number; salesperson?: { name?: { full?: string } | null } | null;
+  jobNumber?: number; title?: string | null; jobStatus?: string; endAt?: string; total?: number; salesperson?: { name?: { full?: string } | null } | null;
   client?: ClientRef; quote?: { quoteNumber?: string | number; title?: string | null; lineItems?: Nodes<{ name?: string | null }> } | null;
   jobCosting?: { labourCost?: number; labourDuration?: number; lineItemCost?: number; expenseCost?: number } | null;
   timeSheetEntries?: Nodes<{ finalDuration?: number | string | null; labourRate?: number | null; user?: { name?: { full?: string } | null } | null }>;
@@ -287,7 +293,7 @@ export function jobRows(j: {
       value: money(j.total), client_id, returning_customer,
       labor_hours: money(hours),
       labor_hours_per_person: money(perPerson),
-      job_kind: jobKindOf(j.quote),
+      job_kind: isRemovalJob(j) ? "removal" : jobKindOf(j.quote),
       // Hours nobody has a rate for: these are priced at the blended rate on the dashboard.
       labor_hours_unrated: money(Math.max(0, hours - ratedHours)),
       labor_cost: money(laborCost),
@@ -347,8 +353,8 @@ const QUOTE_CREATED = " createdAt ";
 const CLIENT_RET = `client{ id name jobberWebUri leadSource${TAGS} jobs(first:1, filter:{ createdAt:{ before:$rb } }){ totalCount } }`;
 // The jobs query reads the approved quote's title and line item names to tell Christmas from permanent lights.
 // If Jobber ever rejects those fields, the sync falls back to the plain query (the job then has no kind).
-const JOBS_QUERY = `query($first:Int!,$after:String,$filter:JobFilterAttributes,$rb:ISO8601DateTime){ jobs(first:$first,after:$after,filter:$filter){ nodes{ jobNumber jobStatus endAt total salesperson{ name{ full } } ${CLIENT_RET} quote{ quoteNumber title lineItems(first:20){ nodes{ name } } } jobCosting{ labourCost labourDuration lineItemCost expenseCost } timeSheetEntries(first:50){ nodes{ finalDuration labourRate user{ name{ full } } } } expenses(first:50){ nodes{ total } } lineItems(first:50){ nodes{ totalCost } } } ${PAGE} } }`;
-const JOBS_QUERY_BASE = `query($first:Int!,$after:String,$filter:JobFilterAttributes,$rb:ISO8601DateTime){ jobs(first:$first,after:$after,filter:$filter){ nodes{ jobNumber jobStatus endAt total salesperson{ name{ full } } ${CLIENT_RET} quote{ quoteNumber } jobCosting{ labourCost labourDuration lineItemCost expenseCost } timeSheetEntries(first:50){ nodes{ finalDuration labourRate user{ name{ full } } } } expenses(first:50){ nodes{ total } } lineItems(first:50){ nodes{ totalCost } } } ${PAGE} } }`;
+const JOBS_QUERY = `query($first:Int!,$after:String,$filter:JobFilterAttributes,$rb:ISO8601DateTime){ jobs(first:$first,after:$after,filter:$filter){ nodes{ jobNumber title jobStatus endAt total salesperson{ name{ full } } ${CLIENT_RET} quote{ quoteNumber title lineItems(first:20){ nodes{ name } } } jobCosting{ labourCost labourDuration lineItemCost expenseCost } timeSheetEntries(first:50){ nodes{ finalDuration labourRate user{ name{ full } } } } expenses(first:50){ nodes{ total } } lineItems(first:50){ nodes{ totalCost } } } ${PAGE} } }`;
+const JOBS_QUERY_BASE = `query($first:Int!,$after:String,$filter:JobFilterAttributes,$rb:ISO8601DateTime){ jobs(first:$first,after:$after,filter:$filter){ nodes{ jobNumber title jobStatus endAt total salesperson{ name{ full } } ${CLIENT_RET} quote{ quoteNumber } jobCosting{ labourCost labourDuration lineItemCost expenseCost } timeSheetEntries(first:50){ nodes{ finalDuration labourRate user{ name{ full } } } } expenses(first:50){ nodes{ total } } lineItems(first:50){ nodes{ totalCost } } } ${PAGE} } }`;
 const SPECS: Record<SyncType, Spec> = {
   clients: {
     field: "clients", first: 50, map: ((c: never, _excluded: ReadonlySet<string>, _rates: ReadonlyMap<string, number>, rules: readonly TagRule[]) => clientRows(c, rules)) as never,

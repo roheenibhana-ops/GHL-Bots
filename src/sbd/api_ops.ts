@@ -52,7 +52,7 @@ export function warehouseView(i: WarehouseInput) {
   const sb = computeScoreboard(settings, rows, today, i.marketing as never, i.payroll as never);
   const jt = jobTime(i.jobs.filter((r) => num(r.labor_hours_per_person) > 0), today);
   const salesRows = mergeShortNames(i.salesRows);
-  const costedRows = i.jobs.filter((r) => num(r.labor_hours) > 0);
+  const costedRows = i.jobs.filter((r) => r.job_kind !== "removal" && num(r.labor_hours) > 0);
   const costed = { jobs: costedRows.length, hours: costedRows.reduce((a, r) => a + Number(r.labor_hours), 0) };
   // Last year's install speed over the same days: hours per person per finished job, where timesheets were logged.
   const kind = (k: string): number | null => {
@@ -94,9 +94,9 @@ const warehouse: Handler = async (env) => {
   if (!settings) throw new Error("The scoreboard's goals and settings have not been copied in yet.");
   const rows = await dailyRows(env, day);
   const laborFrom = settings.labor_tracking_start || settings.season_start;
-  const jobs = await events(env, "occurred_at,labor_hours,labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&or=(labor_hours.gt.0,labor_hours_per_person.gt.0)&occurred_at=gte.${fromDay(laborFrom)}`);
+  const jobs = await events(env, "occurred_at,labor_hours,labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&and=(or(labor_hours.gt.0,labor_hours_per_person.gt.0),or(job_kind.is.null,job_kind.neq.removal))&occurred_at=gte.${fromDay(laborFrom)}`);
   const lastFrom = shiftYear(settings.season_start, -1);
-  const lastYearJobs = await events(env, "labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&occurred_at=gte.${fromDay(lastFrom)}&occurred_at=lt.${encodeURIComponent(`${shiftYear(day, -1)}T23:59:59-08:00`)}`);
+  const lastYearJobs = await events(env, "labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&or=(job_kind.is.null,job_kind.neq.removal)&occurred_at=gte.${fromDay(lastFrom)}&occurred_at=lt.${encodeURIComponent(`${shiftYear(day, -1)}T23:59:59-08:00`)}`);
   const salesRows = await sbAll<Row>(env, `sbd_sales_daily?select=*&date=gte.${lastFrom}&order=date,salesperson`);
   const leadRows = await events(env, "lead_source", `stage=eq.lead&status=eq.active&occurred_at=gte.${fromDay(settings.season_start)}`).catch(() => null);
   const month = monthRange(day);

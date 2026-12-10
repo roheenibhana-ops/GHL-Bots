@@ -1046,6 +1046,11 @@ export default {
       const b = (await req.json().catch(() => ({}))) as { apply?: boolean; max?: number };
       try { return json(await (await import("./flowlive")).undoTakedownGhl(env, b.apply === true, Math.min(5, Math.max(1, b.max ?? 3)))); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
+    if (url.pathname === "/admin/takedown/no-invoice" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json().catch(() => ({}))) as { max?: number; dry?: boolean };
+      try { return json(await (await import("./takedown")).noInvoiceTakedowns(env, Math.min(20, Math.max(1, b.max ?? 1)), b.dry !== false)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (url.pathname === "/admin/takedown/quirks" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
       const b = (await req.json().catch(() => ({}))) as { max?: number; write?: boolean; peek?: string; reverse?: boolean };
@@ -1208,6 +1213,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0 && (await (await import("./cardauto")).sendNotesNext(env).catch(() => null))) return;
       // Santa's Lights takedowns closed in Jobber, read on a run of their own (nothing is read before the first takedown day).
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 6) { const t = await (await import("./takedown")).watchTakedowns(env).catch(() => null); if (t?.seen) return; }
+      // A takedown job whose visit is done is closed, so it goes to Archived instead of Action Required (Clark, 2026-12-10).
+      if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 8) { const t = await (await import("./takedown")).closeTakedowns(env).catch(() => null); if (t?.closed.length) return; }
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

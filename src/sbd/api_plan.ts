@@ -289,7 +289,7 @@ async function goalsData(env: Env): Promise<Any> {
   const day = today();
   const rows = await dailyRows(env, day);
   const from = fromDay(settings.labor_tracking_start || settings.season_start);
-  const timed = await events(env, "occurred_at,labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&occurred_at=gte.${from}`);
+  const timed = await events(env, "occurred_at,labor_hours_per_person,job_kind", `stage=eq.installed&status=eq.active&labor_hours_per_person=gt.0&or=(job_kind.is.null,job_kind.neq.removal)&occurred_at=gte.${from}`);
   const salesRows = await sbAll<Any>(env, `sbd_sales_daily?select=*&date=gte.${settings.season_start}&order=date`);
   // New clients this season and how many still have no lead source (cancelled ones included, as the old page counts them).
   const leadRows = await events(env, "lead_source", `stage=eq.lead&occurred_at=gte.${fromDay(settings.season_start)}`);

@@ -250,7 +250,7 @@ export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2
 export function removalJob(s: TdStop, date: string) {
   return {
     propertyId: s.propertyId, title: "Removal",
-    invoicing: { invoicingType: "FIXED_PRICE", invoicingSchedule: "ON_COMPLETION" },
+    invoicing: { invoicingType: "FIXED_PRICE", invoicingSchedule: "NEVER" },
     timeframe: { startAt: date, durationUnits: "DAYS", durationValue: 1 },
     scheduling: { createVisits: true, notifyTeam: false, startTime: hhmm(s.startMin), endTime: hhmm(Math.min(s.startMin + Math.max(15, s.min), 23 * 60 + 59)) },
     lineItems: [{ name: "Removal", quantity: 1, unitPrice: 0, saveToProductsAndServices: false }],
@@ -363,5 +363,72 @@ export async function assignTakedowns(env: Env, userIds: string[], max = 12, dry
     } catch (e) { out.errors.push(`#${b.number}: ${(e as Error).message.slice(0, 160)}`); break; }
   }
   out.left = keys.filter((k) => booked[k].crew !== crew).length;
+  return out;
+}
+
+// ---- Keeping the takedown jobs tidy in Jobber (Clark, 2026-12-10) ----
+// A takedown is not billed, so its job is set to never invoice, and once its visit is done the job is closed, so it goes
+// to Archived instead of sitting in Action Required the way last January's did. Nothing is sent to anyone.
+type BookedT = Record<string, { id: string; number: number; date: string; start?: number; crew?: string; noInvoice?: boolean; closed?: boolean; looked?: string }>;
+async function bookedRow(env: Env) {
+  const [bk] = await sb<{ id: number; body: BookedT }[]>(env, "GET", "library?kind=eq.tdbooked&company=eq.lights&select=id,body&order=id.desc&limit=1");
+  if (!bk) throw new Error("nothing booked yet");
+  return bk;
+}
+
+/** Sets each booked takedown job to never invoice. */
+export async function noInvoiceTakedowns(env: Env, max = 12, dry = true): Promise<{ done: number[]; left: number; errors: string[] }> {
+  const bk = await bookedRow(env);
+  const keys = Object.keys(bk.body).filter((k) => !bk.body[k].noInvoice);
+  const out = { done: [] as number[], left: 0, errors: [] as string[] };
+  for (const k of keys.slice(0, max)) {
+    const b = bk.body[k];
+    if (dry) { out.done.push(b.number); continue; }
+    try {
+      const r = await gql<{ jobEdit: { job: { id: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($id: EncodedId!, $i: JobEditInput!) { jobEdit(jobId: $id, input: $i) { job { id } userErrors { message } } }`, { id: b.id, i: { invoicing: { invoicingType: "FIXED_PRICE", invoicingSchedule: "NEVER" } } });
+      if (!r.jobEdit.job) { out.errors.push(`#${b.number}: ${r.jobEdit.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
+      bk.body[k] = { ...b, noInvoice: true };
+      await sb(env, "PATCH", `library?id=eq.${bk.id}`, { body: bk.body }, "return=minimal");
+      out.done.push(b.number);
+    } catch (e) { out.errors.push(`#${b.number}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  out.left = Object.keys(bk.body).filter((k) => !bk.body[k].noInvoice).length;
+  return out;
+}
+
+/** Which job is due a look: its day has come, it is not closed yet, least recently looked at first. Pure. */
+export function closeDue(booked: BookedT, today: string, max: number): string[] {
+  return Object.keys(booked).filter((k) => !booked[k].closed && booked[k].date <= today)
+    .sort((a, b) => (booked[a].looked ?? "").localeCompare(booked[b].looked ?? "") || booked[a].date.localeCompare(booked[b].date)).slice(0, max);
+}
+
+/** Closes each takedown job whose visit has been completed. Runs on the cron; reads nothing before the first takedown day. */
+export async function closeTakedowns(env: Env, max = 6, now = Date.now()): Promise<{ closed: number[]; open: number; errors: string[] }> {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(now));
+  const out = { closed: [] as number[], open: 0, errors: [] as string[] };
+  if (today < "2027-01-02") return out;
+  const bk = await bookedRow(env).catch(() => null);
+  if (!bk) return out;
+  const due = closeDue(bk.body, today, max);
+  if (!due.length) return out;
+  const stamp = new Date(now).toISOString();
+  for (const k of due) {
+    const b = bk.body[k];
+    try {
+      const r = await gql<{ job: { title: string | null; jobStatus: string; visits: { nodes: { completedAt: string | null }[] } } | null }>(env, "lights",
+        `query($id: EncodedId!) { job(id: $id) { title jobStatus visits(first: 5) { nodes { completedAt } } } }`, { id: b.id });
+      const j = r.job;
+      if (!j || j.jobStatus === "archived") { bk.body[k] = { ...b, closed: true, looked: stamp }; continue; }
+      const v = j.visits.nodes;
+      if (!isTakedown(j.title, takedownWords(env)) || !v.length || v.some((x) => !x.completedAt)) { bk.body[k] = { ...b, looked: stamp }; out.open++; continue; }
+      const c = await gql<{ jobClose: { job: { jobStatus: string } | null; userErrors: { message: string }[] } }>(env, "lights",
+        `mutation($id: EncodedId!, $i: JobCloseInput!) { jobClose(jobId: $id, input: $i) { job { jobStatus } userErrors { message } } }`, { id: b.id, i: { modifyIncompleteVisitsBy: "COMPLETE_PAST_DESTROY_FUTURE" } });
+      if (!c.jobClose.job) { out.errors.push(`#${b.number}: ${c.jobClose.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); bk.body[k] = { ...b, looked: stamp }; continue; }
+      bk.body[k] = { ...b, closed: true, looked: stamp };
+      out.closed.push(b.number);
+    } catch (e) { out.errors.push(`#${b.number}: ${(e as Error).message.slice(0, 160)}`); break; }
+  }
+  await sb(env, "PATCH", `library?id=eq.${bk.id}`, { body: bk.body }, "return=minimal");
   return out;
 }
