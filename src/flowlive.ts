@@ -700,7 +700,7 @@ export async function runOne(env: Env, r: Run): Promise<string> {
       const made = await gql<{ quoteCreate: { quote: { quoteNumber: string } | null; userErrors: { message: string }[] } }>(env, "lights", `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { quoteNumber } userErrors { message } } }`,
         { a: { title: tpl.name, message: tpl.message ?? "", ...(tpl.disclaimer ? { contractDisclaimer: tpl.disclaimer } : {}), ...(tpl.requiredDeposit ? { deposit: tpl.requiredDeposit } : {}), clientId: o.clientId, propertyId: prop.id,
             lineItems: tpl.lineItems.nodes.map((l) => ({ name: l.name, description: l.description ?? "", quantity: l.quantity || 1, unitPrice: l.unitPrice ?? 0, optional: !!l.optional, saveToProductsAndServices: false })),
-            notes: [{ message: `DRAFT. Do not send before ${notBefore}. Made by The Partridge Standard app from the takedown photos in CompanyCam. Where: ${look.where}. ${look.why} It has no prices yet.`, pinned: true }] } });
+            notes: [{ message: `DRAFT. Do not send before ${notBefore}. Made by The Nest app from the takedown photos in CompanyCam. Where: ${look.where}. ${look.why} It has no prices yet.`, pinned: true }] } });
       if (!made.quoteCreate.quote) throw new Error("Jobber would not make the draft: " + made.quoteCreate.userErrors.map((e) => e.message).join("; ").slice(0, 160));
       const cid = await upsertContact(c, person, {}).catch(() => null);
       if (cid) await addTags(c, cid, ["bistro opportunity"]).catch(() => undefined);

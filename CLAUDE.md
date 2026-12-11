@@ -1,6 +1,6 @@
 # What this is
 
-A sales and marketing system that runs on a Cloudflare Worker with Supabase, driving GoHighLevel (GHL) and Jobber, with Claude through the Anthropic API. It texts a promo to old leads, an agent ("Gus") holds the conversation, a Jobber quote is created and the link is texted, and a second agent ("Dash") writes follow ups. The control panel is at `/dashboard` ("The Partridge Standard").
+A sales and marketing system that runs on a Cloudflare Worker with Supabase, driving GoHighLevel (GHL) and Jobber, with Claude through the Anthropic API. It texts a promo to old leads, an agent ("Gus") holds the conversation, a Jobber quote is created and the link is texted, and a second agent ("Dash") writes follow ups. The control panel is at `/dashboard` ("The Nest").
 
 This copy runs two Sacramento companies with one owner: Dunzo Gutters and Santa's Lights. The repo is also the base for copies made for other clients (see the end).
 

@@ -151,7 +151,7 @@ export async function makeRequote(env: Env, clientId: string, propertyId: string
   const d = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string; clientHubUri: string | null } | null; userErrors: { message: string }[] } }>(env, "lights",
     `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri clientHubUri } userErrors { message } } }`,
     { a: { title: job.title?.trim() || "Christmas Light Package", message: requoteMessage(season), clientId, propertyId, deposit: { rate: REQUOTE_DEPOSIT, type: "Unit" }, lineItems: lines,
-        notes: [{ message: `Repeat quote for Christmas ${nextYear(season)}, made by The Partridge Standard app when the takedown was closed. Same lines and prices as job #${job.jobNumber}.` }],
+        notes: [{ message: `Repeat quote for Christmas ${nextYear(season)}, made by The Nest app when the takedown was closed. Same lines and prices as job #${job.jobNumber}.` }],
         ...(send ? { transitionQuoteTo: "AWAITING_RESPONSE" } : {}) } });
   if (!d.quoteCreate.quote) throw new Error("Jobber would not make the quote: " + d.quoteCreate.userErrors.map((e) => e.message).join("; ").slice(0, 200));
   return d.quoteCreate.quote;
