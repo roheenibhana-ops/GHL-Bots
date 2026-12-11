@@ -522,6 +522,17 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const M = await import("./materials");
       try { return json(await M.matPage(env)); } catch (e) { return json({ error: errorText(e) }, 500); }
     }
+    // Read only: does Quo narrow /calls to one customer? Counts only, no call content.
+    if (p === "/admin/dash/quo-filter-check") {
+      const Q = await import("./quo");
+      const phone = (url.searchParams.get("phone") ?? "").replace(/[^\d+]/g, "").slice(0, 16);
+      const ten = phone.replace(/\D/g, "").slice(-10);
+      const count = async (params: Record<string, string | number>) => {
+        try { const r = await Q.quoGet<{ data: { participants?: unknown[] }[] }>(env, "/calls", { ...params, limit: 50 }, undefined, 0); const d = r.data ?? []; return { n: d.length, theirs: d.filter((c) => JSON.stringify(c.participants ?? []).replace(/\D/g, "").includes(ten)).length }; }
+        catch (e) { return { error: String((e as Error).message).slice(0, 200) }; }
+      };
+      return json({ participant: await count({ participant: phone }), documented: await count({ phoneNumberId: Q.QUO_LINE_ID.dunzo, "participants[]": phone }) });
+    }
     if (p === "/admin/dash/materials-run" && req.method === "POST") {
       const M = await import("./materials");
       try { const b = (await req.json().catch(() => ({}))) as { job?: string }; return json({ ran: await M.matTick(env, Date.now(), { force: true, only: b.job ? String(b.job).slice(0, 40) : undefined }) }); }
