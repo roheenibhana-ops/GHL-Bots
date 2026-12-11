@@ -595,12 +595,12 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     if (p === "/admin/dash/dz-visit-set" && req.method === "POST") {
       const b = (await req.json().catch(() => ({}))) as { visitId?: string; date?: string; start?: string; min?: number; crew?: string[]; dryRun?: boolean };
       const D = await import("./dzsched");
-      const { pacOffset } = await import("./crewsheet");
       if (!b.visitId || !/^\d{4}-\d{2}-\d{2}$/.test(b.date ?? "") || !/^\d{1,2}:\d{2}$/.test(b.start ?? "")) return json({ error: "visitId, date (YYYY-MM-DD) and start (HH:MM) are needed" }, 400);
       if (!D.mayChange(b.date!, Date.now())) return json({ error: "that day is locked: never today, and tomorrow only before 4:30pm Pacific" }, 400);
       const [h, m] = b.start!.split(":").map(Number);
       const mins = Math.max(15, Math.min(600, Number(b.min) || 60));
-      const iso = (t: number) => `${b.date}T${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}:00${pacOffset(b.date!)}`;
+      // Jobber takes a date, a time and a time zone, the way Atlas sends it.
+      const iso = (t: number) => ({ date: b.date!, time: `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}:00`, timezone: "America/Los_Angeles" });
       const startAt = iso(h * 60 + m), endAt = iso(Math.min(h * 60 + m + mins, 23 * 60 + 59));
       const cur = await gql<{ visit: { id: string; visitStatus: string; startAt: string | null; job: { jobNumber: number; client: { name: string } | null } | null } | null }>(env, "dunzo", `query($id: EncodedId!) { visit(id: $id) { id visitStatus startAt job { jobNumber client { name } } } }`, { id: b.visitId });
       if (!cur.visit) return json({ error: "no such visit" }, 404);
