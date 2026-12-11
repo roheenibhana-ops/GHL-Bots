@@ -589,6 +589,33 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Dunzo: the app's own schedule for approved jobs (Roheeni, 2026-12-11). GET reads the saved plan; run works it out again now (reads Jobber only).
+    // One Dunzo visit put on a day and time by hand from here (owner, 2026-12-11: Gregory Butler was promised Monday and
+    // came off the calendar). The same rules as Atlas: never today, tomorrow only before 4:30pm Pacific, the visit is
+    // read first and one that is complete is not touched. Atlas sees it as a person's visit and never moves it.
+    if (p === "/admin/dash/dz-visit-set" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { visitId?: string; date?: string; start?: string; min?: number; crew?: string[]; dryRun?: boolean };
+      const D = await import("./dzsched");
+      if (!b.visitId || !/^\d{4}-\d{2}-\d{2}$/.test(b.date ?? "") || !/^\d{1,2}:\d{2}$/.test(b.start ?? "")) return json({ error: "visitId, date (YYYY-MM-DD) and start (HH:MM) are needed" }, 400);
+      if (!D.mayChange(b.date!, Date.now())) return json({ error: "that day is locked: never today, and tomorrow only before 4:30pm Pacific" }, 400);
+      const [h, m] = b.start!.split(":").map(Number);
+      const mins = Math.max(15, Math.min(600, Number(b.min) || 60));
+      // Jobber takes a date, a time and a time zone, the way Atlas sends it.
+      const iso = (t: number) => ({ date: b.date!, time: `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}:00`, timezone: "America/Los_Angeles" });
+      const startAt = iso(h * 60 + m), endAt = iso(Math.min(h * 60 + m + mins, 23 * 60 + 59));
+      const cur = await gql<{ visit: { id: string; visitStatus: string; startAt: string | null; job: { jobNumber: number; client: { name: string } | null } | null } | null }>(env, "dunzo", `query($id: EncodedId!) { visit(id: $id) { id visitStatus startAt job { jobNumber client { name } } } }`, { id: b.visitId });
+      if (!cur.visit) return json({ error: "no such visit" }, 404);
+      if (/complete/i.test(cur.visit.visitStatus)) return json({ error: "the visit is complete, so it was not changed" }, 400);
+      const users = b.crew?.length ? (await gql<{ users: { nodes: { id: string; name: { full: string } }[] } }>(env, "dunzo", `query { users(first: 50) { nodes { id name { full } } } }`)).users.nodes : [];
+      const crewIds = (b.crew ?? []).map((n) => users.find((u) => u.name.full.toLowerCase().startsWith(n.toLowerCase()))?.id).filter((x): x is string => !!x);
+      if ((b.crew?.length ?? 0) !== crewIds.length) return json({ error: "a crew name was not found in Jobber", crew: b.crew, found: crewIds.length }, 400);
+      const plan = { visit: cur.visit, startAt, endAt, crewIds };
+      if (b.dryRun) return json({ dryRun: true, ...plan });
+      const e = await gql<{ visitEditSchedule: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo", `mutation($id: EncodedId!, $i: VisitEditScheduleInput!) { visitEditSchedule(id: $id, input: $i) { visit { id } userErrors { message } } }`, { id: b.visitId, i: { startAt, endAt } });
+      if (!e.visitEditSchedule.visit) return json({ error: e.visitEditSchedule.userErrors.map((x) => x.message).join("; ") }, 400);
+      let crew = null as unknown;
+      if (crewIds.length) crew = (await gql<{ visitEditAssignedUsers: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo", `mutation($id: EncodedId!, $i: VisitEditAssignedUsersInput!) { visitEditAssignedUsers(visitId: $id, input: $i) { visit { id } userErrors { message } } }`, { id: b.visitId, i: { assignedUserIds: crewIds } })).visitEditAssignedUsers;
+      return json({ ok: true, ...plan, crew });
+    }
     if (p === "/admin/dash/dzsched" || p === "/admin/dash/dzsched-run") {
       const D = await import("./dzsched");
       try {
