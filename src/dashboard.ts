@@ -251,7 +251,9 @@ textarea.big{width:100%;min-height:380px;margin-top:12px;border:1px solid var(--
 .av{width:38px;height:38px;border-radius:50%;background:var(--brand2);color:var(--brand);display:grid;place-items:center;font-weight:700;flex:none}
 .grow{flex:1;min-width:0}.nm{font-weight:650}.sub{color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cg-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.cg-nav .dt{font-weight:800;font-size:17px;margin:0 6px}.cg-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:14px}.cg-k{background:var(--bg);border-radius:14px;padding:12px 8px;text-align:center}.cg-k .n{font-size:28px;font-weight:800;line-height:1.1}.cg-k .l{font-size:12px;color:var(--mute);margin-top:3px}.cg-k.bad{background:var(--bad2)}.cg-k.bad .n{color:var(--bad)}.cg-k.good{background:var(--brand2)}.cg-k.good .n{color:var(--brand)}.cg-k.mid{background:var(--warn2)}.cg-k.mid .n{color:var(--warn)}
-.uh-t{width:100%;border-collapse:collapse;font-size:14px}.uh-t th{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}.uh-t td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}.uh-t td.c{text-align:center}.uh-t td.uh-w{min-width:200px;max-width:380px}.uh-r{cursor:pointer}.uh-d td{background:var(--bg);white-space:normal}.uh-x{width:34px;height:34px;border-radius:10px;border:0;font-size:18px;font-weight:800;cursor:pointer}.uh-x.y{background:var(--brand2);color:var(--brand)}.uh-x.n{background:var(--bad2);color:var(--bad)}.cs-ph{max-width:420px;display:flex;flex-direction:column;gap:10px;margin-top:12px}.cs-b{background:var(--blue,#1d5fd1);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.45}
+.uh-t{width:100%;border-collapse:collapse;font-size:14px}.uh-t th{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}.uh-t td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}.uh-t td.c{text-align:center}.uh-t td.uh-w{min-width:200px;max-width:380px}
+.ll-t .sub{white-space:normal;overflow:visible;text-overflow:clip}
+.ll-t td{max-width:420px}.uh-r{cursor:pointer}.uh-d td{background:var(--bg);white-space:normal}.uh-x{width:34px;height:34px;border-radius:10px;border:0;font-size:18px;font-weight:800;cursor:pointer}.uh-x.y{background:var(--brand2);color:var(--brand)}.uh-x.n{background:var(--bad2);color:var(--bad)}.cs-ph{max-width:420px;display:flex;flex-direction:column;gap:10px;margin-top:12px}.cs-b{background:var(--blue,#1d5fd1);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.45}
 .cg-g.sm{width:36px;height:36px;font-size:17px;border-radius:10px}
 .cg-g{width:54px;height:54px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:24px;flex:none;line-height:1;background:var(--bg);color:var(--mute)}.cg-g small{font-size:11px;font-weight:600;margin-top:2px}.cg-g.A,.cg-g.B{background:var(--brand2);color:var(--brand)}.cg-g.C{background:var(--warn2);color:var(--warn)}.cg-g.D,.cg-g.F{background:var(--bad2);color:var(--bad)}.cg-g.x{font-size:20px}
 .cg-row{align-items:flex-start}.cg-row .nm{white-space:normal}.cg-row .sub{white-space:normal}.cg-dots{display:flex;gap:4px;flex-wrap:wrap;margin-top:7px}.cg-d{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}.cg-d.hit{background:var(--brand2);color:var(--brand)}.cg-d.partial{background:var(--warn2);color:var(--warn)}.cg-d.miss{background:var(--bad2);color:var(--bad)}
@@ -815,8 +817,8 @@ function vApprove(p){
    var ok=el('button','btn sm pri','Approve'),no=el('button','btn sm','Skip');ok.style.marginRight='8px';
    ok.onclick=function(){api('/admin/dash/followup-action',{id:m.id,action:'approve',body:ta.value}).then(function(){toast('Approved. It sends in the next few minutes, after one more safety check.');render()}).catch(function(e){toast(e.message)})};
    no.onclick=function(){api('/admin/dash/followup-action',{id:m.id,action:'skip'}).then(function(){toast('Skipped');render()}).catch(function(e){toast(e.message)})};
-   ag.appendChild(el('div','pk',null,[el('div','nm',(m.contact_name||'Customer')+'  '+(m.phone_e164||'')+'  \u00b7  '+(m.account==='lights'?'Santa\'s Lights':'Dunzo Gutters'),[]),el('div','sub',SEG[m.segment]||m.segment||''),ta,(function(){var w=el('div');w.style.marginTop='8px';w.appendChild(ok);w.appendChild(no);return w})()]))});
-  rest.slice(0,15).forEach(function(m){ag.appendChild(el('div','row',null,[el('div','av',(m.contact_name||'C').charAt(0).toUpperCase()),el('div','grow',null,[el('div','nm',(m.contact_name||'Customer')+' \u00b7 '+(SEG[m.segment]||'')),el('div','sub',m.body||'')]),el('span','tag '+(m.status==='sent'?'g':m.status==='approved'?'b':''),m.status==='approved'?'Going out':m.status)]))})}).catch(function(e){ag.appendChild(el('div','empty',e.message))});
+   ag.appendChild(el('div','pk',null,[el('div','nm',(m.contact_name||'Customer')+'  '+(m.phone_e164||'')+'  \u00b7  '+(m.account==='lights'?'Santa\'s Lights':'Dunzo Gutters'),[]),el('div','sub',SEG[m.segment]||llSeg(m.segment)||m.segment||''),ta,(function(){var w=el('div');w.style.marginTop='8px';w.appendChild(ok);w.appendChild(no);return w})()]))});
+  rest.slice(0,15).forEach(function(m){ag.appendChild(el('div','row',null,[el('div','av',(m.contact_name||'C').charAt(0).toUpperCase()),el('div','grow',null,[el('div','nm',(m.contact_name||'Customer')+' \u00b7 '+(SEG[m.segment]||llSeg(m.segment)||'')),el('div','sub',m.body||'')]),el('span','tag '+(m.status==='sent'?'g':m.status==='approved'?'b':''),m.status==='approved'?'Going out':m.status)]))})}).catch(function(e){ag.appendChild(el('div','empty',e.message))});
  var sl=el('div','card');sl.style.marginTop='16px';sl.appendChild(el('h3',null,'Sent so far (newest first)'));p.appendChild(sl);
  api('/admin/dash/sent').then(function(d){if(!d.rows.length){sl.appendChild(el('div','empty','Nothing sent yet.'));return}
   d.rows.forEach(function(m){var when=m.sent_at?new Date(m.sent_at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' Pacific':'';
@@ -861,7 +863,7 @@ function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
  if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
- if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['wait','Jobs waiting'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='sheet'){vCrewSheet(p,'lights');return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
+ if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['load','Lights load'],['wait','Jobs waiting'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='load'){vLightsLoad(p);return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
  hd.appendChild(el('div',null,null,[el('h2',null,co==='lights'?'Santa’s Lights: jobs waiting':'Dunzo Gutters: jobs waiting'),el('div','sub',(ACC==='all'?'Showing Dunzo. Pick Lights at the top for Santa’s Lights. ':'')+'Every job waiting to be scheduled in Jobber, put into days around what is already booked.')]));
@@ -930,6 +932,45 @@ function vQuoteBot(p){
    if(lg.length){var d=el('details');d.style.marginTop='8px';d.appendChild(el('summary','sub','What it did ('+lg.length+')'));lg.forEach(function(x){d.appendChild(el('div','sub',new Date(x.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+': '+x.what))});box.appendChild(d)}
    if(l.errors&&l.errors.length){box.appendChild(el('div','sub','Problems: '+l.errors.map(function(x){return x.what+(x.n>1?' (x'+x.n+')':'')}).join('; ')))}
   })
+ }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function llSeg(sg){sg=String(sg||'');return sg.indexOf('ll:ask:')===0?'Asking which light colour they want (Lights load, job '+sg.slice(7)+')':''}
+function llDay(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})}
+function vLightsLoad(p){
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ var hx=el('div',null,null,[el('h2',null,'Santa’s Lights: load for the crew'),el('div','sub','Every install job still to do: the roofline footage, the colour (WW warm white, CC candy cane, MC multi colour) and the extras, read from the option bought, the quote notes, Clark’s instructions, the customer’s texts, calls and CompanyCam. One line starting Load (app) goes on the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Tyler gets tomorrow’s load by text. This replaces the Lights morning crew sheet, since the boys have the Jobber app.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
+ var tag=el('span','td-draft','...');hd.appendChild(tag);
+ var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
+ var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
+ run.onclick=function(){run.disabled=true;run.textContent='Reading...';api('/admin/dash/lightsload-run',{}).then(function(r){var x=r.ran||{};toast(x.scanned?x.scanned:(x.jobs&&x.jobs.length?x.jobs.map(function(j){return 'job '+j.job+': '+j.did}).join('; '):'Nothing due'));render()}).catch(function(e){toast(e.message);run.disabled=false;run.textContent='Refresh now (preview)'})};
+ api('/admin/dash/lightsload').then(function(r){mo.textContent='';
+  if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  var at=dzClock(r.at);
+  tag.textContent=r.mode==='live'?'Live · writes Jobber, texts Tyler at '+at+', asks customers':r.mode==='approve'?'Approve · writes Jobber, texts Tyler at '+at+', questions wait on Approvals':r.mode==='off'?'Switched off':'Preview · writes, asks and texts nothing';
+  bar.appendChild(el('span','sub','  '+(r.scanning?'Reading the job list now. ':'')+(r.scannedAt?'Job list read '+ago(r.scannedAt)+'. ':'')+'Extra footage: '+r.extra+'%.'));
+  var tb=el('div','card');tb.style.margin='10px 0';tb.style.padding='12px 14px';mo.appendChild(tb);
+  tb.appendChild(el('b',null,(r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific, for '+r.tomorrow.label));
+  var pv=el('div','cs-b');pv.style.marginTop='6px';pv.textContent=r.preview||'No Lights jobs tomorrow, so nothing would be sent.';tb.appendChild(pv);
+  (r.tylerLog||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'no Lights jobs the next day, nothing sent':t.status+(t.error?' ('+t.error+')':''))+(t.text?' · '+t.text:'');tb.appendChild(d)});
+  var js=r.jobs||[];
+  if(!js.length){mo.appendChild(el('div','empty',r.scannedAt?'No Lights install jobs still to do this season.':'The job list has not been read yet. Press Refresh now, or wait for the next run.'));return}
+  var tw=el('div');tw.style.overflowX='auto';mo.appendChild(tw);var t=el('table','uh-t ll-t');tw.appendChild(t);
+  var h=el('tr');['Client','Visit','Footage','Colour','Extras','Status','Where found'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
+  js.forEach(function(j){var tr=el('tr');
+   tr.appendChild(el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job '+j.job+(j.kind==='permanent'?', permanent':''))]));
+   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):'Not scheduled'));
+   tr.appendChild(el('td',null,j.feet?j.feet+' ft':'?'));
+   tr.appendChild(el('td',null,j.colour?(j.kind==='permanent'?j.colour+' track':j.colour):'?'));
+   tr.appendChild(el('td','sub',(j.extras||[]).join(', ')));
+   var st=el('td',null,j.status);st.style.minWidth='200px';
+   if(j.line){st.appendChild(el('div','sub',(j.written&&j.written.line===j.line?'Written: ':'Would write: ')+j.line))}
+   if(j.asked){st.appendChild(el('div','sub','Asked '+ago(j.asked.at)+': '+j.asked.text))}else if(j.wouldAsk){st.appendChild(el('div','sub','Would ask: '+j.wouldAsk))}
+   if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
+   if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
+   tr.appendChild(st);
+   var w=el('td','sub',j.sources||'');w.style.minWidth='160px';if(j.changed){w.appendChild(el('div',null,'Changed: '+j.changed))}if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
+   t.appendChild(tr)})
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 var CSDAY='today';
 function vCrewSheet(p,co){

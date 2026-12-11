@@ -1,5 +1,5 @@
 // The morning crew sheet (Roheeni, 2026-12-11): each crew lead gets the day's stops by text at 6:30am Pacific.
-// Dunzo Gutters goes to Samuel and Santa's Lights to Tyler. It is read from Jobber that morning, so it is whatever is on
+// Dunzo Gutters goes to Samuel. Santa's Lights no longer gets one (2026-12-11): Tyler gets the evening load text instead (src/lightsload.ts). It is read from Jobber that morning, so it is whatever is on
 // the calendar then, in order: the time, the customer, the address, the work, the notes the crew should know (job and
 // visit instructions, and the app's scheduling notes on the client: gate codes, dogs, things to be careful of) and the
 // customer's phone, with a Google Maps link for the whole route from the shop.
@@ -19,6 +19,9 @@ const MARKETING = /fair deal|financing|every christmas|guarantee|warranty|why ch
 /** Client notes worth the crew's eyes: the app's scheduling notes, and anything about getting in or taking care. */
 const CREW_NOTE = /scheduling notes|gate|code|lock|key|dog|cat|pet|tile|fragile|careful|ladder|park|driveway|side yard|backyard|knock|ring|call (when|before|on)|text (when|before|on)|don'?t|do not|avoid|solar|skylight/i;
 
+/** Which companies get the morning sheet. Santa's Lights does not (owner via Roheeni, 2026-12-11): the boys have the Jobber
+ *  app, so Tyler gets the evening load text from src/lightsload.ts instead. How Dunzo's should work is still to be decided. */
+export const SHEET_ACCOUNTS: Account[] = ["dunzo"];
 export const sheetMode = (env: Env): "off" | "preview" | "on" => { const m = (E(env).CREW_SHEET ?? "preview").trim(); return m === "on" || m === "off" ? m : "preview"; };
 export const sheetAt = (env: Env) => { const m = /^(\d{1,2}):(\d{2})$/.exec((E(env).CREW_SHEET_AT ?? "").trim()); const v = m ? Number(m[1]) * 60 + Number(m[2]) : 6 * 60 + 30; return v >= 4 * 60 && v <= 9 * 60 ? v : 6 * 60 + 30; };
 export const leadOf = (env: Env, a: Account) => ((a === "dunzo" ? E(env).CREW_LEAD_DUNZO : E(env).CREW_LEAD_LIGHTS) ?? "").trim() || (a === "dunzo" ? "Samuel Wooten" : "Tyler Pepper");
@@ -176,14 +179,18 @@ export async function lastLog(env: Env): Promise<Log | null> { return (await loa
 
 /** Sends one sheet to the lead. The lead's contact is tagged so no bot ever answers them. */
 export async function sendSheet(env: Env, s: Sheet): Promise<{ sent: number; to: string; error?: string }> {
-  const to = await leadPhone(env, s.account);
-  if (!to) throw new Error(`no phone for ${s.lead}: add it in Settings`);
-  const c = credsFor(env, s.account);
+  return sendLeadTexts(env, s.account, s.text);
+}
+/** Texts the crew lead of a company (team only, never a customer). Also used by the Santa's Lights load text (src/lightsload.ts). */
+export async function sendLeadTexts(env: Env, a: Account, texts: string[]): Promise<{ sent: number; to: string; error?: string }> {
+  const to = await leadPhone(env, a);
+  if (!to) throw new Error(`no phone for ${leadOf(env, a)}: add it in Settings`);
+  const c = credsFor(env, a);
   const { contact } = await upsertByPhone(c, to);
   await addTags(c, contact.id, ["team", "bot-paused"]).catch(() => undefined);
   let sent = 0;
-  try { for (const t of s.text) { await sendSms(c, contact.id, t); sent++; } }
-  catch (e) { return { sent, to: to.slice(-4), error: `${sent} of ${s.text.length} texts went, then: ${(e as Error).message.slice(0, 120)}` }; }
+  try { for (const t of texts) { await sendSms(c, contact.id, t); sent++; } }
+  catch (e) { return { sent, to: to.slice(-4), error: `${sent} of ${texts.length} texts went, then: ${(e as Error).message.slice(0, 120)}` }; }
   return { sent, to: to.slice(-4) };
 }
 
@@ -199,7 +206,7 @@ export async function sheetTick(env: Env, now = Date.now()): Promise<boolean> {
   const row = await loadLog(env);
   const log: Log = row?.body.date === date ? row.body : { date, done: {}, sheets: {} };
   // Done for the day, unless it was only a preview and the sheet has since been switched on.
-  const a = (["dunzo", "lights"] as Account[]).find((x) => !log.done[x] || (mode === "on" && log.done[x]!.mode === "preview" && !log.done[x]!.error));
+  const a = SHEET_ACCOUNTS.find((x) => !log.done[x] || (mode === "on" && log.done[x]!.mode === "preview" && !log.done[x]!.error));
   if (!a) return false;
   const at = new Date(now).toISOString();
   let id: number | null = row?.id ?? null;
