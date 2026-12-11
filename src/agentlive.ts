@@ -190,6 +190,31 @@ async function photoEvidence(c: GhlCreds, contactId: string): Promise<{ found: b
   return { found, bySms: false, th };
 }
 
+/** What the person wrote to us: texts, chat and email, without the contact card a website chat collects or system lines. Pure. */
+export function theirWords(th: TMsg[]): string[] {
+  return th.filter((m) => m.direction === "inbound" && !/ACTIVITY|INFO|CALL/i.test(m.messageType ?? ""))
+    .map((m) => (m.body ?? "").trim()).filter((b) => b && !/^contact information:/i.test(b));
+}
+/** The model's answer, read strictly: lead true or false, and why. Null when it cannot be read. Pure. */
+export function parseAsked(raw: string): { lead: boolean; why: string } | null {
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { const o = JSON.parse(m[0]) as { lead?: unknown; why?: unknown }; return typeof o.lead === "boolean" ? { lead: o.lead, why: String(o.why ?? "").slice(0, 200) } : null; } catch { return null; }
+}
+/**
+ * Did this person actually ask us for work at their place? A website chat about something else is not a lead: Pamela asked the
+ * Santa's Lights chatbot about driving round the Fabulous 40s to see the lights, the chatbot made her a lead, and she was
+ * asked for photos of her house twice (owner, 2026-12-12). With nothing written by them (a form, a call) it counts as a lead,
+ * as before. Null when the model could not be read: the caller tries again later and sends nothing meanwhile.
+ */
+export async function askedForWork(env: Env, a: Account, th: TMsg[]): Promise<{ lead: boolean; why: string } | null> {
+  const words = theirWords(th).slice(-20);
+  if (!words.length) return { lead: true, why: "nothing written by them, so the lead stands" };
+  const system = `You check leads for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company. You are given what one person wrote to us (texts, website chat, email). Answer whether they want ${NAME[a]} to quote or do work at a property: lights put up or taken down, permanent lighting, gutters, cleaning, repairs and the like, even if they only asked a price or said they were interested. Someone who only asked about something else (where to see Christmas lights, directions, a job, selling to us, a wrong number, small talk) is NOT a lead. When unsure, they are a lead. Reply with JSON only: {"lead": true or false, "why": "a few plain words"}`;
+  const raw = await runAgent(env, { name: "dash", system, maxTokens: 600, model: env.BOT_MODEL }, [{ role: "user", content: "WHAT THEY WROTE, oldest first:\n" + words.map((w) => "- " + w.slice(0, 500)).join("\n") }]).catch(() => "");
+  return parseAsked(raw);
+}
+
 /** Photos are in: move the lead to Photos Received, check the move happened, tag it, and thank them once if they texted the photos in. */
 async function markPhotos(env: Env, a: Account, c: GhlCreds, ct: GhlContactFull, oppId: string, thanks: AgentMode | null): Promise<string> {
   const to = (await stageIds(env, a))["photos received"];
@@ -387,6 +412,9 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (why) throw skip(why);
     if (ev.th.some((m) => m.direction === "outbound" && ABOUT_PHOTOS.test(m.body ?? "") && Date.now() - at(m) < 20 * HOUR)) throw skip("they were asked for photos in the last 20 hours, by GoHighLevel or the team");
     if (await had(env, ct.id, "photos", 21)) throw skip("already asked for photos");
+    const asked = await askedForWork(env, a, ev.th);
+    if (!asked) throw wait("could not check what they wrote");
+    if (!asked.lead) throw skip("they did not ask us for work (" + asked.why + "), so no photo request");
     const where = addressCheck(ct);
     if (where === "outside") return "Address looks outside the area (" + [ct.city, ct.state, ct.postalCode].filter(Boolean).join(" ") + "). The polite no is written and " + (await queue(env, a, ct, "photos:ghost", AGENT_TEXT[a].outOfArea, mode, true)) + ". Nothing is tagged or moved unless you approve it.";
     if (!inWindow(env)) throw wait("outside 8am to 8pm");
@@ -532,6 +560,10 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       // They wrote back without photos. The team was told when it came in. Give it a day, then carry on the way a person would, picking up from what they said.
       if (reply && Date.now() - at(reply) < 20 * HOUR) continue;
       if (ev.th.some((m) => m.direction === "outbound" && Date.now() - at(m) < 20 * HOUR)) continue;
+      // Someone who never asked us for work gets no more reminders (Pamela, 2026-12-12).
+      const asked = await askedForWork(env, a, ev.th);
+      if (!asked) continue;
+      if (!asked.lead) { stopIt(); continue; }
       const text = await writeText(env, a, `SITUATION: ${ct.firstName || "This customer"} asked us for a quote and we asked for a few photos of the house so we can price it. They have not sent any yet. This is reminder number ${done + 1}, ${daysBetween(first.sent_at as string, today)} days after we first asked. A light, friendly nudge for the photos. No pressure.${reply ? " They have written back since we asked, without photos: read what they said and pick up from it like a person would. If they gave a reason to wait or asked for time that has not passed, or they are no longer interested, reply with exactly SKIP." : ""}`, lines(ev.th), await notesFor(c, cid));
       if (!text) continue;
       await queue(env, a, ct, "photos:remind", text, mode);

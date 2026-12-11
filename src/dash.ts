@@ -283,6 +283,13 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     // Read only: who sent each recent outbound message in GoHighLevel (time, source, user), and our own rows, to trace a double reply.
+    // Read only: would the photo agent treat this contact as a lead? What they wrote, and the model's answer.
+    if (p === "/admin/dash/asked-check") {
+      const A = await import("./agentlive");
+      const account = url.searchParams.get("account") === "dunzo" ? "dunzo" : "lights";
+      const th = await A.thread(credsFor(env, account), url.searchParams.get("contactId") ?? "");
+      return json({ wrote: A.theirWords(th), answer: await A.askedForWork(env, account, th) });
+    }
     if (p === "/admin/dash/sender-trace") {
       const id = (url.searchParams.get("contactId") ?? "").slice(0, 40);
       const acct = (url.searchParams.get("account") === "lights" ? "lights" : "dunzo") as Account;
