@@ -428,6 +428,9 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
       await putWatch(env, again.id, { ...again.w, brought });
     }
   }
+  // Everything the card recommended is work the customer already bought (a card from the visit that put their guards on):
+  // nothing to quote and nothing to fix, so no quote and no email. Their report still goes as usual.
+  if (!r.quote && !was && r.plan.alreadyHad?.length && !r.plan.lines.length && r.plan.client) return { job, quoted: false, why: [`already bought: ${r.plan.alreadyHad.join(", ")}`] };
   if (!r.quote) {
     const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
@@ -449,6 +452,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
+    ...(r.plan.alreadyHad?.length ? [`Left off because the customer already bought it: ${r.plan.alreadyHad.join(", ")}.`] : []),
     ...fromNotes,
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),
