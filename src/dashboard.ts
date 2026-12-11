@@ -862,7 +862,7 @@ var RPTAB='td',RPTABZ='auto';
 function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
- if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['mat','Materials'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='mat'){vMaterials(p);return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
+ if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['mat','Materials'],['sheet','Crew sheet'],['otw','On our way'],['ci','Check ins']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='ci'){vCheckin(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='mat'){vMaterials(p);return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
  if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['load','Lights load'],['wait','Jobs waiting'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='load'){vLightsLoad(p);return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
@@ -872,6 +872,32 @@ function vRoutes(p){
  api('/admin/dash/routes?co='+co).then(function(r){mo.textContent='';if(r.error){mo.appendChild(el('div','empty',r.error));return}
   var d=tdFromRoutes(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
   tdRender(mo,d,{key:'r'+co,unit:'jobs',kpis:tdKpisR})}).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function ciDay(iso){return iso?new Date(iso).toLocaleDateString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric'}):''}
+function vCheckin(p){
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ hd.appendChild(el('div',null,null,[el('h2',null,'Kip: weekly check ins'),el('div','sub','Customers waiting for their job hear from us once a week: a visit more than a week away or not booked yet (the first one a week after approval), or a visit the scheduler pushed 3 or more days later (straight away). Never a date or a price. Sending hours only, never on a day off.')]));
+ var tag=el('span','td-draft','...');hd.appendChild(tag);
+ var bar=el('div');bar.style.margin='10px 0';c.appendChild(bar);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
+ function show(r){mo.textContent='';bar.textContent='';
+  if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  tag.textContent=(r.mode==='live'?'Live · texts customers':r.mode==='approve'?'Approve · texts wait on Approvals':r.mode==='off'?'Switched off':'Preview · shows who would get one, sends nothing')+(r.lights?' · Santa’s Lights too':' · Dunzo only');
+  var b=el('button','btn sm','Read Jobber again now');b.onclick=function(){b.disabled=true;b.textContent='Reading Jobber...';api('/admin/dash/checkin-run',{}).then(show).catch(function(e){b.disabled=false;b.textContent='Read Jobber again now';alert(e.message)})};bar.appendChild(b);
+  if(r.scanAt)bar.appendChild(el('span','sub','  Jobs read '+new Date(r.scanAt).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric',minute:'2-digit'})+' Pacific'));
+  (r.errors||[]).forEach(function(x){mo.appendChild(el('div','sub','Could not read: '+x))});
+  mo.appendChild(el('h3',null,'Latest'));
+  if(!r.log.length)mo.appendChild(el('div','empty','Nothing yet. It works one customer at a time on minutes ending 6, in sending hours.'));
+  else{var t=el('table','uh-t');mo.appendChild(t);var h=el('tr');['When','Customer','Why','Text','Status'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
+   r.log.forEach(function(e){var tr=el('tr');tr.appendChild(el('td',null,ciDay(e.at)+' '+new Date(e.at).toLocaleTimeString('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'})));
+    tr.appendChild(el('td',null,'#'+e.jobNumber+' '+e.client+(e.account==='lights'?' (Lights)':'')));tr.appendChild(el('td','sub',e.why));var tt=el('td',null,e.text||'');tt.style.whiteSpace='pre-wrap';tr.appendChild(tt);tr.appendChild(el('td',null,e.status==='would send'?'Would send':e.status));t.appendChild(tr)})}
+  mo.appendChild(el('h3',null,'Waiting customers'));
+  if(!r.rows.length){mo.appendChild(el('div','empty',r.scanAt?'No approved job is waiting.':'Not read yet. Press Read Jobber again now.'));return}
+  var t2=el('table','uh-t');mo.appendChild(t2);var h2=el('tr');['Job','Customer','Approved','Next visit','Check in','Last one'].forEach(function(x){h2.appendChild(el('th',null,x))});t2.appendChild(h2);
+  r.rows.forEach(function(x){var tr=el('tr');tr.appendChild(el('td',null,'#'+x.job+' '+(x.title||'')));tr.appendChild(el('td',null,x.client+(x.account==='lights'?' (Lights)':'')));tr.appendChild(el('td',null,ciDay(x.approvedAt)));
+   tr.appendChild(el('td',null,(x.next?ciDay(x.next):'Not booked')+(x.pushed?' · pushed '+x.pushed.days+' days'+(x.pushed.plan?' in the plan':''):'')));
+   tr.appendChild(el('td',x.due?null:'sub',x.status));tr.appendChild(el('td','sub',x.last?ciDay(x.last.at)+(x.last.status==='would send'?' (would send)':''):''));t2.appendChild(tr)})}
+ api('/admin/dash/checkin').then(show).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 function vOtw(p,co){
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
@@ -913,7 +939,7 @@ function vQuoteBot(p){
    var top=el('div');top.style.display='flex';top.style.gap='10px';top.style.alignItems='center';top.style.flexWrap='wrap';box.appendChild(top);
    top.appendChild(el('b',null,l.name||'A lead'));top.appendChild(el('span','sub',(QBSRC[l.source]||l.source||'')+' · '+(l.leadAt?ago(l.leadAt):'')+(l.ranAs&&l.ranAs!==r.mode?' · last run in '+l.ranAs:'')));
    var pill=el('span','pill '+st[1]);pill.appendChild(el('i'));pill.appendChild(document.createTextNode(st[0]));top.appendChild(pill);
-   if(typeof l.asks==='number')top.appendChild(el('span','sub','Asks: '+l.asks+' of 5'));
+   if(typeof l.asks==='number')top.appendChild(el('span','sub','Asks: '+l.asks+' of '+((l.facts&&(l.facts.services||[]).some(function(x){return ['install','repair','guards','downspouts','fascia'].indexOf(x)>=0;}))?8:5)));
    if(l.photos&&l.photos.length||l.otherPhotos)top.appendChild(el('span','sub','Photos: '+((l.photos||[]).length)+(l.otherPhotos?' (+'+l.otherPhotos+' not viewable)':'')));
    var f=l.facts||{};var known=QBF.filter(function(k){var v=f[k[0]];return v!=null&&v!==''&&!(Array.isArray(v)&&!v.length)});
    if(known.length){var fl=el('div','sub');fl.style.marginTop='6px';fl.textContent=known.map(function(k){var v=f[k[0]];return k[1]+': '+(Array.isArray(v)?v.join(', '):typeof v==='boolean'?(v?'yes':'no'):String(v))}).join(' · ');box.appendChild(fl)}
@@ -938,7 +964,7 @@ function llDay(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{ti
 function vLightsLoad(p){
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
- var hx=el('div',null,null,[el('h2',null,'Santa’s Lights: load for the crew'),el('div','sub','Every install job still to do: the roofline footage, the colour (WW warm white, CC candy cane, MC multi colour) and the extras, read from the option bought, the quote notes, Clark’s instructions, the customer’s texts, calls and CompanyCam. One line starting Load (app) goes on the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Tyler gets tomorrow’s load by text. This replaces the Lights morning crew sheet, since the boys have the Jobber app.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
+ var hx=el('div',null,null,[el('h2',null,'Santa’s Lights: load for the crew'),el('div','sub','Every install job still to do: the roofline footage, the colour (WW warm white, CC candy cane, MC multi colour) and the extras, read from the option bought, the quote notes, Clark’s instructions, the customer’s texts, calls, CompanyCam and up to six photos of the house. With no footage written, it is estimated from the photos and marked estimate; a permanent job with no track colour gets one suggested from the photos, marked to check, and the customer is still asked. Test jobs are left out. One line starting Load (app) goes on the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Tyler gets tomorrow’s load by text. This replaces the Lights morning crew sheet, since the boys have the Jobber app.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
  var tag=el('span','td-draft','...');hd.appendChild(tag);
  var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
  var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
@@ -960,8 +986,8 @@ function vLightsLoad(p){
   js.forEach(function(j){var tr=el('tr');
    tr.appendChild(el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job '+j.job+(j.kind==='permanent'?', permanent':''))]));
    tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):'Not scheduled'));
-   tr.appendChild(el('td',null,j.feet?j.feet+' ft':'?'));
-   tr.appendChild(el('td',null,j.colour?(j.kind==='permanent'?j.colour+' track':j.colour):'?'));
+   tr.appendChild(el('td',null,j.feet?j.feet+' ft'+(j.feetEst?' (estimate from photos, check)':''):'?'));
+   tr.appendChild(el('td',null,j.colour?(j.kind==='permanent'?j.colour+' track':j.colour):j.suggested?j.suggested+' track (suggested from photos, check)':'?'));
    tr.appendChild(el('td','sub',(j.extras||[]).join(', ')));
    var st=el('td',null,j.status);st.style.minWidth='200px';
    if(j.line){st.appendChild(el('div','sub',(j.written&&j.written.line===j.line?'Written: ':'Would write: ')+j.line))}
@@ -969,7 +995,7 @@ function vLightsLoad(p){
    if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
    if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
    tr.appendChild(st);
-   var w=el('td','sub',j.sources||'');w.style.minWidth='160px';if(j.changed){w.appendChild(el('div',null,'Changed: '+j.changed))}if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
+   var w=el('td','sub',(j.sources||'')+(j.photos?' ('+j.photos+' photo'+(j.photos>1?'s':'')+' looked at)':''));w.style.minWidth='160px';if(j.changed){w.appendChild(el('div',null,'Changed: '+j.changed))}if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
    t.appendChild(tr)})
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 function vMaterials(p){
@@ -1028,21 +1054,28 @@ function vCrewSheet(p,co){
   var ph=el('div','cs-ph');mo.appendChild(ph);
   sh.text.forEach(function(t){var b=el('div','cs-b');b.textContent=t;ph.appendChild(b)})
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
-function dzFrom(r){var K={'new':'New: books this day','move':'Moves here','stay':'Stays where it is','locked':'Today or tomorrow: locked'};
+function dzFrom(r){var K={'new':'New: books this day','move':'Moves here','stay':'Stays where it is','locked':'Locked','roll':'Not finished today: rolled over here'};
  function cities(st){var c={};st.forEach(function(s){if(s.city&&!s.fixed)c[s.city]=(c[s.city]||0)+1});return Object.keys(c).sort(function(a,b){return c[b]-c[a]}).slice(0,3).join(', ')}
- var days=r.days.map(function(x){var st=x.stops.map(function(s){var w=K[s.kind]+(s.was?' (was '+s.was+')':'')+(s.late?'. Past 2 weeks: due '+s.by:'. Due by '+s.by)+'. '+s.why;
+ var days=r.days.map(function(x){var st=x.stops.map(function(s){var w=K[s.kind]+(s.was?' (was '+s.was+')':'')+(s.pushedDays&&s.kind!=='roll'?'. Pushed '+s.pushedDays+' day'+(s.pushedDays>1?'s':'')+' later':'')+(s.late?'. Past 2 weeks: due '+s.by:'. Due by '+s.by)+'. '+s.why;
    return {client:s.client,street:s.street,city:s.city,zip:'',lat:s.lat,lng:s.lng,start:dzClock(s.startMin),startMin:s.startMin,min:s.min,drive:s.driveMin,why:w,jobs:[s.jobNumber],total:0,quirks:[],kind:s.kind,late:s.late}});
   (x.fixed||[]).forEach(function(f){st.push({client:f.client||'Booked visit',street:'',city:'',zip:'',lat:f.lat,lng:f.lng,start:f.start,startMin:f.startMin,min:f.min,drive:0,why:'Clark’s visit, never moved',jobs:f.jobNumber?[f.jobNumber]:[],fixed:true,total:0,quirks:[]})});
   st.sort(function(a,b){return a.startMin-b.startMin});
   var work=0;st.forEach(function(s){work+=s.min});
   return {date:x.date,crew:1,area:cities(st)||'Clark’s visits',work:work,drive:x.driveMin,stops:st}});
  return {shop:{lat:38.59792,lng:-121.26121,address:'11440 Sunrise Gold Cir #20, Rancho Cordova'},notes:r.rules,unplaced:(r.held||[]).concat(r.unplaced||[]),days:days}}
+function dzChanges(mo,r){var rl=r.rolled||[],pu=r.pushed||[],lg=r.log||[];
+ mo.appendChild(el('div','sub',(r.tomorrowOpen?'Worked out before 4:30pm: tomorrow was open for the app’s own visits.':'Worked out with tomorrow locked.')+(r.replanned?' The 4:30pm cut off came before all of tomorrow’s changes were made, so it was worked out again with tomorrow as it stood.':'')));
+ if(!rl.length&&!pu.length&&!lg.length)return;
+ var b=el('div','td-crew');b.style.margin='10px 0';mo.appendChild(b);
+ if(rl.length){b.appendChild(el('div','td-ch',null,[el('b',null,'Rolled over (not finished on the day)')]));rl.forEach(function(x){b.appendChild(el('div','td-st',null,[el('div','grow',null,[el('b',null,'#'+x.jobNumber+' '+x.client),el('div','sub',x.from+' to '+x.to)])]))})}
+ if(pu.length){b.appendChild(el('div','td-ch',null,[el('b',null,'Pushed later')]));pu.forEach(function(x){b.appendChild(el('div','td-st',null,[el('div','grow',null,[el('b',null,'#'+x.jobNumber+' '+x.client),el('div','sub',x.from+' to '+x.to+', '+x.days+' day'+(x.days>1?'s':'')+' later')])]))})}
+ if(lg.length){b.appendChild(el('div','td-ch',null,[el('b',null,'Tonight in Jobber ('+lg.length+')')]));lg.slice().reverse().forEach(function(x){b.appendChild(el('div','td-st',null,[el('div','grow',null,[el('b',null,'#'+x.jobNumber+' '+x.client+': '+x.kind),el('div','sub',new Date(x.at).toLocaleTimeString('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'})+' · '+(x.from||'')+(x.to?' to '+x.to:'')+(x.note?' · '+x.note:''))])]))})}}
 function dzClock(m){var h=Math.floor(m/60),mm=m%60;return (((h+11)%12)+1)+':'+(mm<10?'0':'')+mm+(h<12?'am':'pm')}
-function dzKpis(r){return function(){var c=r.counts||{};return [[String((c['new']||0)+(c.move||0)),(c['new']||0)+' to book, '+(c.move||0)+' to move'],[String(c.stay||0)+' + '+String(c.locked||0),'staying put + locked (today, tomorrow)'],[String(c.late||0),'past 2 weeks from approval'],[String((r.held||[]).length+(r.unplaced||[]).length),'left for Clark or no room']]}}
+function dzKpis(r){return function(){var c=r.counts||{};return [[String((c['new']||0)+(c.move||0)),(c['new']||0)+' to book, '+(c.move||0)+' to move'],[String(c.roll||0)+' + '+String(c.pushed||0),'rolled over from today + pushed later'],[String(c.stay||0)+' + '+String(c.locked||0),'staying put + locked ('+(r.tomorrowOpen?'today':'today, tomorrow')+')'],[String(c.late||0),'past 2 weeks from approval'],[String((r.held||[]).length+(r.unplaced||[]).length),'left for Clark or no room']]}}
 function vDzAuto(p){
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
- hd.appendChild(el('div',null,null,[el('h2',null,'Dunzo Gutters: the app’s schedule'),el('div','sub','Every approved job given a day and time by route, around Clark’s own visits. Worked out every evening from 4:40pm Pacific, before Jobber’s 5pm reminders.')]));
+ hd.appendChild(el('div',null,null,[el('h2',null,'Dunzo Gutters: the app’s schedule'),el('div','sub','Every approved job given a day and time by route, around Clark’s own visits. Worked out every evening from the start time in Settings (4:05pm Pacific). Until 4:30pm the app may still move its own visits for tomorrow; at and after 4:30pm nothing for tomorrow changes, because Jobber’s reminders go at 5pm. Today’s app visits the crew did not finish roll over to the next open slot.')]));
  var tag=el('span','td-draft','...');hd.appendChild(tag);
  var bar=el('div');bar.style.margin='10px 0';c.appendChild(bar);
  var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading the saved plan...'));
@@ -1050,8 +1083,9 @@ function vDzAuto(p){
   tag.textContent=r.mode==='live'?'Live · books visits in Jobber':r.mode==='off'?'Switched off':'Trial · works it out, books nothing';
   var b=el('button','btn sm','Work it out again now');b.onclick=function(){b.disabled=true;b.textContent='Reading Jobber...';api('/admin/dash/dzsched-run',{}).then(function(x){x.mode=r.mode;show(x)}).catch(function(e){b.disabled=false;b.textContent='Work it out again now';alert(e.message)})};bar.appendChild(b);
   if(r.at)bar.appendChild(el('span','sub','  Worked out '+new Date(r.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' Pacific'+(r.crew&&r.crew.length?' · crew: '+r.crew.join(', '):'')));
-  if(r.none){mo.appendChild(el('div','empty','Not worked out yet. It runs at 4:40pm Pacific, or press Work it out again now.'));return}
+  if(r.none){mo.appendChild(el('div','empty','Not worked out yet. It runs at '+(r.schedAt||'4:05pm')+' Pacific, or press Work it out again now.'));return}
   if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  dzChanges(mo,r);
   var d=dzFrom(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
   tdRender(mo,d,{key:'dz',unit:'jobs',kpis:dzKpis(r)})}
  api('/admin/dash/dzsched').then(show).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
@@ -1499,7 +1533,7 @@ function onode(m,big){var st=m.state==='live'?'ok':m.state==='external'?'run':'p
  n.title=(m.state==='live'?'Live. ':m.state==='external'?'Handled by your own Claude setup. ':'Planned. ')+m.does;n.onclick=function(){studioKey=m.agent||('profile:'+m.name);studioMeta=m;render()};return n}
 function orgTeam(title,list){var col=el('div','oc-col');col.appendChild(el('div','oc-pill',title+' · '+list.length));var ul=el('div','oc-list');list.forEach(function(m){var it=el('div','oc-item');it.appendChild(onode(m));ul.appendChild(it)});col.appendChild(ul);return col}
 function orgCompany(title,sub,list){var col=el('div','oc-col');col.appendChild(el('div','oc-co',null,[el('b',null,title),el('div','sub2',sub)]));
- var br=el('div','oc-branch three');['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
+ var br=el('div','oc-branch three');['Sales','Operations','Customer care','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(ms.length)br.appendChild(orgTeam(t,ms))});col.appendChild(br);return col}
 function orgTree(c,dir,teams,note){if(dir){var top=onode(dir,true);top.classList.add('oc-top');c.appendChild(top)}if(note)c.appendChild(el('div','sub2 oc-note',note));
  var br=el('div','oc-branch cos');
  [['dunzo','Dunzo Gutters','Gutters and exterior care'],['lights','Santa\'s Lights','Christmas and permanent lighting']].forEach(function(co){if((co[0]==='dunzo'&&ACC==='lights')||(co[0]==='lights'&&ACC==='dunzo'))return;
@@ -1514,7 +1548,7 @@ function orgChart(p,d){var c=el('div','card oc oc3');ALLMATES=d.mates;var co=agC
  c.appendChild(el('div','oc-vline'));
  if(ceo){var t=onode(ceo,true);t.classList.add('oc-ceo');c.appendChild(t)}
  var split=el('div','oc-branch oc-split');
- [[mav,['Sales','Marketing'],'Getting customers to say yes'],[ice,['Operations'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');half.appendChild(onode(x[0],true));half.appendChild(el('div','sub2 oc-note',x[2]));
+ [[mav,['Sales','Marketing'],'Getting customers to say yes'],[ice,['Operations','Customer care'],'Everything after the visit']].forEach(function(x){if(!x[0])return;var half=el('div','oc-col oc-half');half.appendChild(onode(x[0],true));half.appendChild(el('div','sub2 oc-note',x[2]));
   var br=el('div','oc-branch'+(x[1].length===1?' one':''));x[1].forEach(function(tn){var ms=mine.filter(function(m){return m.team===tn});if(ms.length)br.appendChild(orgTeam(tn,ms))});half.appendChild(br);split.appendChild(half)});
  c.appendChild(split);
  var sh=el('div','oc-shared');sh.appendChild(el('div','oc-pill','Shared by both companies'));var row=el('div','oc-row');by('shared').forEach(function(m){row.appendChild(onode(m))});sh.appendChild(row);c.appendChild(sh);
@@ -1531,7 +1565,7 @@ function vAgents(p){
   var top=el('div','card top-card hov',null,[avatar(dir,64),el('div','nm',dir.name+', '+dir.role),el('span','tag g','Live'),el('div','sub',dir.does)]);top.querySelector('.sub:last-child').style.whiteSpace='normal';top.style.cursor='pointer';top.onclick=function(){studioKey=dir.agent;studioMeta=dir;render()};
   p.appendChild(top);var od=d.mates.filter(function(m){return m.unit==='opsdirector'})[0];if(od){var ot=el('div','card top-card hov',null,[avatar(od,64),el('div','nm',od.name+', '+od.role),el('span','tag g','Live'),el('div','sub',od.does)]);ot.querySelector('.sub:last-child').style.whiteSpace='normal';ot.style.cursor='pointer';ot.style.marginTop='12px';ot.onclick=function(){studioKey='profile:'+od.name;studioMeta=od;render()};p.appendChild(ot)}p.appendChild(el('div','stem'));
   function unit(title,sub,list,dim){var c=el('div','card'+(dim?' dim':''),null,[el('h3',null,title),el('div','sub',sub)]);
-   ['Sales','Operations','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(!ms.length)return;c.appendChild(el('div','team',t));var g=el('div','mgrid');ms.forEach(function(m){g.appendChild(mateCard(m))});c.appendChild(g)});return c}
+   ['Sales','Operations','Customer care','Marketing'].forEach(function(t){var ms=list.filter(function(m){return m.team===t});if(!ms.length)return;c.appendChild(el('div','team',t));var g=el('div','mgrid');ms.forEach(function(m){g.appendChild(mateCard(m))});c.appendChild(g)});return c}
   var units=el('div','units');
   units.appendChild(unit('Dunzo Gutters','Gutter and exterior cleaning, repairs and installs',d.mates.filter(function(m){return m.unit==='dunzo'}),ACC==='lights'));
   units.appendChild(unit('Santa\'s Lights','Christmas and permanent lighting',d.mates.filter(function(m){return m.unit==='lights'}),ACC==='dunzo'));

@@ -4,7 +4,7 @@ import {
   nextAsk, nextStatus, parseObj, photosNeeded, pickDue, pingText, qbActs, qbBlocksReminder, qbMode, qbOwns, qbTakesLead, qbTextProblems,
   qbMayStep, qbAnswers, mergeInbound, leadOpp, qbSlot, holdText,
   draftEmails, emailDue, emailNames, takeoverEmail, draftEmail, leadVerdict, gradeVerdict, textCandidates, isOptOut, PLACEHOLDER_NAMES, CALL_READER, TEXT_READER, DRAFT_EMAILS_DEFAULT,
-  quoteAttributes, quoteTitle, stillNeeded, teamNote, viewablePhoto, type QbFacts, type QbLead, type QbRow,
+  quoteAttributes, quoteTitle, bigWork, maxAsks, MAX_ASKS, MAX_ASKS_BIG, QUESTION, stillNeeded, teamNote, viewablePhoto, type QbFacts, type QbLead, type QbRow,
   filtersByDefault, guardsQuestion, filterWords, staleFilterPrice, extraWords, vagueText, vagueLine, measureProblems, ownLineName, pricedLines,
 } from "../src/quotebot";
 import { PRICE_BOOK } from "../src/pricebook";
@@ -140,18 +140,26 @@ describe("what it needs", () => {
     expect(n.required).not.toContain("photos");
     expect(stillNeeded({ services: ["solar"], street1: "1 Main St", zip: "95630", panels: 20, stories: 1 }, 0).required).toEqual([]);
   });
-  it("guards need photos and the gutter length", () => {
+  it("guards need photos, and the customer is never asked for the gutter length", () => {
     const n = stillNeeded({ services: ["guards"], street1: "1 Main St", zip: "95630", stories: 1 }, 0);
-    expect(n.required).toEqual(expect.arrayContaining(["photos", "lf"]));
+    expect(n.required).toEqual(["photos"]);
+    expect([...n.required, ...n.helpful]).not.toContain("lf");
   });
-  it("photos alone never clear the price needs", () => {
+  it("photos alone never clear the questions: the length goes to Clark and the crew questions follow", () => {
     const n = stillNeeded({ services: ["guards"], street1: "1 Main St", zip: "95630", stories: 1 }, 3);
     expect(n.required).not.toContain("photos");
-    expect(n.required).toContain("lf");
-    expect(decideNext({ required: n.required, helpful: n.helpful, asks: 1, wantsCall: false, wantsInPerson: false, upset: false, notInterested: false, outside: false, videoOffered: false })).toBe("ask");
+    expect(n.required).not.toContain("lf");
+    expect(n.clark.join(" ")).toMatch(/Gutter length: measure it from the photos/);
+    expect(n.helpful.length).toBeGreaterThan(0);
+    expect(decideNext({ required: n.required, helpful: n.helpful, asks: 1, max: 8, wantsCall: false, wantsInPerson: false, upset: false, notInterested: false, outside: false, videoOffered: false })).toBe("ask");
   });
-  it("new gutters also need 5 or 7 inch", () => {
-    expect(stillNeeded({ services: ["install"], street1: "1 Main St", zip: "95630", stories: 2, lf: 140 }, 2).required).toEqual(["gutterSize"]);
+  it("new gutters: 5 or 7 inch is never demanded, asked softly once and otherwise read from the photos", () => {
+    const n = stillNeeded({ services: ["install"], street1: "1 Main St", zip: "95630", stories: 2, lf: 140 }, 2);
+    expect(n.required).toEqual([]);
+    expect(n.helpful).toContain("gutterSize");
+    expect(n.clark.join(" ")).toMatch(/Gutter size \(5 or 7 inch\): not said, read it from the photos/);
+    expect(QUESTION.gutterSize).toMatch(/no worries if they are not sure/);
+    expect(stillNeeded({ services: ["install"], street1: "1 Main St", zip: "95630", stories: 2, lf: 140, askedKeys: ["gutterSize"] }, 2).helpful).not.toContain("gutterSize");
   });
   it("they do not know the length but sent photos: the team measures, Clark is told", () => {
     const n = stillNeeded({ services: ["guards"], street1: "1 Main St", zip: "95630", stories: 1, lfUnknown: true }, 4);
@@ -194,6 +202,68 @@ describe("what it needs", () => {
     expect(nextAsk({ required: ["photos", "lf"], helpful: [] })).toEqual(["photos"]);
     expect(nextAsk({ required: ["address", "photos"], helpful: [] })).toEqual(["address", "photos"]);
     expect(nextAsk({ required: [], helpful: ["guardsOn", "trees", "lastClean"] })).toEqual(["guardsOn", "trees"]);
+  });
+});
+
+describe("bigger work: the crew questions after the photos (owner, 2026-12-11)", () => {
+  const home = { street1: "1 Main St", zip: "95630" };
+  const no = { wantsCall: false, wantsInPerson: false, upset: false, notInterested: false, outside: false, videoOffered: false };
+  it("which work is bigger work, and its higher ask cap", () => {
+    for (const s of ["install", "repair", "guards", "downspouts", "fascia"] as const) { expect(bigWork({ services: [s] })).toBe(true); expect(maxAsks({ services: [s] })).toBe(MAX_ASKS_BIG); }
+    for (const s of ["cleaning", "solar", "roof", "pressure"] as const) { expect(bigWork({ services: [s] })).toBe(false); expect(maxAsks({ services: [s] })).toBe(MAX_ASKS); }
+    expect(MAX_ASKS_BIG).toBe(8);
+  });
+  it("a replacement: photos first, then the crew facts in order, one per text", () => {
+    const f: QbFacts = { services: ["install"], ...home };
+    const n0 = stillNeeded(f, 0);
+    expect(n0.required).toEqual(["photos", "stories"]);
+    expect(nextAsk(n0, true)).toEqual(["photos"]);
+    const n = stillNeeded(f, 3);
+    expect(n.required).toEqual(["stories"]);
+    expect(n.helpful).toEqual(["scope", "guardsOn", "downspouts", "colour", "gutterSize", "access", "crewNotes"]);
+    expect(nextAsk(n, true)).toEqual(["stories"]);
+    expect(nextAsk({ required: [], helpful: n.helpful }, true)).toEqual(["scope"]);
+  });
+  it("a repair asks where the trouble is, unless they already said", () => {
+    const n = stillNeeded({ services: ["repair"], ...home, stories: 1 }, 2);
+    expect(n.helpful).toEqual(["trouble", "guardsOn", "access", "crewNotes"]);
+    expect(stillNeeded({ services: ["repair"], ...home, stories: 1, condition: "sagging over the garage" }, 2).helpful).not.toContain("trouble");
+  });
+  it("each crew question is asked once, and a known fact is never asked", () => {
+    const f: QbFacts = { services: ["guards"], ...home, stories: 2, guardsOn: "no", downspouts: 6, scope: "whole house", askedKeys: ["access"] };
+    expect(stillNeeded(f, 2).helpful).toEqual(["crewNotes"]);
+    expect(stillNeeded({ ...f, askedKeys: ["access", "crewNotes"] }, 2).helpful).toEqual([]);
+  });
+  it("keeps asking past 5 on bigger work, stops at 8, and drafts as soon as nothing useful is left", () => {
+    const d = { required: [] as never[], helpful: ["access"] as ("access")[], ...no };
+    expect(decideNext({ ...d, asks: 5, max: MAX_ASKS_BIG })).toBe("ask");
+    expect(decideNext({ ...d, asks: 7, max: MAX_ASKS_BIG })).toBe("ask");
+    expect(decideNext({ ...d, asks: 8, max: MAX_ASKS_BIG })).toBe("draft");
+    expect(decideNext({ ...d, helpful: [], asks: 2, max: MAX_ASKS_BIG })).toBe("draft");
+    // A clean is unchanged: 5 asks, and the nice to knows give way at the fourth.
+    expect(decideNext({ ...d, asks: 4 })).toBe("draft");
+    expect(decideNext({ ...d, required: ["homeSqft"] as never[], asks: 5 })).toBe("draft");
+  });
+  it("cleans keep their flow: two at a time, no crew questions", () => {
+    const n = stillNeeded({ services: ["cleaning"], ...home }, 0);
+    expect(n.helpful).not.toContain("access");
+    expect(nextAsk(n)).toEqual(["stories", "homeSqft"]);
+  });
+  it("photos asked twice and none came: the questions carry on and Clark is told", () => {
+    const n = stillNeeded({ services: ["install"], ...home, stories: 1, askedRequired: { photos: 2 } }, 0);
+    expect(n.required).not.toContain("photos");
+    expect(n.clark.join(" ")).toMatch(/No photos came after two asks: Clark to see the job and measure the gutter length/);
+    expect(n.helpful[0]).toBe("scope");
+  });
+  it("a text asking for the gutter length in feet is refused", () => {
+    expect(qbTextProblems("Thanks Ann! How many linear feet of gutter do you have? The Dunzo Gutters team")).toContain("it asks for the gutter length");
+    expect(qbTextProblems("Thanks Ann! Roughly how many feet of gutter is it? The Dunzo Gutters team")).toContain("it asks for the gutter length");
+    expect(qbTextProblems("Thanks Ann! Is it the whole house or just the back? The Dunzo Gutters team")).not.toContain("it asks for the gutter length");
+  });
+  it("the crew facts are read from the conversation and go in the team note", () => {
+    const f = mergeFacts({ services: ["install"] }, { scope: "front and back", colour: "match the white trim", access: "gate code 1234", crewNotes: "dog in the yard", profile: "K style", trouble: "" });
+    expect(f).toMatchObject({ scope: "front and back", colour: "match the white trim", access: "gate code 1234", crewNotes: "dog in the yard", profile: "K style" });
+    expect(f.trouble).toBeUndefined();
   });
 });
 
@@ -353,6 +423,8 @@ describe("the draft is always a draft", () => {
     expect(Object.keys(a)).not.toContain("transitionQuoteTo");
     expect(JSON.stringify(a)).not.toMatch(/AWAITING|transition/i);
     expect(readFileSync("src/quotebot.ts", "utf8")).not.toMatch(/transitionQuoteTo|AWAITING_RESPONSE/);
+    // Every quote it makes is a draft Kristina sends herself (owner, 2026-12-11): no send mutation, no customer link.
+    expect(readFileSync("src/quotebot.ts", "utf8")).not.toMatch(/quoteSend|sendQuote|clientHubUri|quoteMarkSent/i);
   });
   it("up to 10 photos ride on the pinned note", () => {
     const urls = Array.from({ length: 14 }, (_, i) => `https://links.dunzogutters.com/p${i}.jpg`);
@@ -361,7 +433,7 @@ describe("the draft is always a draft", () => {
     expect(a.notes[0].attachments).toHaveLength(10);
   });
   it("the team note names what is missing and what Clark prices", () => {
-    const l = lead({ facts: { services: ["guards"], stories: 1, street1: "1 Main St", zip: "95630" }, photos: ["x"] });
+    const l = lead({ facts: { services: ["guards"], street1: "1 Main St", zip: "95630" }, photos: ["x"] });
     const d = buildDraft(l.facts, PRODUCTS, { pastJobs: 0, photos: 1 });
     const n = teamNote(l, d, ["The back gutter overflows"]);
     expect(n).toMatch(/^Made by Quote draft in The Nest app/);

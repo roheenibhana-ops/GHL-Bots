@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rooflineBoughtOf, appLineOf, appLineEdited, sourcesText, visitOnDay, llSlot, type JJob, normColour, parseLoad, loadLine, withLoadLine, stripAppLine, tylerText, withExtra, tomorrowOf, askText, needsAsk, isLightsInstall, seasonStart, plural, pickJobs, hashOf, llAt, llExtra, llMode, LL_SYSTEM, MARKER, type Load, type Cand, type LlRec } from "../src/lightsload";
+import { isTestJob, suggestTrack, TRACK_COLOURS, tylerParts, spreadPhotos, viewable, noteImages, photoKey, rooflineBoughtOf, appLineOf, appLineEdited, sourcesText, visitOnDay, llSlot, type JJob, normColour, parseLoad, loadLine, withLoadLine, stripAppLine, tylerText, withExtra, tomorrowOf, askText, needsAsk, isLightsInstall, seasonStart, plural, pickJobs, hashOf, llAt, llExtra, llMode, LL_SYSTEM, MARKER, type Load, type Cand, type LlRec } from "../src/lightsload";
 import { SHEET_ACCOUNTS } from "../src/crewsheet";
 import { validSetting } from "../src/settings";
 import type { Env } from "../src/types";
@@ -82,7 +82,9 @@ describe("Lights load", () => {
       { jobNumber: 1061, first: "Mary", load: L({ rooflineFt: 90 }) },
       { jobNumber: 1062, first: "Ed", load: null },
     ], 10)!;
-    expect(t).toBe("Tyler, load for tomorrow Sat Dec 12 (6 jobs): 1,160 ft warm white, 670 ft candy cane, 3 wreaths 36in, 2 pillars warm white. Permanent: job 1310 approx 120 ft, Brown track. Check: Mary, job 1061 (no colour yet, approx 90 ft); Ed, job 1062 (not read yet). Includes 10% extra.");
+    expect(t).toBe("Tyler, load for tomorrow Sat Dec 12 (6 jobs). Totals: warm white 1,160 ft, candy cane 670 ft (10% extra in). Extras: 3 wreaths 36in, 2 pillars warm white. Permanent: job 1310 approx 120 ft, Brown track."
+      + "\n\nBy job: #1001 Ann 600 ft WW; #1002 Bo 450 ft WW; #1003 Cy 605 ft CC; #1061 Mary 90 ft ?; #1062 Ed not read yet."
+      + "\n\nCheck: Mary, job 1061 (no colour yet, approx 90 ft); Ed, job 1062 (not read yet).");
     expect(t).not.toMatch(/sq ft/);
     expect(tylerText("Tyler Pepper", "Sat Dec 12", [], 10)).toBeNull();
   });
@@ -91,7 +93,8 @@ describe("Lights load", () => {
     const t = tylerText("Tyler Pepper", "Mon Dec 14", [{ jobNumber: 7, first: "", load: L({ kind: "permanent", permanentFt: 80 }) }], 10)!;
     expect(t).toContain("Permanent: job 7 approx 80 ft, track colour not known.");
     expect(t).toContain("Check: job 7 (no track colour yet).");
-    expect(t).not.toContain("Includes");
+    expect(t).not.toContain("extra in");
+    expect(t).toContain("Totals: no roofline footage found yet.");
   });
 
   it("tomorrow is the Pacific date, even when it is already the next day in UTC", () => {
@@ -218,5 +221,103 @@ describe("Lights load", () => {
     const on = Array.from({ length: 60 }, (_, m) => m).filter(llSlot);
     expect(on.length).toBe(12);
     for (const m of on) { expect(m % 2).toBe(1); expect([1, 3, 4]).not.toContain(m % 5); }
+  });
+
+  it("footage with no written source is an estimate, marked to check in the line", () => {
+    const w = parseLoad('{"kind":"seasonal","rooflineFt":120,"rooflineFtSource":"written","rooflineColour":"WW"}')!;
+    expect(w.rooflineEst).toBe(false);
+    expect(loadLine(w)).toBe("Load (app): Roofline approx 120 ft = WW");
+    const e = parseLoad('{"kind":"seasonal","rooflineFt":120,"rooflineFtSource":"estimate","rooflineColour":"WW"}')!;
+    expect(e.rooflineEst).toBe(true);
+    expect(loadLine(e)).toBe("Load (app): Roofline approx 120 ft (estimate, check) = WW");
+    // No source given: never taken as written.
+    expect(parseLoad('{"kind":"seasonal","rooflineFt":120}')!.rooflineEst).toBe(true);
+    expect(parseLoad('{"kind":"seasonal","rooflineFt":null,"rooflineFtSource":"estimate"}')!.rooflineEst).toBe(false);
+    const p = parseLoad('{"permanentFt":150,"permanentFtSource":"estimate","trackColour":null,"trackColourSuggested":"brown"}', "permanent")!;
+    expect(p.permanentEst).toBe(true);
+    expect(loadLine(p)).toBe("Load (app): Permanent approx 150 ft (estimate, check), Brown track (suggested from photos, check)");
+  });
+
+  it("a suggested track colour is never the customer's choice: the question still goes", () => {
+    const p = parseLoad('{"permanentFt":150,"permanentFtSource":"written","trackColour":null,"trackColourSuggested":"Brown"}', "permanent")!;
+    expect(p.trackColour).toBeNull();
+    expect(p.trackSuggested).toBe("Brown");
+    expect(needsAsk(p, false)).toBe(true);
+    expect(loadLine(p)).toBe("Load (app): Permanent approx 150 ft, Brown track (suggested from photos, check)");
+    expect(loadLine(L({ kind: "permanent", trackSuggested: "White" }))).toBe("Load (app): Permanent, footage not known yet, White track (suggested from photos, check)");
+    // A stated colour wins and no suggestion is kept.
+    const s = parseLoad('{"trackColour":"Brown","trackColourSuggested":"White"}', "permanent")!;
+    expect(s.trackColour).toBe("Brown");
+    expect(s.trackSuggested).toBeNull();
+    expect(needsAsk(s, false)).toBe(false);
+    // Seasonal jobs never get a track suggestion.
+    expect(parseLoad('{"kind":"seasonal","trackColourSuggested":"Brown"}')!.trackSuggested).toBeNull();
+  });
+
+  it("track suggestions come from the Minleon chart once Clark sends it", () => {
+    expect(TRACK_COLOURS).toEqual([]);
+    expect(suggestTrack("brown")).toBe("Brown");
+    expect(suggestTrack("unknown")).toBeNull();
+    expect(suggestTrack(null)).toBeNull();
+    const chart = ["Bronze", "Light Grey", "White"];
+    expect(suggestTrack("light grey", chart)).toBe("Light Grey");
+    expect(suggestTrack("LightGrey", chart)).toBe("Light Grey");
+    expect(suggestTrack("Brown", chart)).toBeNull();
+  });
+
+  it("Tyler's text: totals first, estimates counted but listed, suggested track to check", () => {
+    const parts = tylerParts("Tyler Pepper", "Sat Dec 12", [
+      { jobNumber: 1056, first: "Lorilee", load: L({ rooflineFt: 120, rooflineColour: "WW", rooflineEst: true }) },
+      { jobNumber: 1059, first: "Pauline", load: L({ rooflineFt: 90, rooflineColour: "WW" }) },
+      { jobNumber: 1060, first: "Cy", load: L({ rooflineFt: 300, rooflineColour: "CC", items: [{ what: '36" wreath', count: 3, colour: null }] }) },
+      { jobNumber: 1310, first: "Sandra", load: L({ kind: "permanent", permanentFt: 120, permanentEst: true, trackSuggested: "Brown" }) },
+    ], 10)!;
+    expect(parts[0]).toBe("Tyler, load for tomorrow Sat Dec 12 (4 jobs). Totals: warm white 240 ft, candy cane 330 ft (10% extra in). Extras: 3 wreaths 36in. Permanent: job 1310 approx 120 ft (est), Brown track (suggested, check).");
+    expect(parts[1]).toBe("By job: #1056 Lorilee 120 ft WW (est); #1059 Pauline 90 ft WW; #1060 Cy 300 ft CC.");
+    expect(parts[2]).toBe("Estimated from photos, please check: #1056 Lorilee, #1310 Sandra.");
+    expect(parts[3]).toBe("Check: Sandra, job 1310 (track colour only suggested from photos).");
+    const t = tylerText("Tyler Pepper", "Sat Dec 12", [{ jobNumber: 1056, first: "Lorilee", load: L({ rooflineFt: 120, rooflineColour: "WW", rooflineEst: true }) }], 10)!;
+    expect(t.startsWith("Tyler, load for tomorrow Sat Dec 12 (1 job). Totals: warm white 140 ft (10% extra in).")).toBe(true);
+    expect(t).not.toMatch(/[–—]/);
+  });
+
+  it("Tyler's text stays a sensible length with many jobs", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ jobNumber: 2000 + i, first: "Ann", load: L({ rooflineFt: 100, rooflineColour: "WW" }) }));
+    const parts = tylerParts("Tyler", "Sat Dec 12", many, 10)!;
+    expect(parts[1]).toContain("and 20 more");
+    for (const p of parts) expect(p.length).toBeLessThan(1200);
+    expect(parts[0]).toContain("warm white 4,400 ft");
+  });
+
+  it("test jobs are recognised by the word test or testing", () => {
+    expect(isTestJob("Vic Testing 1234")).toBe(true);
+    expect(isTestJob("Ann Smith", "Christmas Light Package TEST")).toBe(true);
+    expect(isTestJob("Test")).toBe(true);
+    expect(isTestJob("Ann Smith", "Christmas Light Package")).toBe(false);
+    expect(isTestJob("Contessa Testament")).toBe(false);
+    expect(isTestJob(null, undefined)).toBe(false);
+  });
+
+  it("photos: spread over the projects at the address, only pictures the model can open", () => {
+    expect(spreadPhotos([[1, 2, 3], [10, 11], [20]], 4)).toEqual([1, 10, 20, 2]);
+    expect(spreadPhotos([[1], []], 4)).toEqual([1]);
+    expect(spreadPhotos([], 4)).toEqual([]);
+    expect(viewable("https://img.companycam.com/abc/photo.jpg")).toBe(true);
+    expect(viewable("https://storage.googleapis.com/msgsndr/x/media/y.png")).toBe(true);
+    expect(viewable("https://links.santaslights.com/conversations-assets/x/y.jpeg?sig=1")).toBe(true);
+    expect(viewable("https://storage.googleapis.com/msgsndr/x/media/y.mp4")).toBe(false);
+    expect(viewable("http://evil.example/a.jpg")).toBe(false);
+    const j = { notes: { nodes: [{ message: "x", fileAttachments: { nodes: [{ url: "https://s3/a.jpg?X=1", contentType: "image/jpeg" }, { url: "https://s3/b.pdf", contentType: "application/pdf" }] } }] }, quote: null } as unknown as JJob;
+    expect(noteImages(j)).toEqual(["https://s3/a.jpg?X=1"]);
+    expect(photoKey("https://s3/a.jpg?X=1")).toBe("https://s3/a.jpg");
+  });
+
+  it("the reader is told when photos are attached, and may estimate only when nothing is written", () => {
+    const j = { jobNumber: 1, title: "Christmas Light Package", instructions: "", lineItems: { nodes: [] }, notes: { nodes: [] }, quote: null, client: null, property: { address: { street1: "1 Elm St", city: "Sacramento", postalCode: "95811" } }, visits: { nodes: [] } } as unknown as JJob;
+    expect(sourcesText(j, [], "", "", false, 3)).toContain("PHOTOS: 3 attached below.");
+    expect(sourcesText(j, [], "", "")).toContain("PHOTOS: none we can look at.");
+    expect(sourcesText(j, [], "", "")).toContain("ADDRESS: 1 Elm St, Sacramento, 95811");
+    expect(LL_SYSTEM).toMatch(/always wins/);
+    expect(LL_SYSTEM).toMatch(/trackColourSuggested/);
   });
 });

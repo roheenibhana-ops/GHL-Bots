@@ -566,14 +566,17 @@ const SYSTEM = [
 ].join("\n");
 export const MAT_SYSTEM = SYSTEM;
 
+/** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
+export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
 async function extract(env: Env, sources: string, kind: MatKind, photos: string[]): Promise<Checklist> {
   const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 1500 };
   const ask = `${sources}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
   const content: Turn["content"] = [{ type: "text", text: ask }];
   photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url } }); });
-  // A picture the model cannot open fails the whole request: then once more without the pictures.
+  // A picture the model cannot open fails the whole request (a 400 about the image): then once more without the pictures.
+  // Any other failure (overload, rate limit, timeout) is thrown, so the hash is not saved and the next run reads it again with its photos.
   const raw = await runAgent(env, agent, [{ role: "user", content: photos.length ? content : ask }])
-    .catch((e) => (photos.length ? runAgent(env, agent, [{ role: "user", content: ask.replace(/PHOTOS: \d+ attached below\./, "PHOTOS: they could not be opened.") }]) : Promise.reject(e)));
+    .catch((e) => (photos.length && badPicture(e) ? runAgent(env, agent, [{ role: "user", content: ask.replace(/PHOTOS: \d+ attached below\./, "PHOTOS: they could not be opened.") }]) : Promise.reject(e)));
   const c = parseChecklist(raw, kind);
   if (!c) throw new Error(`the reader's answer was not JSON: ${raw.slice(0, 120)}`);
   return c;

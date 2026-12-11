@@ -8,7 +8,13 @@
 // Every price comes from the price book (src/pricebook.ts), through priceCard and the report card's product lines. No model
 // ever sets a price, and no customer text ever states one. Photos alone never trigger the draft: it keeps asking short
 // questions until the price book has what it needs (owner, 2026-12-11), at most 5 asks, then drafts with what it has and
-// tells Clark what is missing.
+// tells Clark what is missing. Replacements, installs, repairs, guards, downspouts and fascia (owner, 2026-12-11: "once you
+// have the photos, ask them all of the right questions"): after the photos, the crew facts too (whole house or part, where
+// the trouble is, guards on now, roughly how many downspouts, colour, access, anything else), one question per text, at
+// most 8 asks. Technical things (profile, size, footage, roof type) are read from the photos, never demanded, and the
+// customer is never asked for the gutter length.
+// Every quote it makes is a DRAFT that Kristina checks and sends herself (owner, 2026-12-11): nothing here sends a quote
+// or moves one to awaiting response.
 // QUOTE_BOT: off, preview (the default: works out what it would text and what the draft would be, writes it down, sends
 // nothing and changes nothing), approve (texts wait on Approvals, drafts are made in Jobber) or live (texts send by
 // themselves through the agents' sender, drafts are made in Jobber).
@@ -35,6 +41,8 @@ const enc = encodeURIComponent;
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 const TEAM_SIGN = "The Dunzo Gutters team";
 export const MAX_ASKS = 5;
+/** The ask cap for replacements, installs, repairs, guards, downspouts and fascia, where the crew facts are asked too. */
+export const MAX_ASKS_BIG = 8;
 export const WAIT_MS = 5 * MIN;
 
 // ---------- Modes ----------
@@ -82,6 +90,19 @@ export interface QbFacts {
   /** What the photos showed, in plain words, so the team knows which facts came from photos. */
   fromPhotos?: string | null;
   notes?: string | null;
+  /** Crew facts on bigger work (owner, 2026-12-11), in their words. Whole house or part of it, which sides. */
+  scope?: string | null;
+  /** Where the leaks, sagging or damage are. */
+  trouble?: string | null;
+  /** The gutter colour they would like (or "match the trim"). */
+  colour?: string | null;
+  /** Getting in: gate code, locked side gate, dogs, parking. */
+  access?: string | null;
+  /** Anything else the crew should know. */
+  crewNotes?: string | null;
+  /** Read from the photos or said: gutter profile (K style or OG, fascia, half round) and roof type. Never asked for. */
+  profile?: string | null;
+  roofType?: string | null;
   /** The keys of the nice to know questions already asked, so none is asked twice. */
   askedKeys?: string[];
   /** How many times each must have (guards on, downspout count) has been asked, so one the customer does not know is
@@ -310,7 +331,8 @@ export function filterCount(f: QbFacts): number {
   return (f.services ?? []).some((x) => x === "cleaning" || x === "guards" || x === "install") ? f.downspouts : 0;
 }
 
-export type NeedKey = "service" | "address" | "photos" | "stories" | "homeSqft" | "lf" | "gutterSize" | "downspouts" | "downspoutReplace" | "roofSqft" | "panels" | "fascia" | "guardsOn" | "trees" | "lastClean";
+export type NeedKey = "service" | "address" | "photos" | "stories" | "homeSqft" | "lf" | "gutterSize" | "downspouts" | "downspoutReplace" | "roofSqft" | "panels" | "fascia" | "guardsOn" | "trees" | "lastClean"
+  | "scope" | "trouble" | "colour" | "access" | "crewNotes";
 /** Plain questions for each thing still needed, for the writer. */
 export const QUESTION: Record<NeedKey, string> = {
   service: "what they need done (a clean, a repair, guards, new gutters, solar panels and so on)",
@@ -318,8 +340,9 @@ export const QUESTION: Record<NeedKey, string> = {
   photos: "a few photos: each side of the house and close ups of the problem areas",
   stories: "how many stories the home is",
   homeSqft: "roughly how many square feet the home is",
-  lf: "about how many feet of gutter there is (if they do not know, they can send photos of each side and the team will measure it, or have a quick video call with Clark)",
-  gutterSize: "whether they want 5 inch or 7 inch gutters, or if they are not sure",
+  // Never asked of the customer (owner, 2026-12-11): the team measures it from the photos. Kept for the notes.
+  lf: "the gutter length (the team measures it from the photos)",
+  gutterSize: "whether they have a preference for 5 inch or 7 inch gutters, saying plainly it is no worries if they are not sure because we can tell from their photos",
   downspouts: "how many downspouts there are",
   downspoutReplace: "how many downspouts need replacing",
   roofSqft: "roughly how big the roof is in square feet (or the home's footprint)",
@@ -328,7 +351,24 @@ export const QUESTION: Record<NeedKey, string> = {
   guardsOn: "whether there are gutter guards on now",
   trees: "whether there are trees over or near the roof",
   lastClean: "when the gutters were last cleaned",
+  scope: "whether it is the whole house or just part of it, and which sides",
+  trouble: "where the leaks, sagging or damage are",
+  colour: "what colour gutters they would like, or whether to match the trim (no worries if they are not sure yet)",
+  access: "anything about getting in: a gate code, a locked side gate, dogs in the yard",
+  crewNotes: "anything else the crew should know before they come",
 };
+/** Technical things read from the photos: if asked at all, the question says it is fine not to know. */
+export const TECH_KEYS: NeedKey[] = ["gutterSize"];
+/**
+ * Replacements, installs, repairs, guards, downspouts and fascia: the bigger work where, after the photos, the crew facts
+ * are asked too, one question per text, up to MAX_ASKS_BIG asks (owner, 2026-12-11). Cleans, solar, roof and pressure
+ * washing keep their own flow. Pure.
+ */
+export function bigWork(f: Pick<QbFacts, "services">): boolean {
+  return (f.services ?? []).some((x) => ["install", "repair", "guards", "downspouts", "fascia"].includes(x));
+}
+/** How many asks this lead may get. Pure. */
+export const maxAsks = (f: Pick<QbFacts, "services">): number => (bigWork(f) ? MAX_ASKS_BIG : MAX_ASKS);
 /** Which fact a price book need is about. Pure. */
 export function needKey(need: string): NeedKey | null {
   if (/stories/i.test(need)) return "stories";
@@ -344,7 +384,7 @@ export function needKey(need: string): NeedKey | null {
 
 export interface Needed { required: NeedKey[]; helpful: NeedKey[]; clark: string[]; priced: PricedCard | null; gaveUp?: NeedKey[] }
 /** The must haves on a clean that are asked twice at most (the first ask and one more), then left for Clark. */
-export const ASK_TWICE: NeedKey[] = ["guardsOn", "downspouts"];
+export const ASK_TWICE: NeedKey[] = ["guardsOn", "downspouts", "photos"];
 /**
  * What is still needed before the quote can be priced: the price book's needs (priceCard), plus the service, the address,
  * and photos only for repairs, replacements, installs, guards, damage and roofs. Then the nice to know questions Clark asks
@@ -361,10 +401,19 @@ export function stillNeeded(f: QbFacts, photos: number): Needed {
   for (const n of priced.needs) {
     const k = needKey(n);
     if (k === "fascia") { clark.push("Wood fascia length: Clark to measure and price."); continue; }
-    if (k === "lf" && f.lfUnknown && photos > 0) { clark.push("Gutter length: they do not know it, measure it from the photos."); continue; }
+    // The customer is never asked for the gutter length (owner, 2026-12-11): the team measures it from the photos, so
+    // photos are asked for instead, and once they are in (or were asked twice) the length is Clark's.
+    if (k === "lf") {
+      if (f.lf) continue;
+      if (photos > 0) clark.push("Gutter length: measure it from the photos.");
+      else if (!required.includes("photos")) required.push("photos");
+      continue;
+    }
     if (k && !required.includes(k)) required.push(k);
   }
-  if (s.includes("install") && !f.gutterSize && !required.includes("gutterSize")) required.push("gutterSize");
+  // Gutter size, profile and roof type are read from the photos, never demanded (owner, 2026-12-11).
+  if (s.includes("install") && !f.gutterSize) clark.push("Gutter size (5 or 7 inch): not said, read it from the photos.");
+  if (s.includes("install") && !f.profile) clark.push("Gutter profile (K style or fascia): not said, read it from the photos.");
   // Must haves on a clean (owner, 2026-12-11): whether guards are on, and with none on, the downspout count, because a
   // filter goes on for each downspout. Asked together (guards first) while it is not known whether guards are on, so
   // one ask covers both; a "yes, guards" drops the count again.
@@ -376,6 +425,7 @@ export function stillNeeded(f: QbFacts, photos: number): Needed {
   const gaveUp = ASK_TWICE.filter((k) => required.includes(k) && (f.askedRequired?.[k] ?? 0) >= 2);
   for (const k of gaveUp) {
     required.splice(required.indexOf(k), 1);
+    if (k === "photos") { clark.push(`No photos came after two asks: Clark to see the job${priced.needs.some((n) => needKey(n) === "lf") && !f.lf ? " and measure the gutter length" : ""} (a quick video call with him, or the photos when they come).`); continue; }
     clark.push(k === "guardsOn" ? `Whether guards are on now: asked twice, they did not say. Check the photos; with none on, one $${PRICE_BOOK.filter} filter per downspout goes on.` : "Number of downspouts: asked twice, they did not say. Count them from the photos or on site for the filters.");
   }
   for (const m of priced.management) clark.push(m + " Clark to price.");
@@ -386,11 +436,27 @@ export function stillNeeded(f: QbFacts, photos: number): Needed {
     if (!f.lastClean && !asked.has("lastClean")) helpful.push("lastClean");
     if ((f.trees || f.clogging) && !f.downspouts && !asked.has("downspouts") && !required.includes("downspouts")) helpful.push("downspouts");
   }
+  // Bigger work: after the photos and the price needs, every crew fact that adds something to the quote or Sam's
+  // material checklist, each asked once, in the order Clark would ask it (owner, 2026-12-11).
+  if (bigWork(f)) {
+    const add = (k: NeedKey, when: boolean) => { if (when && !asked.has(k) && !required.includes(k) && !helpful.includes(k)) helpful.push(k); };
+    const replaceOrGuards = s.includes("install") || s.includes("guards");
+    const fixing = s.includes("repair") || s.includes("downspouts") || s.includes("fascia");
+    add("scope", replaceOrGuards && !f.scope);
+    add("trouble", fixing && !f.trouble && !f.condition);
+    add("stories", !f.stories);
+    add("guardsOn", f.guardsOn == null);
+    add("downspouts", (replaceOrGuards || s.includes("downspouts")) && !f.downspouts && !f.downspoutJob?.count);
+    add("colour", (s.includes("install") || s.includes("downspouts")) && !f.colour);
+    add("gutterSize", s.includes("install") && !f.gutterSize);
+    add("access", !f.access);
+    add("crewNotes", !f.crewNotes);
+  }
   return { required, helpful, clark, priced, gaveUp };
 }
 
 export type Next = "ask" | "video" | "draft" | "handoff" | "wait";
-export interface DecideIn { required: NeedKey[]; helpful: NeedKey[]; asks: number; wantsCall: boolean; wantsInPerson: boolean; upset: boolean; notInterested: boolean; outside: boolean; videoOffered: boolean }
+export interface DecideIn { required: NeedKey[]; helpful: NeedKey[]; asks: number; wantsCall: boolean; wantsInPerson: boolean; upset: boolean; notInterested: boolean; outside: boolean; videoOffered: boolean; /** The ask cap (maxAsks), MAX_ASKS when not given. */ max?: number }
 /**
  * The next move. A person if they are upset, out of the area, or want someone to come out in person (never offered, only
  * handed over). A video call with Clark when they ask for one, or when the only thing left is the gutter length and they
@@ -400,16 +466,19 @@ export interface DecideIn { required: NeedKey[]; helpful: NeedKey[]; asks: numbe
 export function decideNext(i: DecideIn, lfUnknown = false): Next {
   if (i.notInterested) return "handoff";
   if (i.upset || i.outside || i.wantsInPerson) return "handoff";
+  const max = i.max ?? MAX_ASKS;
   if (!i.required.length && !i.helpful.length) return "draft";
-  if (i.asks >= MAX_ASKS) return i.required.includes("service") || i.required.includes("address") ? "handoff" : "draft";
+  if (i.asks >= max) return i.required.includes("service") || i.required.includes("address") ? "handoff" : "draft";
   // The video call is offered once. After that the questions carry on (they may book it or answer by text).
   if (i.wantsCall && !i.videoOffered) return "video";
   if (lfUnknown && i.required.length === 1 && i.required[0] === "lf" && !i.videoOffered) return "video";
-  if (!i.required.length && i.helpful.length && i.asks >= MAX_ASKS - 1) return "draft";
+  if (!i.required.length && i.helpful.length && i.asks >= max - 1 && max === MAX_ASKS) return "draft";
   return "ask";
 }
 /** The one or two things to ask about this time: required ones first, then the nice to knows. Pure. */
-export function nextAsk(n: { required: NeedKey[]; helpful: NeedKey[] }): NeedKey[] {
+export function nextAsk(n: { required: NeedKey[]; helpful: NeedKey[] }, one = false): NeedKey[] {
+  // Bigger work: one question per text (owner, 2026-12-11), required first (photos before the questions they inform).
+  if (one) return [...n.required, ...n.helpful].slice(0, 1);
   if (n.required.length) {
     const r = n.required.slice(0, 2);
     // Photos go on their own, or with the address: a question and a photo ask together read as a list.
@@ -632,13 +701,15 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
     f.gutterSize ? `Size: ${f.gutterSize} inch` : "", f.guardsOn ? `Guards on now: ${f.guardsOn}` : "", f.downspouts ? `Downspouts: ${f.downspouts}` : "",
     f.trees != null ? `Trees: ${f.trees ? "yes" : "no"}` : "", f.lastClean ? `Last cleaned: ${f.lastClean}` : "", f.panels ? `Solar panels: ${f.panels}` : "",
     f.extras?.length ? `Extras: ${f.extras.join(", ")}` : "", f.condition ? `What is going on: ${f.condition}` : "", f.fromPhotos ? `From the photos: ${f.fromPhotos}` : "",
+    f.scope ? `Scope: ${f.scope}` : "", f.trouble ? `Where the trouble is: ${f.trouble}` : "", f.colour ? `Colour: ${f.colour}` : "",
+    f.profile ? `Profile: ${f.profile}` : "", f.roofType ? `Roof: ${f.roofType}` : "", f.access ? `Access: ${f.access}` : "", f.crewNotes ? `For the crew: ${f.crewNotes}` : "",
   ].filter(Boolean);
   return [
     "Made by Quote draft in The Nest app. Nothing has been sent to the customer: check it and send it from Jobber.",
     `Source: ${({ web: "web form", internal: "the team's lead form", call: "a phone call", text: "a text", lead: "a new lead" } as Record<string, string>)[l.source] ?? l.source}, ${new Date(l.leadAt).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} Pacific.`,
     said.length ? "What they said:\n" + said.map((x) => "- " + x).join("\n") : "",
     facts.length ? "Facts:\n" + facts.map((x) => "- " + x).join("\n") : "",
-    d.missing.length ? "Still missing (not answered):\n" + d.missing.map((x) => "- " + x).join("\n") : "Everything the price book needs was answered.",
+    d.missing.length ? "Still missing (not answered):\n" + d.missing.map((x) => "- " + x).join("\n") : d.clark.length ? "Nothing left to ask the customer. What the team reads from the photos or prices is below." : "Everything the price book needs was answered.",
     d.clark.length || d.notes.length ? "Clark to check or price:\n" + [...d.notes, ...d.clark].map((x) => "- " + x).join("\n") : "",
     d.priced?.length ? "How the price book priced it (the quote shows one price per line, no measurements):\n" + d.priced.map((x) => "- " + x).join("\n") : "",
     `Photos: ${l.photos.length}${l.otherPhotos ? `, plus ${l.otherPhotos} the app could not open (see the conversation)` : ""}.`,
@@ -709,6 +780,7 @@ export function qbTextProblems(text: string): string[] {
   const p: string[] = [];
   if (/\$\s?\d|\b\d+\s?(dollars|bucks)\b|\bper (foot|panel|sq)/i.test(text)) p.push("it states a price");
   if (/[\u2013\u2014]|[A-Za-z]-[A-Za-z]/.test(text.replace(/https?:\/\/\S+/g, ""))) p.push("it has a dash or hyphen");
+  if (/\b(linear|lineal)\s+f(ee|oo)t\b|\bhow many (linear )?feet\b|\bfeet of gutter/i.test(text)) p.push("it asks for the gutter length");
   if (/\b(come out|site visit|in person|stop by|swing by)\b/i.test(text) && !/\b(no need|without)\b[^.]{0,30}\b(come out|in person|site visit)/i.test(text)) p.push("it offers an in person visit");
   if (/\b(i'?m|this is|my name is)\s+(clark|[A-Z][a-z]+ from dunzo)\b/i.test(text)) p.push("it claims to be a named person");
   p.push(...replyProblems(text, [CONSULT.dunzo.link]));
@@ -763,6 +835,9 @@ export function mergeFacts(old: QbFacts, x: Record<string, unknown>): QbFacts {
   const pa = (Array.isArray(x.pressureAreas) ? x.pressureAreas : []).map((a) => ["Driveway", "Walkway", "Patio", "House"].find((k) => k.toLowerCase() === String(a).toLowerCase())).filter((a): a is "Driveway" | "Walkway" | "Patio" | "House" => !!a);
   if (pa.length) f.pressureAreas = [...new Set([...(old.pressureAreas ?? []), ...pa])];
   set("condition", str(x.condition, 300)); set("fromPhotos", str(x.fromPhotos, 300));
+  set("scope", str(x.scope, 160)); set("trouble", str(x.trouble, 200)); set("colour", str(x.colour, 60));
+  set("access", str(x.access, 160)); set("crewNotes", str(x.crewNotes, 240));
+  set("profile", str(x.profile, 40)); set("roofType", str(x.roofType, 60));
   return f;
 }
 /** Reads the model's JSON, even with words around it. Pure. */
@@ -1088,10 +1163,11 @@ const EXTRACT = `You read everything we know about one Dunzo Gutters customer wh
 Rules:
 - Only what the customer said, what is in the team's notes or the call, or what the photos plainly show. Never guess.
 - Numbers that set a price (square feet, feet of gutter, number of panels, number of downspouts to replace) only when someone actually said them. Never estimate them from photos.
-- From photos you may read: how many stories, whether guards are on, trees over the roof, and damage. Say what you read from photos in fromPhotos.
+- From photos you may read: how many stories, whether guards are on, trees over the roof, damage, the gutter profile (K style or OG, fascia, half round), the gutter size when it is plain (5 or 7 inch) and the roof type (shingle, tile, metal, flat). Say what you read from photos in fromPhotos.
+- Crew facts, only from what they or the team said: scope (whole house or which part or sides), trouble (where the leaks, sagging or damage are), colour (the gutter colour they want, or match the trim), access (gate code, locked gate, dogs, parking), crewNotes (anything else they want the crew to know). A customer who says they do not know something is fine: leave it null.
 - services: what they want done now, from this list only: cleaning, solar, guards (new guards), install (new or replacement gutters), repair, downspouts, roof, fascia, pressure.
 OUTPUT one JSON object and nothing else:
-{"services": [], "street1": null, "city": null, "zip": null, "stories": null, "homeSqft": null, "roofSqft": null, "footprintSqft": null, "lf": null, "lfUnknown": false, "gutterSize": null, "lockOn": false, "guardsOn": null, "downspouts": null, "downspoutJob": null, "downspoutSize": null, "trees": null, "clogging": null, "lastClean": null, "thorough": false, "extras": [], "panels": null, "nests": false, "pressureAreas": [], "condition": null, "fromPhotos": null, "wantsCall": false, "wantsInPerson": false, "upset": false, "notInterested": false}
+{"services": [], "street1": null, "city": null, "zip": null, "stories": null, "homeSqft": null, "roofSqft": null, "footprintSqft": null, "lf": null, "lfUnknown": false, "gutterSize": null, "lockOn": false, "guardsOn": null, "downspouts": null, "downspoutJob": null, "downspoutSize": null, "trees": null, "clogging": null, "lastClean": null, "thorough": false, "extras": [], "panels": null, "nests": false, "pressureAreas": [], "condition": null, "fromPhotos": null, "scope": null, "trouble": null, "colour": null, "access": null, "crewNotes": null, "profile": null, "roofType": null, "wantsCall": false, "wantsInPerson": false, "upset": false, "notInterested": false}
 Where: stories 1, 2 or 3; gutterSize 5 or 7; guardsOn "yes" or "no"; downspoutJob {"kind": "replace|add|repair", "count": number or null}; downspoutSize "2x3" or "3x4"; lfUnknown true only when they said they do not know the length; thorough true only when they asked for a thorough, deep or everything by hand clean; extras: other work they asked for that is not on the services list, in two to four plain words each (for example "bird proofing", "patio cover clean"); wantsCall true when they ask to talk to Clark or for a call or walkthrough; wantsInPerson true only when they insist someone comes out in person; notInterested true when they said no, not now, or went with someone else.`;
 
 type Flags = { wantsCall: boolean; wantsInPerson: boolean; upset: boolean; notInterested: boolean };
@@ -1140,6 +1216,7 @@ async function writeAsk(env: Env, l: QbLead, x: Ctx, ask: NeedKey[], how: "first
     salesInsights(pb),
     "WHAT THE BUSINESS DOES. Background so you understand what they are asking about. The fixed rules below still decide what you may say:\n" + BUSINESS_KNOWLEDGE,
     "YOUR JOB: we put the quote together by text, the way Clark does on the phone, so nobody has to come out. Get what we still need, warmly and quickly, and sell like our best person: show you heard them by naming what they actually told us or showed us, and always say what happens next (once we have that, we put their quote together, with options, and the team sends it over). Ask only about what is under ASK ABOUT: one question, or two short ones. Never ask for something they already told us, that is in the notes, or that the photos already show.",
+    "TECHNICAL THINGS: many people have no idea what profile, size or roof they have, and that is fine. We read the gutter profile, size, length and roof type from their photos. Never ask how many feet of gutter they have or for any measurement. If ASK ABOUT names something technical, say plainly that it is no worries if they are not sure, because we can tell from their photos.",
     "FIXED RULES: one text, one to three short sentences, under 300 characters not counting a link. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work. Never offer to come out or a site visit: if eyes are needed, it is a quick video call with Clark. Never mention automation, notes or anything internal. No link unless CLARK'S CALENDAR below gives one. Output only the text.",
     A.FACTS.dunzo,
     consult?.block ?? "",
@@ -1377,7 +1454,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       const need = stillNeeded(facts, l.photos.length + (l.otherPhotos ?? 0));
       l.missing = [...need.required, ...need.helpful].map((k) => QUESTION[k].split(" (")[0]);
       const outside = !!facts.zip && !/^(942|956|957|958|959)/.test(facts.zip);
-      let next = decideNext({ required: need.required, helpful: need.helpful, asks: l.asks, ...flags, outside, videoOffered: (l.texts ?? []).some((t) => t.segment === "qb:video") }, !!facts.lfUnknown);
+      let next = decideNext({ required: need.required, helpful: need.helpful, asks: l.asks, max: maxAsks(facts), ...flags, outside, videoOffered: (l.texts ?? []).some((t) => t.segment === "qb:video") }, !!facts.lfUnknown);
       // They went quiet for a day after our last ask: draft with what we have (if we know the job), never pretend it is complete.
       if (why === "timeout" && (next === "ask" || next === "video")) next = need.required.includes("service") || need.required.includes("address") ? "handoff" : "draft";
       if (next === "handoff") {
@@ -1388,7 +1465,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       }
       if (next === "draft") { l.draftDue = true; return save(`Ready to draft${need.required.length ? " with gaps: " + need.required.join(", ") : ""}. The draft is made on the next run.`); }
       // ask or video
-      const ask = next === "video" ? [] : nextAsk(need);
+      const ask = next === "video" ? [] : nextAsk(need, bigWork(facts));
       const how = next === "video" ? "video" : why === "first" || !(l.texts ?? []).length ? "first" : why === "reply" ? "reply" : "followup";
       const latest = [...x.th].reverse().find((m) => m.direction === "inbound")?.body ?? l.lastInboundBody ?? "";
       const w = await writeAsk(env, l, x, ask, how, why === "reply" && l.lastInboundBody ? l.lastInboundBody : latest);
@@ -1412,7 +1489,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       l.facts.askedKeys = [...new Set([...(l.facts.askedKeys ?? []), ...ask.filter((k) => need.helpful.includes(k))])];
       for (const k of ask.filter((k) => need.required.includes(k) && ASK_TWICE.includes(k))) l.facts.askedRequired = { ...(l.facts.askedRequired ?? {}), [k]: (l.facts.askedRequired?.[k] ?? 0) + 1 };
       l.status = nextStatus(l.status, "asked");
-      return save(`${next === "video" ? "Offered a video call with Clark" : `Asked about ${ask.join(" and ") || "the next step"}`} (ask ${l.asks} of ${MAX_ASKS}): ${r}.`);
+      return save(`${next === "video" ? "Offered a video call with Clark" : `Asked about ${ask.join(" and ") || "the next step"}`} (ask ${l.asks} of ${maxAsks(l.facts)}): ${r}.`);
     }
     // The draft.
     const products: JobberProduct[] = await listProducts(env, "dunzo");

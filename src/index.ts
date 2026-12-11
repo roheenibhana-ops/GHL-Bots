@@ -1238,7 +1238,7 @@ export default {
       // The crew closes takedown jobs themselves, as at Dunzo (Clark, 2026-12-10): the app never closes them.
       // From 4:40pm Pacific (before Jobber's 5pm reminders): what closed and what is still open, and the rest of the takedown schedule moved to match (one step a minute).
       if (await (await import("./tdadjust")).adjustTick(env, event.scheduledTime).catch(() => false)) return;
-      // Dunzo: from 4:40pm Pacific every approved job gets a day and time by route (Roheeni, 2026-12-11). Plan mode shows it only; live books it in Jobber.
+      // Dunzo: from DZ_SCHED_AT (4:05pm) Pacific every approved job gets a day and time by route, today's unfinished app visits roll over, and nothing for tomorrow changes from 4:30pm (Roheeni, 2026-12-11). Plan mode shows it only; live books it in Jobber.
       if (await (await import("./dzsched")).schedTick(env, event.scheduledTime).catch(() => false)) return;
       // From 6:30am Pacific: the morning crew sheet, one company a minute (Roheeni, 2026-12-11). Preview mode builds it only.
       if (await (await import("./crewsheet")).sheetTick(env, event.scheduledTime).catch(() => false)) return;
@@ -1248,6 +1248,8 @@ export default {
       if (await (await import("./lightsload")).llTick(env, event.scheduledTime).catch(() => false)) return;
       // Dunzo material checklists (Rivet, 2026-12-11): Clark's form filled for each job into Jobber, a missing guards or downspout answer asked, and at 5pm Pacific Sam told which jobs have a new checklist. Preview writes it down only.
       if (await (await import("./materials")).matTick(env, event.scheduledTime).catch(() => false)) return;
+      // Weekly check ins (Kip, 2026-12-11): on minutes ending 6 in sending hours, the waiting jobs read every 2 hours, else one customer due a check in worked. Preview writes it down only.
+      if (await (await import("./checkin")).ciTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

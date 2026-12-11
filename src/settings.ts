@@ -42,7 +42,10 @@ export const SETTINGS: SettingDef[] = [
   { key: "QUOTE_BOT", group: "Flows", label: "Dunzo Quote draft", help: "When a new Dunzo lead (web form, the team's lead form, a call or a text to the Dunzo line from someone wanting work quoted, whatever was said) has had nothing done about a quote for 5 minutes, Quote draft takes it over: it emails Kristina, asks what the quote needs by text, makes a draft quote in Jobber from the price book for Clark to check and send, and emails Kristina again when the draft is ready. preview: works it all out and shows it on Quote draft, sends nothing, emails nobody and changes nothing. approve: its texts wait on Approvals, the drafts are made in Jobber and the emails go. live: its texts send by themselves, the drafts are made and the emails go. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
   { key: "QUOTE_DRAFT_EMAILS", group: "Flows", label: "Quote draft: who is emailed", help: "Email addresses, separated by commas, told when Quote draft takes a lead over and when its draft quote is ready in Jobber (approve and live only). Internal only, sent through GoHighLevel.", type: "text" },
   { key: "QUOTE_BOT_PING", group: "Flows", label: "Quote draft: extra text when a draft is ready", help: "Optional: a mobile number that also gets a text when a draft quote is ready, on top of the email. Leave empty for no text.", type: "text" },
-  { key: "DZ_SCHEDULE", group: "Flows", label: "Dunzo scheduling", help: "plan: every evening from 4:40pm Pacific the app works out a day and time for every approved Dunzo job and shows it on Schedule plan, without changing Jobber. live: it also books those visits in Jobber and puts the usual crew on them (Jobber's reminder the day before is then the customer's text). off: nothing.", type: "select", options: ["plan", "live", "off"] },
+  { key: "DZ_SCHEDULE", group: "Flows", label: "Dunzo scheduling", help: "plan: every evening from the time below (4:05pm Pacific) the app works out a day and time for every approved Dunzo job and shows it on Schedule plan, without changing Jobber. live: it also books those visits in Jobber and puts the usual crew on them (Jobber's reminder the day before is then the customer's text). off: nothing.", type: "select", options: ["plan", "live", "off"] },
+  { key: "DZ_SCHED_AT", group: "Flows", label: "Dunzo scheduling starts at", help: "When the evening scheduling run starts, Pacific, as hours:minutes on a 24 hour clock, between 15:00 and 16:25 (16:05). Until 4:30pm it may still move the app's own visits for tomorrow (never Clark's) and roll today's unfinished visits over; at and after 4:30pm nothing for tomorrow changes, because Jobber's reminders go at 5pm.", type: "text" },
+  { key: "CHECKIN", group: "Flows", label: "Weekly check in texts (Kip)", help: "Dunzo customers with an approved job whose visit is more than a week away or not booked yet, or whose visit the scheduler pushed 3 or more days later, get a short friendly text once a week saying they are on the list (never a date or a price). preview: shows who would get one and the text on Schedule plan, Check ins, and sends nothing. approve: the texts wait on Approvals. live: they send by themselves, in sending hours. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
+  { key: "CHECKIN_LIGHTS", group: "Flows", label: "Weekly check ins: Santa's Lights too", help: "on: Santa's Lights install customers waiting more than a week get the same weekly check in, in the same mode. off: Dunzo only (the owner has not decided yet).", type: "select", options: ["off", "on"] },
   { key: "DZ_DAYS_OFF", group: "Flows", label: "Dunzo days off", help: "Days the Dunzo crew is not working (rain, holidays), as year, month, day, comma separated (2026-12-24, 2026-12-25). When this is empty, the days in No sending on these dates are used instead.", type: "text" },
   { key: "DZ_DAY_END", group: "Flows", label: "Dunzo last job done by", help: "The time the last job of a day should be finished, Pacific, as hours:minutes on a 24 hour clock (16:30). The day starts at 8:00 with half an hour for lunch.", type: "text" },
   { key: "DZ_MAX_MIN", group: "Flows", label: "Dunzo biggest job the app books", help: "Jobs longer than this many minutes (240) are left for Clark to schedule.", type: "text" },
@@ -110,7 +113,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "MATERIALS", "MATERIALS_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_SCHED_AT", "CHECKIN", "CHECKIN_LIGHTS", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "MATERIALS", "MATERIALS_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -267,6 +270,9 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     TAKEDOWN_ADJUST: map.TAKEDOWN_ADJUST ?? "on",
     TAKEDOWN_ADJUST_AT: map.TAKEDOWN_ADJUST_AT ?? "16:40",
     DZ_SCHEDULE: map.DZ_SCHEDULE ?? "plan",
+    DZ_SCHED_AT: map.DZ_SCHED_AT ?? "16:05",
+    CHECKIN: map.CHECKIN ?? "preview",
+    CHECKIN_LIGHTS: map.CHECKIN_LIGHTS ?? "off",
     OTW_MODE: map.OTW_MODE ?? "preview",
     QUOTE_BOT: map.QUOTE_BOT ?? "preview",
     QUOTE_BOT_PING: map.QUOTE_BOT_PING ?? "",
@@ -315,6 +321,7 @@ export function validSetting(key: string, value: string): string | null {
   if (key === "QUOTE_DRAFT_EMAILS") return validEmailList(value) ? null : "Use one or more email addresses, separated by commas";
   if (key === "QUOTE_BOT_PING") return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
   // Times, day lists, names and phones for the schedule and crew settings, which the general rule below would refuse.
+  if (key === "DZ_SCHED_AT") return value === "" || /^(15:[0-5]\d|16:([01]\d|2[0-5]))$/.test(value.trim()) ? null : "Use a time between 15:00 and 16:25";
   if (key === "MATERIALS_AT") return value === "" || /^(1[5-9]):[0-5]\d$/.test(value.trim()) ? null : "Use a time between 15:00 and 19:59";
   if (key === "LIGHTS_LOAD_AT") return value === "" || /^(1[5-9]):[0-5]\d$/.test(value.trim()) ? null : "Use a time between 15:00 and 19:59";
   if (key === "LIGHTS_LOAD_EXTRA") { const n = Number(value); return value.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 50 ? null : "Use a whole number from 0 to 50"; }

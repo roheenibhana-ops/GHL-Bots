@@ -424,6 +424,8 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
       if (!stop && seg === "photos:thanks" && recentOut(/photo|picture|pics/i, 20 * HOUR) && th.some((x) => x.direction === "outbound" && /thank/i.test(x.body ?? "") && Date.now() - at(x) < 20 * HOUR)) stop = "they were already thanked";
       if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 16 * HOUR)) stop = "someone texted them in the last 16 hours";
+      // A weekly check in (src/checkin.ts) never goes to someone who texted with anyone in the 5 days before it goes.
+      if (!stop && seg.startsWith("checkin:") && th.some((x) => (x.body ?? "").trim() && !/ACTIVITY/i.test(x.messageType ?? "") && Date.now() - at(x) < 5 * DAY)) stop = "someone texted with them in the last 5 days";
       const answer = seg === "followup:answer" || seg.startsWith("qb:");
       if (!stop && answer && th.some((x) => x.direction === "outbound" && at(x) > made && !/ACTIVITY/i.test(x.messageType ?? ""))) stop = "someone on the team already answered them";
       if (!stop && answer && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";

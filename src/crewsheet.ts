@@ -115,13 +115,28 @@ export function capTexts(texts: string[], stops: number, max = 6): string[] {
   const shown = kept.join("\n\n").match(/^\d+\. /gm)?.length ?? 0;
   return [...kept, `And ${stops - shown} more stops: see Schedule plan, Crew sheet.`];
 }
+/** One part longer than `max` cut into pieces at "; " (then ", ", then a space), so nothing in it is dropped. Pure. */
+export function split(p: string, max: number): string[] {
+  if (p.length <= max) return [p];
+  const out: string[] = [];
+  let rest = p;
+  while (rest.length > max) {
+    const head = rest.slice(0, max);
+    let at = -1, gap = 0;
+    for (const sep of ["; ", ", ", " "]) { const i = head.lastIndexOf(sep); if (i > 0) { at = i; gap = sep.length; break; } }
+    if (at < 0) { at = max; gap = 0; }
+    out.push(rest.slice(0, at + (gap > 1 ? 1 : 0)).trim());
+    rest = rest.slice(at + gap).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
 /** Splits the sheet into texts of at most 1200 characters, never in the middle of a stop. Pure. */
 export function chunk(parts: string[], max = 1200): string[] {
   const out: string[] = [];
   let cur = "";
-  for (const p of parts) {
-    const piece = p.length > max ? p.slice(0, max) : p;
-    if (cur && cur.length + 2 + piece.length > max) { out.push(cur); cur = piece; } else cur = cur ? `${cur}\n\n${piece}` : piece;
+  for (const p of parts.flatMap((x) => split(x, max))) {
+    if (cur && cur.length + 2 + p.length > max) { out.push(cur); cur = p; } else cur = cur ? `${cur}\n\n${p}` : p;
   }
   if (cur) out.push(cur);
   return out;
