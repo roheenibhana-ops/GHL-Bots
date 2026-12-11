@@ -15,7 +15,7 @@ import { sb, sbAll } from "./db";
 import { AGENT_CAMPAIGNS, agentStage, botLabel, mergeThread, ourThread, type OurMsg } from "./inboxthread";
 import { thread } from "./agentlive";
 import { WORKFLOWS } from "./workflows";
-import { addTags, credsFor, getContact, getPipelines, removeTags, sendSms, upsertByPhone, type GhlContactFull } from "./ghl";
+import { addTags, credsFor, getContact, ghlRaw, getPipelines, removeTags, sendSms, upsertByPhone, type GhlContactFull } from "./ghl";
 import { JOBBER_BUSY, errorText, gql, isThrottled } from "./jobber";
 import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { isSmsDnd, normalizePhone } from "./safety";
@@ -282,6 +282,21 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       return json({ rows: markJobDone(buildInbox(convs, msgs, agentMsgs), done).map((r) => ({ ...r, optedOut: opted.has(r.contactId) })) });
     }
 
+    // Read only: who sent each recent outbound message in GoHighLevel (time, source, user), and our own rows, to trace a double reply.
+    if (p === "/admin/dash/sender-trace") {
+      const id = (url.searchParams.get("contactId") ?? "").slice(0, 40);
+      const acct = (url.searchParams.get("account") === "lights" ? "lights" : "dunzo") as Account;
+      if (!id) return json({ error: "contactId needed" }, 400);
+      const A = await import("./agentlive");
+      const c = credsFor(env, acct);
+      const th = await A.thread(c, id, { limit: 30 });
+      const users = await ghlRaw<{ users?: { id: string; name?: string; firstName?: string }[] }>(c, "GET", `/users/?locationId=${c.locationId}`).then((u) => Object.fromEntries((u.users ?? []).map((x) => [x.id, x.name || x.firstName || x.id]))).catch(() => ({} as Record<string, string>));
+      const ours = await sb<{ direction: string; status: string; campaign: string; segment: string | null; created_at: string; sent_at: string | null; body: string }[]>(env, "GET", `messages?contact_id=eq.${enc(id)}&order=created_at.desc&limit=12&select=direction,status,campaign,segment,created_at,sent_at,body`);
+      return json({
+        ghl: th.slice(-10).map((m) => ({ at: m.dateAdded, dir: m.direction, type: m.messageType, source: m.source ?? null, user: m.userId ? (users[m.userId] ?? m.userId) : null, text: (m.body ?? "").slice(0, 70) })),
+        ours: ours.map((o) => ({ ...o, body: o.body.slice(0, 70) })),
+      });
+    }
     if (p === "/admin/dash/conversation") {
       const id = url.searchParams.get("contactId") ?? "";
       if (!id) return json({ error: "contactId needed" }, 400);
