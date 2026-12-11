@@ -304,6 +304,11 @@ export function validSetting(key: string, value: string): string | null {
   if (key === "BLACKOUT_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}){0,30}$/.test(value) ? null : "Use dates like 2026-11-26, separated by commas";
   if (key === "QUOTE_DRAFT_EMAILS") return validEmailList(value) ? null : "Use one or more email addresses, separated by commas";
   if (key === "QUOTE_BOT_PING") return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
+  // Times, day lists, names and phones for the schedule and crew settings, which the general rule below would refuse.
+  if (["DZ_DAY_END", "CREW_SHEET_AT", "TAKEDOWN_ADJUST_AT"].includes(key)) return value === "" || /^([01]?\d|2[0-3]):[0-5]\d$/.test(value.trim()) ? null : "Use a time like 16:00";
+  if (["DZ_DAYS_OFF", "TAKEDOWN_DAYS_OFF"].includes(key)) return value === "" || /^\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}){0,60}$/.test(value.trim()) ? null : "Use dates like 2026-12-24, separated by commas";
+  if (key.startsWith("CREW_PHONE_")) return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
+  if (key.startsWith("CREW_LEAD_")) return /^[A-Za-z][A-Za-z .'-]{0,60}$/.test(value) ? null : "Use the person's name as it is in Jobber";
   if (def.type === "text" && !/^[A-Za-z0-9_-]{1,40}$/.test(value)) return "Letters, numbers, dashes only";
   return null;
 }

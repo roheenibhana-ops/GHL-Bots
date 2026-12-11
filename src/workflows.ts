@@ -314,6 +314,33 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     check("Is the Jobber client certain?", [["No", "Refuses and says why. Never creates a client"]], "Matched by phone and name, or name and street.", ["Jobber"]),
     end("Makes a DRAFT quote in Jobber", "Every line is chosen from the Products and Services list, none ticked. The note holds the report card link and photos. Never sent.", ["Jobber"]),
   ],
+  Sketch: [
+    start("A new Dunzo lead comes in", "Web form, the team's lead form, a call or a text to the Dunzo line from someone wanting work quoted.", ["GHL", "Quo"]),
+    check("Has anyone on the team acted within 5 minutes?", [["Yes: a reply, a call, a Jobber quote or job, or a stage move", "Left with the team"]], undefined, ["GHL", "Quo", "Jobber"]),
+    s("Takes the lead over and emails Kristina", "Once per lead. Internal only.", ["GHL"]),
+    s("Asks what the price book still needs", "One question at a time, at most 5. Photos only for repairs, replacements, installs, guards, damage and roofs.", ["Claude", "GHL"]),
+    s("Prices it from the price book", "Clark's items go in at $0 for him to price."),
+    s("Makes a DRAFT quote in Jobber", "Never sent and never moved to awaiting response.", ["Jobber"]),
+    end("Kristina is emailed the quote number, total and link", "Clark checks it and sends it from Jobber. In preview it only shows what it would do.", ["You"]),
+  ],
+  Atlas: [
+    start("Every evening from 4:40pm Pacific"),
+    s("Reads every approved Dunzo job and Clark's own visits", undefined, ["Jobber"]),
+    s("Gives each job a day and time by route", "Within 2 weeks of approval, around Clark's visits, with today and tomorrow locked."),
+    check("Big job, return visit or a timing note?", [["Yes", "Left for Clark"]]),
+    end("The plan", "Trial: shown on Schedule plan only. Live: the visits are booked in Jobber with the usual crew.", ["Jobber"]),
+  ],
+  Chalk: [
+    start("6:30am Pacific every day"),
+    s("Reads the day's stops for each crew", "In order, with notes, phones and a Google Maps route.", ["Jobber"]),
+    end("The crew sheet", "Preview: shown on Schedule plan, Crew sheet. On: texted to the crew lead. Team only.", ["You"]),
+  ],
+  Honk: [
+    start("The crew marks a visit done in Jobber", "Checked every two minutes in the sending window.", ["Jobber"]),
+    s("Finds the crew's next customer", "For the first visit of the day: when the crew should leave the shop."),
+    check("Can they be texted?", [["Opted out, no mobile or outside sending hours", "Nothing is sent"]]),
+    end("They are told the crew is on the way", "Preview: written down on Schedule plan, On our way, and not sent.", ["GHL"]),
+  ],
   Doc: [
     start("A card is marked checked", undefined, ["You"]),
     s("Builds the Dunzo Health Report Card", "Colours, pictures and plain words, worst first, with the customer's own photos. Fixed wording, never written by AI."),

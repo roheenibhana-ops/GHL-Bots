@@ -54,7 +54,9 @@ export type PStop = { jobId: string; visitId: string; jobNumber: string; client:
   kind: "new" | "move" | "stay" | "locked"; was?: string; by: string; late: boolean; why: string };
 export type PDay = { date: string; stops: PStop[]; fixed: { client: string; jobNumber: string; start: string; startMin: number; min: number; lat: number | null; lng: number | null }[]; endMin: number; driveMin: number };
 export type DzPlan = { at: string; mode: string; firstDate: string; days: PDay[]; held: { jobNumber: string; client: string; why: string }[]; unplaced: { jobNumber: string; client: string; by: string; why: string }[];
-  counts: { new: number; move: number; stay: number; locked: number; late: number; held: number }; rules: string[]; crew?: string[] };
+  counts: { new: number; move: number; stay: number; locked: number; late: number; held: number }; rules: string[]; crew?: string[];
+  /** Work days the app put nothing on, and the visits already there, so the reason a day is empty can be seen. */
+  blocked?: { date: string; why: string; fixed: ReturnType<typeof fx>[] }[] };
 
 /** Why a job should be picked by a person, or null when the app can book it. Pure. */
 export function holdWhy(j: Pick<WJob, "lat" | "min" | "doneVisits" | "notes" | "title">, maxMin: number): string | null {
@@ -178,7 +180,12 @@ export function dzPlan(jobs: WJob[], ours: Ours, fixed: Fixed[], today: string, 
     return again;
   }
   const unplaced = pool.map((j) => ({ jobNumber: j.jobNumber, client: j.client, by: by(j), why: `no room in the working days ahead` }));
-  return { at: new Date().toISOString(), mode: "", firstDate, days: days.sort((a, b) => a.date.localeCompare(b.date)), held, unplaced, counts, rules: rulesText(r) };
+  const blocked = dates.filter((d) => !placed.get(d)!.length && !days.some((x) => x.date === d)).map((d) => {
+    const f = fixedOn(d);
+    const why = f.some((x) => x.allDay) ? "a visit already in Jobber takes the whole day" : f.length ? "the visits already in Jobber leave no room" : "no job left to fit here";
+    return { date: d, why, fixed: f.map(fx) };
+  });
+  return { at: new Date().toISOString(), mode: "", firstDate, days: days.sort((a, b) => a.date.localeCompare(b.date)), held, unplaced, counts, rules: rulesText(r), blocked };
 }
 const fx = (f: Fixed) => ({ client: f.client, jobNumber: f.jobNumber, start: f.allDay ? "All day" : clock(f.start), startMin: f.start, min: f.allDay ? 0 : f.end - f.start, lat: f.lat, lng: f.lng });
 function rulesText(r: Rules): string[] {
