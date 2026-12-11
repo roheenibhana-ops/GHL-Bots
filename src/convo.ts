@@ -346,7 +346,7 @@ export async function handlePhoto(env: Env, p: InboundPayload, account: Account,
   const plan = planPhotoMove(opps, pipelines, (env.BOT_PIPELINES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
   if (plan.action === "skip") return { fallThrough: true, skipped: plan.reason };
   if (dryRun) return { photo: plan, wouldSend: photoThanks(account, contact.firstName) };
-  // A Dunzo lead the quote builder is gathering for (approve or live): it answers the photos itself with its next question,
+  // A Dunzo lead Quote draft is gathering for (approve or live): it answers the photos itself with its next question,
   // so no thank you goes from here. The stage still moves. In preview it only notes them.
   const qbHas = account === "dunzo" ? await (await import("./quotebot")).qbInbound(env, account, contactId, MEDIA_TEXT).catch(() => false) : false;
 
@@ -366,8 +366,8 @@ export async function handlePhoto(env: Env, p: InboundPayload, account: Account,
   }
   const phone = normalizePhone(contact.phone ?? p.phone) ?? undefined;
   if (qbHas) {
-    await addNote(creds, contactId, `${OUR_NOTE_PREFIX}Customer sent photos by text. Moved from ${plan.fromStage} to ${plan.toStageName}. The quote builder answers them.`).catch(() => undefined);
-    return { moved: { from: plan.fromStage, to: plan.toStageName }, delivery: "the quote builder answers" };
+    await addNote(creds, contactId, `${OUR_NOTE_PREFIX}Customer sent photos by text. Moved from ${plan.fromStage} to ${plan.toStageName}. Quote draft answers them.`).catch(() => undefined);
+    return { moved: { from: plan.fromStage, to: plan.toStageName }, delivery: "Quote draft answers" };
   }
   // Every other lead is the photo agent's: its thank you follows that agent's switch (approve first, or send).
   const delivery = mine

@@ -3,6 +3,7 @@ import {
   actionedWhy, buildDraft, cardFromFacts, decideNext, depositRate, doneText, filterCount, fiveMinutesUp, leadSource, mergeFacts, needKey,
   nextAsk, nextStatus, parseObj, photosNeeded, pickDue, pingText, qbActs, qbBlocksReminder, qbMode, qbOwns, qbTakesLead, qbTextProblems,
   qbMayStep, qbAnswers, mergeInbound, leadOpp, qbSlot, holdText,
+  draftEmails, emailDue, emailNames, takeoverEmail, draftEmail, leadVerdict, gradeVerdict, textCandidates, isOptOut, PLACEHOLDER_NAMES, CALL_READER, TEXT_READER, DRAFT_EMAILS_DEFAULT,
   quoteAttributes, quoteTitle, stillNeeded, teamNote, viewablePhoto, type QbFacts, type QbLead, type QbRow,
 } from "../src/quotebot";
 import { priceCard } from "../src/pricebook";
@@ -38,7 +39,7 @@ describe("modes and gates", () => {
     expect(qbTakesLead("live", "dunzo", [], true)).toBe(false);
     expect(qbTakesLead("live", "dunzo", ["AI-Visualizer"], false)).toBe(false);
   });
-  it("photo reminders skip Dunzo leads the quote builder is gathering for, stop once drafted, and nothing changes in preview", () => {
+  it("photo reminders skip Dunzo leads Quote draft is gathering for, stop once drafted, and nothing changes in preview", () => {
     expect(qbBlocksReminder("live", "dunzo", "gathering")).toBe("skip");
     expect(qbBlocksReminder("approve", "dunzo", "waiting")).toBe("skip");
     expect(qbBlocksReminder("approve", "dunzo", "drafted")).toBe("stop");
@@ -358,7 +359,8 @@ describe("the draft is always a draft", () => {
     const l = lead({ facts: { services: ["guards"], stories: 1, street1: "1 Main St", zip: "95630" }, photos: ["x"] });
     const d = buildDraft(l.facts, PRODUCTS, { pastJobs: 0, photos: 1 });
     const n = teamNote(l, d, ["The back gutter overflows"]);
-    expect(n).toMatch(/From the quote builder/);
+    expect(n).toMatch(/^Made by Quote draft in The Nest app/);
+    expect(n).not.toMatch(/quote builder/i);
     expect(n).toMatch(/Still missing/);
     expect(n).toMatch(/The back gutter overflows/);
   });
@@ -478,13 +480,13 @@ function fakeWorld() {
 const env = (qb: string) => ({ QUOTE_BOT: qb, AGENTS_MODE: "ag_photos:auto", GHL_TOKEN_DUNZO: "t", GHL_LOCATION_DUNZO: "LOCD", GHL_TOKEN_LIGHTS: "t", GHL_LOCATION_LIGHTS: "LOCL", SUPABASE_URL: "https://sb.example", SUPABASE_SERVICE_KEY: "k", BOT_START_HOUR: "8", BOT_END_HOUR: "20" }) as unknown as Env;
 const run = { id: 1, flow: "ag_photos", account: "dunzo" as const, subject: "Ann", plan: { data: { id: "o1", contactId: "c1" }, at: "2026-12-11T19:00:00Z" } };
 
-describe("the photo agent and the quote builder", () => {
+describe("the photo agent and Quote draft", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
   it("in live, the photo agent sends no photo request for a Dunzo lead", async () => {
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-11T20:00:00Z")); // noon Pacific
     const posts = fakeWorld();
     const note = await runAgentFlow(env("live"), run);
-    expect(note).toMatch(/quote builder has this lead/);
+    expect(note).toMatch(/Quote draft has this lead/);
     expect(posts.filter((p) => p.url.includes("/rest/v1/messages"))).toHaveLength(0);
   });
   it("in preview nothing changes: the photo request is written as today", async () => {
@@ -497,7 +499,7 @@ describe("the photo agent and the quote builder", () => {
   });
 });
 
-describe("a customer writes in to a lead the quote builder has", () => {
+describe("a customer writes in to a lead Quote draft has", () => {
   afterEach(() => vi.unstubAllGlobals());
   // The message is written as its own qbin row; the lead itself is never written from here (so a running step cannot lose it).
   const world = (status: string, extra: Partial<QbLead> = {}) => {
@@ -510,7 +512,7 @@ describe("a customer writes in to a lead the quote builder has", () => {
     });
     return patches;
   };
-  it("live: the quote builder answers, the usual answer is not written", async () => {
+  it("live: Quote draft answers, the usual answer is not written", async () => {
     const { qbInbound } = await import("../src/quotebot");
     const patches = world("gathering") as { method: string; body: { kind?: string; body?: { text?: string } } }[];
     expect(await qbInbound(env("live"), "dunzo", "c1", "It is a two story, about 2000 sq ft")).toBe(true);
@@ -532,7 +534,7 @@ describe("a customer writes in to a lead the quote builder has", () => {
     world("gathering", { ranAs: "preview" });
     expect(await qbInbound(env("live"), "dunzo", "c1", "Hi, any update?")).toBe(false);
   });
-  it("never for Santa's Lights, a finished lead, or with the builder off", async () => {
+  it("never for Santa's Lights, a finished lead, or with Quote draft off", async () => {
     const { qbInbound } = await import("../src/quotebot");
     world("drafted");
     expect(await qbInbound(env("live"), "dunzo", "c1", "thanks for the quote, one question")).toBe(false);
@@ -577,5 +579,187 @@ describe("a step on a lead", () => {
     expect(await stepLead(env("live"), row, "live", "first", Date.parse("2026-12-11T20:00:00Z"))).toBe("another run has this lead");
     expect(writes).toHaveLength(1);
     expect(writes[0].url).toMatch(/body-%3E%3ElastStepAt=is\.null|body->>lastStepAt=is\.null/);
+  });
+});
+
+describe("Kristina is told by email", () => {
+  it("goes to QUOTE_DRAFT_EMAILS, Kristina by default and when no address is good", () => {
+    expect(draftEmails({} as Env)).toEqual([DRAFT_EMAILS_DEFAULT]);
+    expect(draftEmails({ QUOTE_DRAFT_EMAILS: " a@b.com, nope ,c@d.org,a@b.com" } as unknown as Env)).toEqual(["a@b.com", "c@d.org"]);
+    expect(draftEmails({ QUOTE_DRAFT_EMAILS: "nope" } as unknown as Env)).toEqual([DRAFT_EMAILS_DEFAULT]);
+    expect(emailNames([DRAFT_EMAILS_DEFAULT])).toBe("Kristina");
+  });
+  it("the take over email says who, where from and the phone", () => {
+    const m = takeoverEmail({ name: "Ann Lee", source: "web", phone: "+19165550100", callNote: null });
+    expect(m.lines[0]).toBe("On it: Ann Lee (web form, +19165550100) had no action on a quote in 5 minutes. Quote draft is getting the details.");
+    expect(takeoverEmail({ name: "Bo", source: "text", phone: null, callNote: "wants a clean" }).lines.join(" ")).toMatch(/a text to the Dunzo line, no phone.*wants a clean/);
+  });
+  it("the draft email has the number, total, Jobber link and what Clark still has to check or price", () => {
+    const m = draftEmail("Ann Lee", { quoteNumber: "812", total: 359, options: 120, link: "https://secure.getjobber.com/quotes/1" }, { missing: ["how many stories the home is"], clark: ["Pressure washing: Clark to price."], notes: [] });
+    expect(m.subject).toBe("Draft quote #812 ready for Ann Lee, $359: check and send from Jobber");
+    const all = m.lines.join("\n");
+    expect(all).toMatch(/Open it in Jobber: https:\/\/secure\.getjobber\.com\/quotes\/1/);
+    expect(all).toMatch(/What Clark still needs to check or price:\n- Pressure washing: Clark to price\.\n- Not answered by the customer: how many stories/);
+    expect(draftEmail("A", { quoteNumber: "N", total: 1, options: 0, link: null }, { missing: [], clark: [], notes: [] }).lines.join(" ")).toMatch(/Nothing left for Clark/);
+  });
+  it("never twice for the same moment; a preview record does not stop the real email in approve or live", () => {
+    expect(emailDue({}, "takeover", true)).toBe(true);
+    const sent = { emails: [{ moment: "takeover" as const, at: "", to: ["k@x.com"], subject: "s", lines: [], status: "k@x.com: sent" }] };
+    expect(emailDue(sent, "takeover", true)).toBe(false);
+    expect(emailDue(sent, "draft", true)).toBe(true);
+    const failed = { emails: [{ ...sent.emails[0], status: "k@x.com: failed (x)" }] };
+    expect(emailDue(failed, "takeover", true)).toBe(false);
+    const would = { emails: [{ ...sent.emails[0], status: "would email" }] };
+    expect(emailDue(would, "takeover", false)).toBe(false);
+    expect(emailDue(would, "takeover", true)).toBe(true);
+  });
+  it("the setting takes only good addresses", async () => {
+    const { validSetting, effectiveValues } = await import("../src/settings");
+    expect(validSetting("QUOTE_DRAFT_EMAILS", "Kristina@thepartridgestandard.com")).toBeNull();
+    expect(validSetting("QUOTE_DRAFT_EMAILS", "a@b.com, c@d.org")).toBeNull();
+    expect(validSetting("QUOTE_DRAFT_EMAILS", "a@b.com, nope")).not.toBeNull();
+    expect(validSetting("QUOTE_DRAFT_EMAILS", "")).not.toBeNull();
+    expect(effectiveValues({} as Env, {}).QUOTE_DRAFT_EMAILS).toBe("Kristina@thepartridgestandard.com");
+  });
+});
+
+describe("any lead, whatever was said", () => {
+  it("the readers ask whether they want work quoted, never what our side promised", () => {
+    for (const r of [CALL_READER, TEXT_READER]) {
+      expect(r).not.toMatch(/whether our side promised|send us some pics/);
+      expect(r).toMatch(/does not matter what our side said/);
+      expect(r).toMatch(/suppliers or vendors/);
+    }
+  });
+  it("the verdict: a lead only when they want Dunzo work quoted", () => {
+    expect(leadVerdict({ lead: true, about: "dunzo" }).yes).toBe(true);
+    expect(leadVerdict({ lead: true, about: "lights" })).toEqual({ yes: false, why: "about Santa's Lights" });
+    expect(leadVerdict({ lead: false, about: "dunzo", kind: "supplier" }).yes).toBe(false);
+    expect(leadVerdict({ promised: true, about: "dunzo" }).yes).toBe(false);
+    expect(leadVerdict({}).yes).toBe(false);
+  });
+  it("a call grade decides only a clear yes, a not interested or Santa's Lights; anything else is read", () => {
+    expect(gradeVerdict("dunzo", "Quote to send")?.yes).toBe(true);
+    expect(gradeVerdict("dunzo", "Photos requested")?.yes).toBe(true);
+    expect(gradeVerdict("dunzo", "Not interested")?.yes).toBe(false);
+    expect(gradeVerdict("lights", "Quote to send")?.yes).toBe(false);
+    expect(gradeVerdict("dunzo", "No clear next step")).toBeNull();
+    expect(gradeVerdict("dunzo", "Booked")).toBeNull();
+    expect(gradeVerdict(null, "Other")).toBeNull();
+  });
+  it("brand new numbers texting the Dunzo line are found, grouped by number, newest first, once", () => {
+    const m = (id: string, from: string, text: string, at: string, o: Partial<{ direction: string; phoneNumberId: string }> = {}) => ({ id, from, text, createdAt: at, direction: "incoming", phoneNumberId: "PND", ...o });
+    const msgs = [
+      m("1", "(916) 555-0101", "Hi, can I get a quote", "2026-12-11T18:00:00Z"),
+      m("2", "+19165550101", "for gutter cleaning, 2 story", "2026-12-11T18:01:00Z"),
+      m("3", "+19165550102", "Do you do solar panels?", "2026-12-11T18:05:00Z"),
+      m("4", "+19165550103", "hello", "2026-12-11T18:06:00Z", { phoneNumberId: "PNL" }),
+      m("5", "+19165550104", "we are on our way", "2026-12-11T18:07:00Z", { direction: "outgoing" }),
+      m("6", "+19165550999", "team test", "2026-12-11T18:08:00Z"),
+      m("7", "+19165550105", "known", "2026-12-11T18:09:00Z"),
+    ];
+    const o = { line: "PND", team: ["+19165550999"], known: new Set(["+19165550105"]), judged: new Set<string>() };
+    const got = textCandidates(msgs, o);
+    expect(got.map((g) => g.phone)).toEqual(["+19165550102", "+19165550101"]);
+    expect(got[1].texts).toEqual(["Hi, can I get a quote", "for gutter cleaning, 2 story"]);
+    expect(textCandidates(msgs, { ...o, judged: new Set(["3"]) }).map((g) => g.phone)).toEqual(["+19165550101"]);
+    // A new message from a number judged before is looked at again, with all their texts.
+    expect(textCandidates(msgs, { ...o, judged: new Set(["1", "3"]) })[0].ids).toEqual(["1", "2"]);
+  });
+  it("a texter the team is already answering from the Dunzo line is not taken over, and a lead starts at their first text", () => {
+    const m = (id: string, from: string, text: string, at: string, o: Partial<{ direction: string; phoneNumberId: string; to: string[] }> = {}) => ({ id, from, text, createdAt: at, direction: "incoming", phoneNumberId: "PND", ...o });
+    const o = { line: "PND", team: [], known: new Set<string>(), judged: new Set(["1"]) };
+    const msgs = [
+      m("1", "+19165550101", "Hi, is this Dunzo?", "2026-12-11T18:00:00Z"),
+      m("2", "+19165550199", "Yes, how can we help?", "2026-12-11T18:01:00Z", { direction: "outgoing", to: ["(916) 555-0101"] }),
+      m("3", "+19165550101", "Need my gutters cleaned, 2 story", "2026-12-11T18:03:00Z"),
+    ];
+    expect(textCandidates(msgs, o)).toEqual([]);
+    // A reply from another line, or to another number, does not count.
+    const other = msgs.map((x) => (x.id === "2" ? { ...x, phoneNumberId: "PNL" } : x));
+    const g = textCandidates(other, o)[0];
+    expect(g.ids).toEqual(["1", "3"]);
+    expect(g.first).toBe("2026-12-11T18:00:00Z");
+    expect(g.last).toBe("2026-12-11T18:03:00Z");
+    expect(textCandidates(msgs.map((x) => (x.id === "2" ? { ...x, to: ["+19165550102"] } : x)), o)[0].phone).toBe("+19165550101");
+    // A team text from before their first text in the window does not hide them.
+    expect(textCandidates(msgs.map((x) => (x.id === "2" ? { ...x, createdAt: "2026-12-11T17:50:00Z" } : x)), o)[0].ids).toEqual(["1", "3"]);
+  });
+  it("the placeholder names are never used as a customer's name", () => {
+    expect(PLACEHOLDER_NAMES).toEqual(expect.arrayContaining(["New caller", "New texter"]));
+  });
+  it("an opt out is never a lead", () => {
+    expect(isOptOut("STOP")).toBe(true);
+    expect(isOptOut("stop texting me please")).toBe(false);
+    expect(isOptOut("Can you stop by and quote the gutters")).toBe(false);
+  });
+});
+
+describe("the take over email in a step", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  const world = () => {
+    const calls: { method: string; url: string; body: unknown }[] = [];
+    const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const method = init?.method ?? "GET";
+      calls.push({ method, url, body: init?.body ? (() => { try { return JSON.parse(String(init.body)); } catch { return String(init.body); } })() : null });
+      if (url.includes("/rest/v1/integrations")) return j([{ provider: "jobber:dunzo", access_token: "t", refresh_token: "r", expires_at: "2030-01-01T00:00:00Z" }]);
+      if (url.includes("getjobber.com")) return j({ data: { c0: { nodes: [] } } });
+      if (url.includes("/rest/v1/")) return method === "PATCH" ? j([{ id: 7 }]) : method === "GET" ? j([]) : new Response("", { status: 201 });
+      if (url.includes("/contacts/upsert")) return j({ contact: { id: "kc" } });
+      if (url.includes("/conversations/messages") && method === "POST") return j({ messageId: "m1" });
+      if (url.includes("/opportunities/pipelines")) return j({ pipelines: [] });
+      if (url.includes("/opportunities/search")) return j({ opportunities: [] });
+      if (url.includes("/contacts/c1/notes")) return j({ notes: [] });
+      if (url.includes("/contacts/c1")) return j({ contact: { id: "c1", firstName: "Ann", phone: "+19165550100", tags: [], locationId: "LOCD" } });
+      if (url.includes("/conversations/search")) return j({ conversations: [] });
+      if (url.includes("anthropic")) return new Response("{}", { status: 500 });
+      return j({});
+    });
+    return calls;
+  };
+  const row = (): QbRow => ({ id: 7, created_at: "", body: lead({ status: "waiting", leadAt: "2026-12-11T19:50:00Z" }) });
+  const at = Date.parse("2026-12-11T20:00:00Z"); // noon Pacific
+  const emailsSent = (calls: { method: string; url: string; body: unknown }[]) => calls.filter((c) => c.method === "POST" && c.url.includes("/conversations/messages") && (c.body as { type?: string })?.type === "Email");
+  it("preview: written down as Would email Kristina, nothing emailed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(at));
+    const calls = world();
+    const { stepLead } = await import("../src/quotebot");
+    await stepLead(env("preview"), row(), "preview", "first", at);
+    expect(emailsSent(calls)).toHaveLength(0);
+    const saved = calls.filter((c) => c.method === "PATCH" && c.url.includes("library?id=eq.7")).map((c) => (c.body as { body: QbLead }).body).pop()!;
+    expect(saved.emails?.[0]).toMatchObject({ moment: "takeover", status: "would email", to: ["Kristina@thepartridgestandard.com"] });
+    expect(saved.emails?.[0].lines[0]).toMatch(/^On it: Ann Lee \(web form, \+19165550100\) had no action on a quote in 5 minutes\. Quote draft is getting the details\.$/);
+    expect(saved.log.some((x) => /^Would email Kristina: On it: Ann Lee/.test(x.what))).toBe(true);
+  });
+  it("live: emailed once through GoHighLevel, and not again on the next step", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(at));
+    const calls = world();
+    const { stepLead } = await import("../src/quotebot");
+    await stepLead(env("live"), row(), "live", "first", at);
+    const sent = emailsSent(calls);
+    expect(sent).toHaveLength(1);
+    expect((sent[0].body as { subject: string }).subject).toMatch(/^On it: Ann Lee/);
+    expect(calls.some((c) => c.url.includes("/contacts/upsert") && (c.body as { email?: string })?.email === "Kristina@thepartridgestandard.com")).toBe(true);
+    const saved = calls.filter((c) => c.method === "PATCH" && c.url.includes("library?id=eq.7")).map((c) => (c.body as { body: QbLead }).body).pop()!;
+    expect(saved.emails).toHaveLength(1);
+    expect(saved.emails?.[0].status).toMatch(/sent/);
+    // The next step on the same lead (it is still waiting after the problem) emails nothing more.
+    const again = world();
+    await stepLead(env("live"), { id: 7, created_at: "", body: { ...saved, lastStepAt: null, lastErrorAt: null } }, "live", "first", at + 20 * 60_000);
+    expect(emailsSent(again)).toHaveLength(0);
+  });
+  it("live: a brand new texter with no name is added to GoHighLevel with no name, as a Quo text", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(at));
+    const calls = world();
+    const { stepLead } = await import("../src/quotebot");
+    const r: QbRow = { id: 7, created_at: "", body: lead({ status: "waiting", leadAt: "2026-12-11T19:50:00Z", source: "text", contactId: null, name: "New texter", phone: "+19165550177" }) };
+    await stepLead(env("live"), r, "live", "first", at);
+    const up = calls.filter((c) => c.url.includes("/contacts/upsert") && (c.body as { phone?: string })?.phone === "+19165550177");
+    expect(up).toHaveLength(1);
+    expect(up[0].body).toMatchObject({ source: "Quo Text" });
+    expect(up[0].body).not.toHaveProperty("firstName");
+    expect(up[0].body).not.toHaveProperty("lastName");
   });
 });

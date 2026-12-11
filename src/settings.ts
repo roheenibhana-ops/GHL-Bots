@@ -34,8 +34,9 @@ export const SETTINGS: SettingDef[] = [
   { key: "CREW_PHONE_DUNZO", group: "Flows", label: "Dunzo crew lead phone", help: "The mobile the Dunzo crew sheet is texted to. Leave empty to use the phone on their Jobber user.", type: "text" },
   { key: "CREW_LEAD_LIGHTS", group: "Flows", label: "Santa's Lights crew lead", help: "The name in Jobber of the person who gets the Santa's Lights crew sheet (Tyler Pepper).", type: "text" },
   { key: "CREW_PHONE_LIGHTS", group: "Flows", label: "Santa's Lights crew lead phone", help: "The mobile the Santa's Lights crew sheet is texted to. Leave empty to use the phone on their Jobber user.", type: "text" },
-  { key: "QUOTE_BOT", group: "Flows", label: "Dunzo quote builder", help: "When a new Dunzo lead (web form, the team's lead form, or a call where a quote or photos were promised) has had nothing done about a quote for 5 minutes, the app asks what the quote needs by text and makes a draft quote in Jobber from the price book for Clark to check and send. preview: works it all out and shows it on Quote builder, sends nothing and changes nothing. approve: its texts wait on Approvals and the drafts are made in Jobber. live: its texts send by themselves and the drafts are made. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
-  { key: "QUOTE_BOT_PING", group: "Flows", label: "Quote builder: who is told a draft is ready", help: "A mobile number to text when a draft quote is ready. Leave empty to text the usual team alert number.", type: "text" },
+  { key: "QUOTE_BOT", group: "Flows", label: "Dunzo Quote draft", help: "When a new Dunzo lead (web form, the team's lead form, a call or a text to the Dunzo line from someone wanting work quoted, whatever was said) has had nothing done about a quote for 5 minutes, Quote draft takes it over: it emails Kristina, asks what the quote needs by text, makes a draft quote in Jobber from the price book for Clark to check and send, and emails Kristina again when the draft is ready. preview: works it all out and shows it on Quote draft, sends nothing, emails nobody and changes nothing. approve: its texts wait on Approvals, the drafts are made in Jobber and the emails go. live: its texts send by themselves, the drafts are made and the emails go. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
+  { key: "QUOTE_DRAFT_EMAILS", group: "Flows", label: "Quote draft: who is emailed", help: "Email addresses, separated by commas, told when Quote draft takes a lead over and when its draft quote is ready in Jobber (approve and live only). Internal only, sent through GoHighLevel.", type: "text" },
+  { key: "QUOTE_BOT_PING", group: "Flows", label: "Quote draft: extra text when a draft is ready", help: "Optional: a mobile number that also gets a text when a draft quote is ready, on top of the email. Leave empty for no text.", type: "text" },
   { key: "DZ_SCHEDULE", group: "Flows", label: "Dunzo scheduling", help: "plan: every evening from 4:40pm Pacific the app works out a day and time for every approved Dunzo job and shows it on Schedule plan, without changing Jobber. live: it also books those visits in Jobber and puts the usual crew on them (Jobber's reminder the day before is then the customer's text). off: nothing.", type: "select", options: ["plan", "live", "off"] },
   { key: "DZ_DAYS_OFF", group: "Flows", label: "Dunzo days off", help: "Days the Dunzo crew is not working (rain, holidays), as year, month, day, comma separated (2026-12-24, 2026-12-25). The days off in No sending on these dates count too.", type: "text" },
   { key: "DZ_DAY_END", group: "Flows", label: "Dunzo last job done by", help: "The time the last job of a day should be finished, Pacific, as hours:minutes on a 24 hour clock (16:30). The day starts at 8:00 with half an hour for lunch.", type: "text" },
@@ -104,7 +105,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "CREW_SHEET", "CREW_SHEET_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -264,6 +265,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     OTW_MODE: map.OTW_MODE ?? "preview",
     QUOTE_BOT: map.QUOTE_BOT ?? "preview",
     QUOTE_BOT_PING: map.QUOTE_BOT_PING ?? "",
+    QUOTE_DRAFT_EMAILS: map.QUOTE_DRAFT_EMAILS ?? "Kristina@thepartridgestandard.com",
     CREW_SHEET: map.CREW_SHEET ?? "preview",
     CREW_SHEET_AT: map.CREW_SHEET_AT ?? "06:30",
     CREW_LEAD_DUNZO: map.CREW_LEAD_DUNZO ?? "Samuel Wooten",
@@ -280,6 +282,12 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
   return base;
 }
 
+/** One or more email addresses, separated by commas, every one well formed. Pure. */
+export function validEmailList(value: string): boolean {
+  const l = value.split(",").map((x) => x.trim());
+  return l.length > 0 && l.length <= 10 && l.every((x) => /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(x));
+}
+
 export function validSetting(key: string, value: string): string | null {
   const def = SETTINGS.find((s) => s.key === key);
   if (!def) return "Unknown setting";
@@ -294,6 +302,7 @@ export function validSetting(key: string, value: string): string | null {
   if (key === "PROMO_DEADLINE_STEPS") return value === "" || /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}){0,10}$/.test(value) ? null : "Use pairs like 2026-12-13:2026-12-31, separated by commas";
   if (key === "DAILY_CAP_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}:\d{1,4}(,\s*\d{4}-\d{2}-\d{2}:\d{1,4}){0,20}$/.test(value) ? null : "Use a date and a number like 2026-11-27:100";
   if (key === "BLACKOUT_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}){0,30}$/.test(value) ? null : "Use dates like 2026-11-26, separated by commas";
+  if (key === "QUOTE_DRAFT_EMAILS") return validEmailList(value) ? null : "Use one or more email addresses, separated by commas";
   if (key === "QUOTE_BOT_PING") return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
   if (def.type === "text" && !/^[A-Za-z0-9_-]{1,40}$/.test(value)) return "Letters, numbers, dashes only";
   return null;

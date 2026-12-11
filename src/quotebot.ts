@@ -1,4 +1,4 @@
-// The quote builder (Roheeni, 2026-12-11). Dunzo Gutters only, never Santa's Lights.
+// Quote draft (Roheeni, 2026-12-11). Dunzo Gutters only, never Santa's Lights.
 //
 // When a new lead comes in (the web form, a lead the team adds in GoHighLevel, or a Quo call where Clark said "send pics"
 // or "we'll get you a quote") and nobody has done anything about a quote within 5 minutes, the app gathers what it needs
@@ -43,7 +43,7 @@ export const qbMode = (env: Env): QbMode => {
   const m = (E(env).QUOTE_BOT ?? "preview").trim();
   return m === "off" || m === "approve" || m === "live" ? m : "preview";
 };
-/** Does the quote builder text customers and write drafts in this mode? Pure. */
+/** Does Quote draft text customers and write drafts in this mode? Pure. */
 export const qbActs = (m: QbMode): boolean => m === "approve" || m === "live";
 
 // ---------- The lead record ----------
@@ -116,6 +116,8 @@ export interface QbLead {
   lastErrorAt?: string | null;
   /** Which mode the last step ran in. */
   ranAs?: QbMode;
+  /** What Kristina was emailed (or, in preview, would have been), once per moment. */
+  emails?: QbEmail[];
 }
 export type QbRow = { id: number; body: QbLead; created_at: string };
 
@@ -149,7 +151,7 @@ export function nextStatus(cur: QbStatus, ev: QbEvent): QbStatus {
     case "notours": return "skipped";
   }
 }
-/** Does the quote builder have this lead, so the other agents stay out of it? Only when it actually texts (approve or live). Pure. */
+/** Does Quote draft have this lead, so the other agents stay out of it? Only when it actually texts (approve or live). Pure. */
 export const qbOwns = (mode: QbMode, status: QbStatus | null | undefined): boolean => qbActs(mode) && !!status && OPEN_STATUSES.includes(status);
 
 /** Was the lead already worked (texts, asks or a draft planned), in a mode that texts or in one that does not? Pure. */
@@ -164,7 +166,7 @@ export function qbMayStep(mode: QbMode, l: QbLead): boolean {
   return w === null || w === qbActs(mode);
 }
 /**
- * Does the quote builder answer this customer's message itself (so the usual answer is not written)? Only in approve or
+ * Does Quote draft answer this customer's message itself (so the usual answer is not written)? Only in approve or
  * live, only while it is gathering (a lead still waiting on its first text gets the usual answer), only for a lead it may
  * step, and not while it is backing off after an error. Pure.
  */
@@ -173,13 +175,13 @@ export function qbAnswers(mode: QbMode, l: QbLead, now = Date.now()): boolean {
   return now - (Date.parse(l.lastErrorAt ?? "") || 0) >= 15 * MIN;
 }
 
-/** Is this lead the quote builder's to take (so the photo agent must not ask for photos)? Dunzo, not promo, not the AI visualizer, approve or live. Pure. */
+/** Is this lead Quote draft's to take (so the photo agent must not ask for photos)? Dunzo, not promo, not the AI visualizer, approve or live. Pure. */
 export function qbTakesLead(mode: QbMode, a: Account, tags: string[], promo: boolean): boolean {
   if (!qbActs(mode) || a !== "dunzo" || promo) return false;
   return !tags.map((t) => t.toLowerCase().replace(/-/g, " ").trim()).includes("ai visualizer");
 }
 /**
- * The morning photo reminder and the quote builder (approve or live, Dunzo): "skip" today while the quote builder is
+ * The morning photo reminder and Quote draft (approve or live, Dunzo): "skip" today while Quote draft is
  * gathering for the lead, "stop" for good once it has made the draft, null (remind as usual) otherwise, including leads
  * the team took over or that were handed to them. Pure.
  */
@@ -470,7 +472,7 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
     f.extras?.length ? `Extras: ${f.extras.join(", ")}` : "", f.condition ? `What is going on: ${f.condition}` : "", f.fromPhotos ? `From the photos: ${f.fromPhotos}` : "",
   ].filter(Boolean);
   return [
-    "From the quote builder. Nothing has been sent to the customer: check it and send it from Jobber.",
+    "Made by Quote draft in The Nest app. Nothing has been sent to the customer: check it and send it from Jobber.",
     `Source: ${({ web: "web form", internal: "the team's lead form", call: "a phone call", text: "a text", lead: "a new lead" } as Record<string, string>)[l.source] ?? l.source}, ${new Date(l.leadAt).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} Pacific.`,
     said.length ? "What they said:\n" + said.map((x) => "- " + x).join("\n") : "",
     facts.length ? "Facts:\n" + facts.map((x) => "- " + x).join("\n") : "",
@@ -481,7 +483,6 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
 }
 /** The text to the team when a draft is ready. Under 320 characters. Pure. */
 export function pingText(name: string, d: { quoteNumber: string; total: number; options: number; missing: string[] }, preview = false): string {
-  const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const t = `${preview ? "Preview: draft" : "Draft"} quote #${d.quoteNumber} ready for ${name}, ${money(d.total)}${d.options ? ` (options ${money(d.options)})` : ""}: check and send from Jobber.${d.missing.length ? " Missing: " + d.missing.join(", ") + "." : ""}`;
   return t.length <= 320 ? t : t.slice(0, 317) + "...";
 }
@@ -491,6 +492,51 @@ export function doneText(first: string | null | undefined, complete: boolean): s
   return complete
     ? `${hi}, that is everything we need. We are putting your quote together now and the team will send it over shortly. ${TEAM_SIGN}`
     : `${hi}, we are putting your quote together with what we have, and the team will send it over shortly. If anything needs checking they will ask you then. ${TEAM_SIGN}`;
+}
+
+// ---------- Telling Kristina (owner, 2026-12-11) ----------
+export type QbMoment = "takeover" | "draft";
+export interface QbEmail { moment: QbMoment; at: string; to: string[]; subject: string; lines: string[]; status: string }
+export const DRAFT_EMAILS_DEFAULT = "Kristina@thepartridgestandard.com";
+const EMAIL_OK = /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/;
+/** Who is emailed: QUOTE_DRAFT_EMAILS, or Kristina when it has no good address. Pure. */
+export function draftEmails(env: Env): string[] {
+  const l = String(E(env).QUOTE_DRAFT_EMAILS ?? DRAFT_EMAILS_DEFAULT).split(",").map((x) => x.trim()).filter((x) => EMAIL_OK.test(x));
+  return l.length ? [...new Set(l)] : [DRAFT_EMAILS_DEFAULT];
+}
+/** First names from the addresses, for the log and the page ("Kristina"). Pure. */
+export const emailNames = (to: string[]): string => to.map((x) => { const n = x.split("@")[0]; return n.charAt(0).toUpperCase() + n.slice(1); }).join(", ");
+/**
+ * Is this moment's email still to go? Never twice for the same moment on the same lead. In approve or live only a real
+ * attempt counts (a preview "would email" was never sent); in preview any record counts, so it is written down once. Pure.
+ */
+export function emailDue(l: Pick<QbLead, "emails">, moment: QbMoment, acts: boolean): boolean {
+  return !(l.emails ?? []).some((e) => e.moment === moment && (!acts || e.status !== "would email"));
+}
+const SOURCE_WORDS: Record<QbSource, string> = { web: "web form", internal: "the team's lead form", call: "a phone call", text: "a text to the Dunzo line", lead: "a new lead" };
+const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+/** The email when Quote draft takes a lead over (5 minutes, nothing actioned). Internal. Pure. */
+export function takeoverEmail(l: Pick<QbLead, "name" | "source" | "phone" | "callNote">): { subject: string; lines: string[] } {
+  const first = `On it: ${l.name} (${SOURCE_WORDS[l.source] ?? l.source}, ${l.phone ?? "no phone"}) had no action on a quote in 5 minutes. Quote draft is getting the details.`;
+  return {
+    subject: `On it: ${l.name} had no action on a quote in 5 minutes`,
+    lines: [first, ...(l.callNote ? [`What we know so far: ${l.callNote.slice(0, 300)}`] : []), "If one of the team replies to them or calls them, Quote draft steps back."],
+  };
+}
+/** The email when the Jobber draft is made: the number, the total, the link, and what Clark still has to check or price. Internal. Pure. */
+export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[] }): { subject: string; lines: string[] } {
+  const subject = `Draft quote #${q.quoteNumber} ready for ${name}, ${money(q.total)}: check and send from Jobber`;
+  const check = [...d.notes, ...d.clark, ...d.missing.map((m) => `Not answered by the customer: ${m}`)];
+  return {
+    subject,
+    lines: [
+      subject + ".",
+      q.link ? `Open it in Jobber: ${q.link}` : "Jobber link: added once the draft is really made in Jobber (approve or live).",
+      ...(q.options ? [`Options on top: ${money(q.options)}.`] : []),
+      ...(check.length ? ["What Clark still needs to check or price:", ...check.map((x) => "- " + x)] : ["Nothing left for Clark to price: everything the price book needs was answered."]),
+      "Nothing has been sent to the customer.",
+    ],
+  };
 }
 
 // ---------- Checks on every text ----------
@@ -619,7 +665,7 @@ async function claimLead(env: Env, row: QbRow, at: string): Promise<boolean> {
 async function saveLead(env: Env, id: number, l: QbLead): Promise<void> {
   await sb(env, "PATCH", `library?id=eq.${id}`, { body: l }, "return=minimal");
 }
-/** The newest quote builder lead for a contact, if any. */
+/** The newest Quote draft lead for a contact, if any. */
 export async function leadFor(env: Env, contactId: string): Promise<QbRow | null> {
   const [r] = await sb<QbRow[]>(env, "GET", `library?kind=eq.qb&company=eq.dunzo&body->>contactId=eq.${enc(contactId)}&select=id,body,created_at&order=id.desc&limit=1`);
   return r ?? null;
@@ -636,18 +682,69 @@ function newLead(p: Partial<QbLead> & Pick<QbLead, "source" | "leadAt" | "name">
 type OppHit = { id: string; contactId?: string; createdAt?: string; source?: string; status?: string; contact?: { id?: string; name?: string; phone?: string; tags?: string[] } };
 const isPromoTags = (env: Env, tags: string[]) => { const t = tags.map((x) => x.toLowerCase().trim()); return t.includes("winter promo") || (!!env.BOT_TAG && t.includes(env.BOT_TAG.toLowerCase().trim())); };
 
-const CALL_READER = "You read one phone call transcript for Dunzo Gutters (gutter and exterior cleaning, Sacramento). Decide whether our side promised the caller a quote or asked them to send photos for a quote (for example \"send us some pics\", \"we'll get you a quote\", \"I'll send you a quote\"). Calls about Santa's Lights (Christmas lights) are not ours. OUTPUT one JSON object only: {\"promised\": true|false, \"about\": \"dunzo|lights|other\", \"services\": [any of cleaning, solar, guards, install, repair, downspouts, roof, fascia, pressure], \"name\": \"the caller's name if said, else null\", \"facts\": \"one or two sentences: what they want and what they said about the home (stories, size, guards, trees, downspouts, address), only what was said\"}";
+// Any lead, whatever was said (owner, 2026-12-11: "I don't care what was said, if no action in 5 mins you're taking over").
+// The question is only whether the person wants Dunzo work quoted, never what our side promised.
+const LEAD_RULES = "Decide one thing: does this person want Dunzo work quoted, a new job or extra work (gutter cleaning, solar panel cleaning, gutter guards, repairs, new gutters, downspouts, roof cleaning or moss, fascia, pressure washing and the like)? It does not matter what our side said or promised: a caller who wants work is a lead even if nobody offered a quote. NOT a lead: suppliers or vendors, spam or sales pitches, Santa's Lights (Christmas lights) business, and existing customers only asking about a job already booked or done (scheduling, payment, a complaint). Someone already a customer who asks for more or different work IS a lead.";
+const LEAD_OUT = "OUTPUT one JSON object only: {\"lead\": true|false, \"about\": \"dunzo|lights|other\", \"kind\": \"new work|existing job|supplier|spam|other\", \"services\": [any of cleaning, solar, guards, install, repair, downspouts, roof, fascia, pressure], \"name\": \"their name if said, else null\", \"facts\": \"one or two sentences: what they want and what they said about the home (stories, size, guards, trees, downspouts, address), only what was said\"}";
+export const CALL_READER = `You read one phone call transcript for Dunzo Gutters (gutter and exterior cleaning, Sacramento). ${LEAD_RULES} ${LEAD_OUT}`;
+export const TEXT_READER = `You read the text messages one person sent to the Dunzo Gutters phone line (gutter and exterior cleaning, Sacramento). ${LEAD_RULES} ${LEAD_OUT}`;
+/** The verdict from the reader's JSON: a lead only when they want Dunzo work quoted. Pure. */
+export function leadVerdict(o: Record<string, unknown>): { yes: boolean; why: string } {
+  if (o.lead !== true) return { yes: false, why: `not wanting work quoted${typeof o.kind === "string" && o.kind ? ` (${o.kind.slice(0, 30)})` : ""}` };
+  if (o.about !== "dunzo") return { yes: false, why: o.about === "lights" ? "about Santa's Lights" : "not about Dunzo" };
+  return { yes: true, why: "wants Dunzo work quoted" };
+}
+/** A call grade that already answers the question, or null to read the call itself. Pure. */
+export function gradeVerdict(about: string | null | undefined, outcome: string | null | undefined): { yes: boolean; why: string } | null {
+  if (about === "lights") return { yes: false, why: "call grade: about Santa's Lights" };
+  if (outcome === "Photos requested" || outcome === "Quote to send") return { yes: true, why: `call grade: ${outcome}` };
+  if (outcome === "Not interested") return { yes: false, why: `call grade: ${outcome}` };
+  // Booked, call back promised, no clear next step, other: what our side said does not decide it, so the call is read.
+  return null;
+}
+/** Is this text an opt out (never a lead, never read by the model)? Pure. */
+export const isOptOut = (t: string): boolean => /^\s*(stop|stop all|unsubscribe|cancel|end|quit|opt out|remove me)\s*[.!]*\s*$/i.test(t);
+/**
+ * Brand new numbers texting the Dunzo Quo line: incoming texts in the window, not from the team or a number Quote draft
+ * has, grouped by number, newest group first, skipping groups whose messages were all judged already. A number the team
+ * has texted from the Dunzo line since their first text in the window is left out: the team is already talking with them
+ * (the reader only sees the customer's side, so it could not tell). `first` is their first text in the window. Pure.
+ */
+export function textCandidates(msgs: { id: string; from: string; to?: string[] | null; text?: string | null; direction: string; phoneNumberId?: string | null; createdAt: string }[], o: { line: string; team: string[]; known: Set<string>; judged: Set<string> }): { phone: string; ids: string[]; texts: string[]; first: string; last: string }[] {
+  const by = new Map<string, { phone: string; ids: string[]; texts: string[]; first: string; last: string }>();
+  const sorted = [...msgs].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const m of sorted) {
+    if (m.direction !== "incoming" || m.phoneNumberId !== o.line || !(m.text ?? "").trim()) continue;
+    const ph = normalizePhone(m.from ?? "");
+    if (!ph || o.team.includes(ph) || o.known.has(ph)) continue;
+    const g = by.get(ph) ?? { phone: ph, ids: [], texts: [], first: m.createdAt, last: m.createdAt };
+    g.ids.push(m.id); g.texts.push((m.text ?? "").trim().slice(0, 400)); g.last = m.createdAt;
+    by.set(ph, g);
+  }
+  // The team's own texts from the Dunzo line to each number (any outgoing on the line, as the 5 minute check counts them).
+  const outTo = new Map<string, string[]>();
+  for (const m of sorted) {
+    if (m.direction !== "outgoing" || m.phoneNumberId !== o.line) continue;
+    for (const t of m.to ?? []) { const ph = normalizePhone(t ?? ""); if (ph) outTo.set(ph, [...(outTo.get(ph) ?? []), m.createdAt]); }
+  }
+  return [...by.values()]
+    .filter((g) => !(outTo.get(g.phone) ?? []).some((at) => at > g.first))
+    .filter((g) => g.ids.some((id) => !o.judged.has(id)))
+    .sort((a, b) => b.last.localeCompare(a.last));
+}
 
-/** New Dunzo leads from GoHighLevel and from Quo calls. Writes lead records only. Returns what it found. */
-export async function findLeads(env: Env, now = Date.now()): Promise<{ added: string[]; calls: number; errors: string[]; heavy: boolean; reads: number }> {
-  // heavy: a call's grade or transcript was read (a run's worth of outside calls), so the minute run stops there.
-  const out = { added: [] as string[], calls: 0, errors: [] as string[], heavy: false, reads: 0 };
+/** New Dunzo leads from GoHighLevel, Quo calls and texts to the Dunzo Quo line. Writes lead records only. Returns what it found. */
+export async function findLeads(env: Env, now = Date.now()): Promise<{ added: string[]; calls: number; texts: number; errors: string[]; heavy: boolean; reads: number }> {
+  // heavy: a call's grade or transcript, or a text, was read (a run's worth of outside calls), so the minute run stops there.
+  const out = { added: [] as string[], calls: 0, texts: 0, errors: [] as string[], heavy: false, reads: 0 };
+  // At most one model read a run, calls and texts together.
+  let modelReads = 0;
   const known = await sb<{ body: { contactId: string | null; phone: string | null; callId?: string | null } }[]>(env, "GET", `library?kind=eq.qb&company=eq.dunzo&created_at=gte.${nowIso(now - 10 * DAY)}&select=body&limit=500`);
   const ids = new Set(known.map((k) => k.body.contactId).filter(Boolean));
   const phones = new Set(known.map((k) => k.body.phone).filter(Boolean));
   const c = credsFor(env, "dunzo");
   const add = async (l: QbLead) => {
-    await sb(env, "POST", "library", { company: "dunzo", kind: "qb", body: logIt(l, `Found: ${l.source === "call" ? "a phone call" : "a new lead"}${l.callNote ? " (" + l.callNote.slice(0, 160) + ")" : ""}`, now) }, "return=minimal");
+    await sb(env, "POST", "library", { company: "dunzo", kind: "qb", body: logIt(l, `Found: ${l.source === "call" ? "a phone call" : l.source === "text" ? "a text to the Dunzo line" : "a new lead"}${l.callNote ? " (" + l.callNote.slice(0, 160) + ")" : ""}`, now) }, "return=minimal");
     if (l.contactId) ids.add(l.contactId);
     if (l.phone) phones.add(l.phone);
     out.added.push(l.name);
@@ -684,23 +781,22 @@ export async function findLeads(env: Env, now = Date.now()): Promise<{ added: st
       const team = [env.ALERT_PHONE, ...String(E(env).LEAD_ALERT_PHONES ?? "").split(",")].map((x) => normalizePhone(x ?? "")).filter(Boolean);
       let fetched = 0, read = 0;
       for (const call of cands.filter((k) => !done.has(k.id))) {
-        if (fetched >= 3 || read >= 1) break;
+        if (fetched >= 3 || read >= 1 || modelReads >= 1) break;
         const other = normalizePhone((call.participants ?? []).map((p) => (typeof p === "string" ? p : p.phoneNumber)).find(Boolean) ?? "");
         const verdict = async (v: { yes: boolean; why: string; name?: string | null; facts?: string | null; services?: string[] }) => { await sb(env, "POST", "library", { company: "dunzo", kind: "qbcall", body: { callId: call.id, at: nowIso(now), ...v } }, "return=minimal"); return v; };
         let v: { yes: boolean; why: string; name?: string | null; facts?: string | null; services?: string[] } | null = null;
         let transcript = "";
         if (!other || team.includes(other)) v = await verdict({ yes: false, why: "no customer number, or one of the team" });
-        else if (phones.has(other)) v = await verdict({ yes: false, why: "the quote builder already has this number" });
+        else if (phones.has(other)) v = await verdict({ yes: false, why: "Quote draft already has this number" });
         else {
           fetched++;
           out.heavy = true;
           // A call already marked against the playbook says what happened: a shortcut, no transcript needed. The company is
           // the row's own column (about), not part of its body.
           const [g] = await sb<{ about?: string | null; body: { outcome?: string; summary?: string; customer?: string } }[]>(env, "GET", `call_grades?id=eq.${enc(call.id)}&select=about,body&limit=1`).catch(() => []);
-          if (g?.body.outcome && g.about !== "lights") {
-            const yes = g.body.outcome === "Photos requested" || g.body.outcome === "Quote to send";
-            v = await verdict({ yes, why: `call grade: ${g.body.outcome}`, name: g.body.customer ?? null, facts: g.body.summary ?? null });
-          } else if (g?.about === "lights") v = await verdict({ yes: false, why: "call grade: about Santa's Lights" });
+          // A grade answers it only when it says they want a quote (or are not interested): what our side said never decides it.
+          const gv = g ? gradeVerdict(g.about, g.body.outcome) : null;
+          if (gv) v = await verdict({ ...gv, name: g?.body.customer ?? null, facts: g?.body.summary ?? null });
           else {
             const t = await quoTranscript(env, call.id).catch(() => []);
             transcript = t.flatMap((p) => p.dialogue ?? []).map((d) => `${d.identifier && normalizePhone(d.identifier) === other ? "CUSTOMER" : "TEAM"}: ${d.content.replace(/\s+/g, " ")}`).join("\n").slice(0, 9000);
@@ -708,9 +804,10 @@ export async function findLeads(env: Env, now = Date.now()): Promise<{ added: st
             else {
               out.calls++;
               read++;
+              modelReads++;
               const raw = await runAgent(env, { name: "library", system: CALL_READER, maxTokens: 400 }, [{ role: "user", content: transcript }]);
               const o = parseObj(raw) ?? {};
-              v = await verdict({ yes: o.promised === true && o.about === "dunzo", why: o.promised === true ? (o.about === "dunzo" ? "promised a quote or asked for photos" : "not about Dunzo") : "no quote promised", name: str(o.name, 60), facts: str(o.facts, 400), services: Array.isArray(o.services) ? o.services.map(String) : [] });
+              v = await verdict({ ...leadVerdict(o), name: str(o.name, 60), facts: str(o.facts, 400), services: Array.isArray(o.services) ? o.services.map(String) : [] });
             }
           }
         }
@@ -727,8 +824,57 @@ export async function findLeads(env: Env, now = Date.now()): Promise<{ added: st
       }
     }
   } catch (e) { out.errors.push("Quo: " + (e as Error).message.slice(0, 160)); }
+  // (c) Texts to the Dunzo Quo line from a number Quote draft does not have, in the last 3 hours, from someone with no
+  // GoHighLevel contact or with no open opportunity: one number a run, and only when no model read was used above.
+  try {
+    const { quoGet, quoKey } = await import("./quo");
+    const { QUO_LINE } = await import("./flowwatch");
+    const line = Object.keys(QUO_LINE).find((k) => QUO_LINE[k] === "dunzo");
+    if (quoKey(env) && line && modelReads < 1 && !out.heavy) {
+      const msgs = (await quoGet<{ data: { id: string; from: string; to?: string[] | null; text?: string | null; direction: string; phoneNumberId?: string | null; createdAt: string }[] }>(env, "/messages", { "createdAt[gte]": nowIso(now - 3 * HOUR), limit: 50 })).data ?? [];
+      out.reads++;
+      const pre = textCandidates(msgs, { line, team: teamPhones(env), known: phones as Set<string>, judged: new Set() });
+      const judged = pre.length ? new Set((await sb<{ body: { ids?: string[] } }[]>(env, "GET", `library?kind=eq.qbtext&company=eq.dunzo&created_at=gte.${nowIso(now - 6 * HOUR)}&select=body&limit=300`)).flatMap((x) => x.body.ids ?? [])) : new Set<string>();
+      const g = textCandidates(msgs, { line, team: teamPhones(env), known: phones as Set<string>, judged })[0];
+      if (g) {
+        out.heavy = true;
+        const verdict = async (v: { yes: boolean; why: string; name?: string | null; facts?: string | null; services?: string[] }) => { await sb(env, "POST", "library", { company: "dunzo", kind: "qbtext", body: { phone: g.phone, ids: g.ids, at: nowIso(now), ...v } }, "return=minimal"); return v; };
+        const d = await ghlRaw<{ contact?: { id?: string; firstName?: string; lastName?: string; tags?: string[] } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${enc(g.phone)}`).catch(() => ({ contact: null }));
+        const ct = d.contact;
+        let v: { yes: boolean; why: string; name?: string | null; facts?: string | null; services?: string[] } | null = null;
+        const newest = g.texts[g.texts.length - 1] ?? "";
+        if (g.texts.some(isOptOut)) v = await verdict({ yes: false, why: "an opt out" });
+        else if (ct?.id && ids.has(ct.id)) v = await verdict({ yes: false, why: "Quote draft already has this contact" });
+        else if (ct?.tags && isPromoTags(env, ct.tags)) v = await verdict({ yes: false, why: "a promo customer: Gus has them" });
+        else {
+          const { STAGES } = await import("./flows");
+          const { listOpportunitiesDated } = await import("./ghl");
+          const open = ct?.id ? (await listOpportunitiesDated(c, ct.id).catch(() => [])).find((o) => o.pipelineId === STAGES.dunzo.pipeline && (o.status ?? "open") === "open") : undefined;
+          if (open) v = await verdict({ yes: false, why: "has an open opportunity already" });
+          else if (needsNoAnswerText(newest) && g.texts.length === 1) v = await verdict({ yes: false, why: "a bare ok or thanks" });
+          else {
+            out.texts++;
+            modelReads++;
+            const raw = await runAgent(env, { name: "library", system: TEXT_READER, maxTokens: 400 }, [{ role: "user", content: g.texts.map((t) => "THEM: " + t).join("\n").slice(0, 3000) }]);
+            const o = parseObj(raw) ?? {};
+            v = await verdict({ ...leadVerdict(o), name: str(o.name, 60), facts: str(o.facts, 400), services: Array.isArray(o.services) ? o.services.map(String) : [] });
+          }
+        }
+        if (v?.yes && !phones.has(g.phone)) {
+          const nm = [ct?.firstName, ct?.lastName].filter(Boolean).join(" ") || v.name || "New texter";
+          const l = newLead({ source: "text", contactId: ct?.id ?? null, phone: g.phone, name: nm, leadAt: new Date(Date.parse(g.first) || now).toISOString(), callNote: v.facts ?? v.why, transcript: g.texts.map((t) => "CUSTOMER: " + t).join("\n").slice(0, 3000) });
+          if (v.services?.length) l.facts = mergeFacts({}, { services: v.services });
+          await add(l);
+        }
+      }
+    }
+  } catch (e) { out.errors.push("Quo texts: " + (e as Error).message.slice(0, 160)); }
   return out;
 }
+/** The names a lead gets when nobody knows theirs: never written to GoHighLevel or Jobber, never used to greet anyone. */
+export const PLACEHOLDER_NAMES = ["New caller", "New texter"];
+/** A bare ok or thanks (the agents' own rule), without loading the agents here. Pure. */
+const needsNoAnswerText = (t: string): boolean => /^\s*(ok(ay)?|k|thanks?|thank you|thx|ty|cool|great|sounds good|perfect)\s*[.!]*\s*$/i.test(t);
 
 // ---------- One step on one lead ----------
 type Ctx = { ct: GhlContactFull | null; th: import("./agentlive").TMsg[]; notes: string[]; summary: string; history: string; grades: string[]; card: string; photos: string[]; otherPhotos: number; said: string[] };
@@ -790,7 +936,7 @@ async function extract(env: Env, l: QbLead, x: Ctx): Promise<{ facts: QbFacts; f
     `LEAD: ${l.name}, came in ${l.leadAt} from ${l.source}.`,
     ct ? `CONTACT: ${[ct.firstName, ct.lastName].filter(Boolean).join(" ")}; address on file: ${[ct.address1, ct.city, ct.postalCode].filter(Boolean).join(", ") || "none"}` : "",
     x.summary ? `WEB FORM OR LEAD FORM SUMMARY:\n${x.summary}` : "",
-    l.callNote ? `THE PHONE CALL: ${l.callNote}` : "", l.transcript ? `CALL TRANSCRIPT:\n${l.transcript.slice(0, 5000)}` : "",
+    l.callNote ? `${l.source === "text" ? "THEIR TEXTS TO OUR PHONE LINE" : "THE PHONE CALL"}: ${l.callNote}` : "", l.transcript ? `${l.source === "text" ? "THEIR TEXTS, oldest first" : "CALL TRANSCRIPT"}:\n${l.transcript.slice(0, 5000)}` : "",
     x.grades.length ? "EARLIER CALLS:\n" + x.grades.join("\n") : "",
     `JOBBER: ${x.history}`, x.card,
     x.notes.length ? "TEAM NOTES, oldest first:\n" + x.notes.join("\n") : "",
@@ -834,7 +980,7 @@ async function writeAsk(env: Env, l: QbLead, x: Ctx, ask: NeedKey[], how: "first
     consult?.block ?? "",
   ].filter(Boolean).join("\n");
   const sit = {
-    first: `SITUATION: ${x.ct?.firstName || l.name} asked us for a quote (${l.source === "call" ? "on a phone call with us" : l.source === "internal" ? "the team took their details" : "through our website or a new lead"}). This is our first text to them: say hi by first name, thank them, name what they asked about if we know it, and ask. End the text with exactly: ${TEAM_SIGN}`,
+    first: `SITUATION: ${x.ct?.firstName || (PLACEHOLDER_NAMES.includes(l.name) ? "They (we do not know their name, so no name in the greeting)" : l.name)} asked us for a quote (${l.source === "call" ? "on a phone call with us" : l.source === "text" ? "by texting our phone line" : l.source === "internal" ? "the team took their details" : "through our website or a new lead"}). This is our first text to them: say hi by first name, thank them, name what they asked about if we know it, and ask. End the text with exactly: ${TEAM_SIGN}`,
     reply: "SITUATION: they just wrote back (their message is the last line of the conversation). Thank them for what they sent or said, naming it, then ask.",
     followup: "SITUATION: we are still putting their quote together. Pick up from the conversation and ask.",
     video: "SITUATION: this one is best seen. Offer a quick video call with Clark so he can see it and price it without anyone coming out, and help them book it with CLARK'S CALENDAR.",
@@ -876,12 +1022,32 @@ async function sendIt(env: Env, mode: QbMode, l: QbLead, ct: GhlContactFull | nu
   return res;
 }
 
-async function teamPing(env: Env, text: string): Promise<void> {
+/** The optional extra text to QUOTE_BOT_PING when a draft is ready (the email is the main word). False when none is set. */
+async function teamPing(env: Env, text: string): Promise<boolean> {
   const to = normalizePhone(E(env).QUOTE_BOT_PING ?? "");
-  if (!to) { await alertTeam(env, text); return; }
+  if (!to) return false;
   const c = credsFor(env, "dunzo");
   const { contact } = await upsertByPhone(c, to);
   await sendSms(c, contact.id, text.slice(0, 320));
+  return true;
+}
+
+/**
+ * Tells Kristina (QUOTE_DRAFT_EMAILS) by email, once per moment per lead. Approve or live: emailed through GoHighLevel
+ * (emailTeam, internal only; it texts the team alert number if no email went), and the lead is saved at once so a retry
+ * never emails twice. Preview: only written down on the lead. A failure never stops the step.
+ */
+async function tellKristina(env: Env, rowId: number, l: QbLead, moment: QbMoment, mail: { subject: string; lines: string[] }, acts: boolean, now: number): Promise<void> {
+  if (!emailDue(l, moment, acts)) return;
+  const to = draftEmails(env);
+  const e: QbEmail = { moment, at: nowIso(now), to, subject: mail.subject, lines: mail.lines, status: "would email" };
+  if (acts) {
+    try { e.status = (await (await import("./cardauto")).emailTeam(env, mail.subject, mail.lines, to)).join("; ").slice(0, 200) || "no address"; }
+    catch (err) { e.status = "failed: " + (err as Error).message.slice(0, 120); }
+  }
+  l.emails = [...(l.emails ?? []), e].slice(-6);
+  logIt(l, `${acts ? "Emailed" : "Would email"} ${emailNames(to)}: ${mail.lines[0]}${acts ? ` (${e.status})` : ""}`, now);
+  if (acts) await saveLead(env, rowId, l).catch(() => undefined);
 }
 
 /** The re-check before every text and before the draft. The reason someone else has it, or null. */
@@ -934,12 +1100,12 @@ export function holdText(first: string | null | undefined): string {
   return qbTextProblems(t).length ? `Thanks for your message, we have got this and someone from the team will come back to you shortly. ${TEAM_SIGN}` : t;
 }
 const pacificDay = (now: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(now));
-const teamPhones = (env: Env) => [env.ALERT_PHONE, ...String(E(env).LEAD_ALERT_PHONES ?? "").split(",")].map((x) => normalizePhone(x ?? "")).filter(Boolean);
+const teamPhones = (env: Env): string[] => [env.ALERT_PHONE, ...String(E(env).LEAD_ALERT_PHONES ?? "").split(",")].map((x) => normalizePhone(x ?? "")).filter((x): x is string => !!x);
 
 /**
  * One step on one lead: checks, reads what is known, works out what is still needed and the next move, and does it
  * (in preview: writes down what it would do). Returns a short note of what happened.
- * In approve and live a customer message the quote builder took over is always answered: if the step ends without a text
+ * In approve and live a customer message Quote draft took over is always answered: if the step ends without a text
  * to them (the team has it now, it was handed over, an error), the usual answer is written for it instead.
  */
 export async function stepLead(env: Env, row: QbRow, mode: QbMode, why: Due["why"], now = Date.now(), dry = false, anyHour = false): Promise<string> {
@@ -949,7 +1115,7 @@ export async function stepLead(env: Env, row: QbRow, mode: QbMode, why: Due["why
   if (!qbMayStep(mode, l)) {
     if (!qbActs(mode)) return "worked in approve or live: preview leaves it alone";
     l.status = nextStatus(l.status, "notours");
-    logIt(l, "Worked in preview, so the quote builder leaves it to the team now that it texts for real.", now);
+    logIt(l, "Worked in preview, so Quote draft leaves it to the team now that it texts for real.", now);
     if (!dry) await saveLead(env, row.id, l);
     return "worked in preview: skipped";
   }
@@ -976,7 +1142,7 @@ export async function stepLead(env: Env, row: QbRow, mode: QbMode, why: Due["why
       const lateNew = !!late && (Date.parse(late.at) || 0) > (Date.parse(stepAt) || 0);
       // Unanswered: the message this step was for (unless the draft it planned answers it on the next run), a message
       // they sent before a draft step that ended without the closing text, or one sent while this step ran on a lead the
-      // quote builder no longer has.
+      // Quote draft no longer has.
       const wroteSinceAsk = (Date.parse(l.lastInboundAt ?? "") || 0) > (Date.parse(l.lastAskAt ?? "") || 0);
       const msg = lateNew && !open ? late!.text
         : why === "reply" && !(open && l.draftDue) ? l.lastInboundBody ?? late?.text ?? null
@@ -984,7 +1150,7 @@ export async function stepLead(env: Env, row: QbRow, mode: QbMode, why: Due["why
         : null;
       if (msg) {
         await A.agentInbound(env, "dunzo", l.contactId, msg, false, { stored: true, noQb: true });
-        logIt(l, "Their message was passed to the usual answer, as the quote builder sent nothing back.", now);
+        logIt(l, "Their message was passed to the usual answer, as Quote draft sent nothing back.", now);
         await saveLead(env, row.id, l);
       }
     } catch (e) { logIt(l, "Could not pass their message on: " + (e as Error).message.slice(0, 120), now); await saveLead(env, row.id, l).catch(() => undefined); }
@@ -1003,7 +1169,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     if (!(why === "reply" && acts)) l.lastStepAt = row.body.lastStepAt ?? null;
     if ((l.errors ?? []).some((x) => x.n >= 4)) {
       l.status = nextStatus(l.status, "handoff");
-      if (acts) await alertTeam(env, `Quote builder: kept hitting a problem with ${l.name} (${what.slice(0, 100)}). Over to you.`).catch(() => undefined);
+      if (acts) await alertTeam(env, `Quote draft: kept hitting a problem with ${l.name} (${what.slice(0, 100)}). Over to you.`).catch(() => undefined);
       return true;
     }
     return false;
@@ -1014,11 +1180,11 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     l.draftDue = false;
   }
   try {
-    // The contact. A brand new caller is added to GoHighLevel only when the quote builder is really texting.
+    // The contact. A brand new caller is added to GoHighLevel only when Quote draft is really texting.
     if (!l.contactId && l.phone) {
       const d = await ghlRaw<{ contact?: { id?: string } | null }>(c, "GET", `/contacts/search/duplicate?locationId=${c.locationId}&number=${enc(l.phone)}`).catch(() => ({ contact: null }));
       if (d.contact?.id) l.contactId = d.contact.id;
-      else if (acts) l.contactId = await (await import("./flowlive")).upsertContact(c, { name: l.name === "New caller" ? "" : l.name, phone: l.phone }, { source: "Quo Call" });
+      else if (acts) l.contactId = await (await import("./flowlive")).upsertContact(c, { name: PLACEHOLDER_NAMES.includes(l.name) ? "" : l.name, phone: l.phone }, { source: l.source === "text" ? "Quo Text" : "Quo Call" });
     }
     const ct = l.contactId ? await getContact(c, l.contactId) : null;
     if (ct) {
@@ -1035,6 +1201,8 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     // The 5 minute check, again before every text and right before the draft.
     const taken = await actionedNow(env, l, x, clients);
     if (taken) { l.status = nextStatus(l.status, "actioned"); return save(`The team has it: ${taken}. Hands off.`); }
+    // Nobody has actioned it in 5 minutes: Quote draft takes it over, and Kristina is told (owner, 2026-12-11).
+    if (l.status === "waiting") await tellKristina(env, row.id, l, "takeover", takeoverEmail(l), acts, now);
     l.photos = [...new Set([...l.photos, ...x.photos])].slice(-30);
     l.otherPhotos = x.otherPhotos;
     const pastJobs = clients.reduce((n, h) => n + (h.jobs?.totalCount ?? 0), 0);
@@ -1049,8 +1217,8 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       if (why === "timeout" && (next === "ask" || next === "video")) next = need.required.includes("service") || need.required.includes("address") ? "handoff" : "draft";
       if (next === "handoff") {
         l.status = nextStatus(l.status, "handoff");
-        const reason = flags.notInterested ? "they said no or not now" : flags.upset ? "they sound unhappy" : outside ? `the zip ${facts.zip} looks outside the area` : flags.wantsInPerson ? "they want someone to come out in person" : "the quote builder could not get the job or the address";
-        if (acts) await alertTeam(env, `Quote builder: ${l.name} is over to you (${reason}). Nothing more will be texted by the app.`).catch(() => undefined);
+        const reason = flags.notInterested ? "they said no or not now" : flags.upset ? "they sound unhappy" : outside ? `the zip ${facts.zip} looks outside the area` : flags.wantsInPerson ? "they want someone to come out in person" : "Quote draft could not get the job or the address";
+        if (acts) await alertTeam(env, `Quote draft: ${l.name} is over to you (${reason}). Nothing more will be texted by the app.`).catch(() => undefined);
         return save(`Handed to the team: ${reason}.`);
       }
       if (next === "draft") { l.draftDue = true; return save(`Ready to draft${need.required.length ? " with gaps: " + need.required.join(", ") : ""}. The draft is made on the next run.`); }
@@ -1065,7 +1233,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
           const r = await sendIt(env, mode, l, ct, "qb:reply", holdText(ct?.firstName), null, now, st);
           if (r === null) return save("They wrote again while this was being written: answered on the next run.");
           l.status = nextStatus(l.status, "handoff");
-          if (acts) await alertTeam(env, `Quote builder: could not write a safe reply to ${l.name} (${w.why}). A holding reply ${r}. Over to you.`).catch(() => undefined);
+          if (acts) await alertTeam(env, `Quote draft: could not write a safe reply to ${l.name} (${w.why}). A holding reply ${r}. Over to you.`).catch(() => undefined);
           return save(`Holding reply, then handed to the team (${w.why}).`);
         }
         const gaveUp = await failed(w.why);
@@ -1083,7 +1251,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     // The draft.
     const products: JobberProduct[] = await listProducts(env, "dunzo");
     const d = buildDraft(l.facts, products, { pastJobs, photos: l.photos.length + (l.otherPhotos ?? 0) });
-    if (!d.lines.length) { l.status = nextStatus(l.status, "handoff"); if (acts) await alertTeam(env, `Quote builder: nothing to quote for ${l.name} yet. Over to you.`).catch(() => undefined); return save("Nothing to quote: handed to the team."); }
+    if (!d.lines.length) { l.status = nextStatus(l.status, "handoff"); if (acts) await alertTeam(env, `Quote draft: nothing to quote for ${l.name} yet. Over to you.`).catch(() => undefined); return save("Nothing to quote: handed to the team."); }
     const note = teamNote(l, d, x.said);
     const summaryLines = d.lines.map((x2) => ({ name: x2.name, qty: x2.quantity, price: x2.unitPrice, recommended: x2.recommended }));
     if (!acts) {
@@ -1092,14 +1260,15 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       l.texts = [...(l.texts ?? []), { at: nowIso(now), segment: "qb:done", text: l.wouldSend, status: "would send" as const }].slice(-20);
       l.status = nextStatus(l.status, "drafted");
       l.draftDue = false;
-      return save(`Preview: would make draft "${d.title}" for $${d.total}${d.options ? ` (options $${d.options})` : ""}, deposit ${d.deposit}%. Ping: ${pingText(l.name, { quoteNumber: "N", total: d.total, options: d.options, missing: d.missing }, true)}`);
+      await tellKristina(env, row.id, l, "draft", draftEmail(l.name, { quoteNumber: "N", total: d.total, options: d.options, link: null }, d), false, now);
+      return save(`Preview: would make draft "${d.title}" for $${d.total}${d.options ? ` (options $${d.options})` : ""}, deposit ${d.deposit}%.`);
     }
     const street1 = l.facts.street1 ?? "", zip = l.facts.zip ?? "";
-    if (!street1 || !zip || !ct) { l.status = nextStatus(l.status, "handoff"); await alertTeam(env, `Quote builder: ${l.name} has no full address, so no draft was made. Over to you.`).catch(() => undefined); return save("No full address: handed to the team."); }
+    if (!street1 || !zip || !ct) { l.status = nextStatus(l.status, "handoff"); await alertTeam(env, `Quote draft: ${l.name} has no full address, so no draft was made. Over to you.`).catch(() => undefined); return save("No full address: handed to the team."); }
     const Q = await import("./quote");
-    const r = { phone: l.phone ?? "", firstName: ct.firstName?.trim() || l.name.split(/\s+/)[0] || "Customer", lastName: ct.lastName?.trim() || undefined, email: (ct as { email?: string }).email || undefined, address: { street1, city: l.facts.city ?? ct.city ?? "", province: "CA", postalCode: zip } };
+    const r = { phone: l.phone ?? "", firstName: ct.firstName?.trim() || (PLACEHOLDER_NAMES.includes(l.name) ? "" : l.name.split(/\s+/)[0]) || "Customer", lastName: ct.lastName?.trim() || undefined, email: (ct as { email?: string }).email || undefined, address: { street1, city: l.facts.city ?? ct.city ?? "", province: "CA", postalCode: zip } };
     const m = await Q.findClientProperty(env, r);
-    if (m.pick.ambiguous) { l.status = nextStatus(l.status, "handoff"); await alertTeam(env, `Quote builder: ${l.name}'s phone matches a Jobber client whose name does not fit, so no draft was made. Over to you.`).catch(() => undefined); return save("Jobber client unclear: handed to the team."); }
+    if (m.pick.ambiguous) { l.status = nextStatus(l.status, "handoff"); await alertTeam(env, `Quote draft: ${l.name}'s phone matches a Jobber client whose name does not fit, so no draft was made. Over to you.`).catch(() => undefined); return save("Jobber client unclear: handed to the team."); }
     const { clientId, propertyId } = await Q.makeClientProperty(env, r, m.clientId, m.propertyId);
     const q = await gql<{ quoteCreate: { quote: { id: string; quoteNumber: string; jobberWebUri: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
       `mutation($a: QuoteCreateAttributes!) { quoteCreate(attributes: $a) { quote { id quoteNumber jobberWebUri } userErrors { message } } }`,
@@ -1109,10 +1278,11 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     l.quote = { ...made, total: d.total, options: d.options, lines: summaryLines };
     l.status = nextStatus(l.status, "drafted");
     l.draftDue = false;
-    await teamPing(env, pingText(l.name, { quoteNumber: made.quoteNumber, total: d.total, options: d.options, missing: d.missing })).catch(() => undefined);
+    await tellKristina(env, row.id, l, "draft", draftEmail(l.name, { quoteNumber: made.quoteNumber, total: d.total, options: d.options, link: made.jobberWebUri || null }, d), true, now);
+    const pinged = await teamPing(env, pingText(l.name, { quoteNumber: made.quoteNumber, total: d.total, options: d.options, missing: d.missing })).catch(() => false);
     const t = doneText(ct.firstName, !d.missing.length);
     const res = qbTextProblems(t).length ? "the closing text broke a rule, not sent" : (await sendIt(env, mode, l, ct, "qb:done", t, null, now, st)) ?? "not sent, they wrote again meanwhile (their message gets the usual answer)";
-    return save(`Draft quote #${made.quoteNumber} made in Jobber ($${d.total}${d.options ? `, options $${d.options}` : ""}, deposit ${d.deposit}%). Clark pinged. Closing text: ${res}.`);
+    return save(`Draft quote #${made.quoteNumber} made in Jobber ($${d.total}${d.options ? `, options $${d.options}` : ""}, deposit ${d.deposit}%). ${emailNames(draftEmails(env))} emailed${pinged ? ", extra text sent" : ""}. Closing text: ${res}.`);
   } catch (e) {
     const gaveUp = await failed((e as Error).message);
     return save(`Problem: ${(e as Error).message.slice(0, 200)}${gaveUp ? ". The same problem kept coming back: handed to the team." : ""}`);
@@ -1146,10 +1316,10 @@ export async function qbTick(env: Env, now = Date.now(), o: { mode?: QbMode; for
     // look (about six reads) leaves the rest to the flow watcher.
     if (!o.force) return f.heavy || f.added.length > 0;
     // From the dashboard: a run that read a call has used its share, so the step waits for the next press.
-    if (f.heavy) return { ...out, step: "a phone call was read: press again to step a lead" };
+    if (f.heavy) return { ...out, step: "a call or text was read: press again to step a lead" };
   }
   let rows = await loadOpen(env, now);
-  // Leads worked in preview are closed (a few a run) once the quote builder texts for real; they are never carried over.
+  // Leads worked in preview are closed (a few a run) once Quote draft texts for real; they are never carried over.
   if (qbActs(mode) && !(o.force && mode === "preview")) {
     const carried = rows.filter((r) => !qbMayStep(mode, r.body)).slice(0, 3);
     for (const r of carried) await stepLead(env, r, mode, "first", now).catch(() => undefined);
@@ -1158,7 +1328,7 @@ export async function qbTick(env: Env, now = Date.now(), o: { mode?: QbMode; for
   const due = pickDue(rows.filter((r) => qbMayStep(mode, r.body)), now);
   if (!due) return o.force ? { ...out, step: "nothing due" } : false;
   const row = rows.find((r) => r.id === due.id)!;
-  // A forced preview run on a lead the live builder has: works it out, saves nothing.
+  // A forced preview run on a lead the live Quote draft has: works it out, saves nothing.
   const dry = !!o.force && mode === "preview" && qbActs(real);
   const what = await stepLead(env, row, mode, due.why, now, dry, !!o.force).catch((e) => `Problem: ${(e as Error).message}`);
   out.step = { lead: row.body.name, why: due.why, what };
@@ -1168,7 +1338,7 @@ export async function qbTick(env: Env, now = Date.now(), o: { mode?: QbMode; for
 /**
  * A customer wrote in. Called from the agents' inbound handler (and the photo handler). Their message is written down as
  * its own row (kind qbin), never into the lead, so a step that is running cannot save over it. Returns true when the
- * quote builder answers it itself (approve or live, while it is gathering: see qbAnswers), so the usual answer is not
+ * Quote draft answers it itself (approve or live, while it is gathering: see qbAnswers), so the usual answer is not
  * written. In preview it is only written down, and the usual answer still goes.
  */
 export async function qbInbound(env: Env, a: Account, contactId: string, body: string, now = Date.now()): Promise<boolean> {

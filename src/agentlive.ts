@@ -359,13 +359,13 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (!opp) throw skip("no open lead found");
     if (!inNewLead) throw skip("the lead has already moved on from New Lead");
     if (tags.includes("photos received")) return markPhotos(env, a, c, ct, opp.id, null);
-    // The quote builder (QUOTE_BOT approve or live) has every Dunzo lead: it asks for what it needs itself, so this agent
+    // Quote draft (QUOTE_BOT approve or live) has every Dunzo lead: it asks for what it needs itself, so this agent
     // still marks photos and moves the stage, but sends no photo request and no thank you of its own.
     const Q = await import("./quotebot");
     const qbHas = Q.qbTakesLead(Q.qbMode(env), a, tags, false);
     const ev = await photoEvidence(c, ct.id);
     if (ev.found) return markPhotos(env, a, c, ct, opp.id, ev.bySms && !qbHas ? mode : null);
-    if (qbHas) return "The quote builder has this lead, so no photo request from this agent";
+    if (qbHas) return "Quote draft has this lead, so no photo request from this agent";
     const why = await unsafe(env, ct);
     if (why) throw skip(why);
     if (ev.th.some((m) => m.direction === "outbound" && ABOUT_PHOTOS.test(m.body ?? "") && Date.now() - at(m) < 20 * HOUR)) throw skip("they were asked for photos in the last 20 hours, by GoHighLevel or the team");
@@ -387,7 +387,7 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
   const res = { sent: 0, skipped: 0 };
   if (!inWindow(env)) return res;
   const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=in.(followup:answer,qb:reply,qb:ask,qb:video,qb:done)" : ""}&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
-  // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09). The quote builder writes its
+  // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09). Quote draft writes its
   // answer a minute or two after the message came in, so its answer waits 3 minutes more.
   const rows = all.filter((m) => (m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT) && (m.segment !== "qb:reply" || Date.now() - Date.parse(m.created_at) >= QB_REPLY_WAIT)).slice(0, max);
   for (const m of rows) {
@@ -485,7 +485,7 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       const due = reminderDue(done, daysBetween(first.sent_at as string, today));
       if (due === "wait") continue;
       const a = r.account, c = credsFor(env, a);
-      // A lead the quote builder is gathering for gets no photo reminder on top (QUOTE_BOT approve or live); once it has
+      // A lead Quote draft is gathering for gets no photo reminder on top (QUOTE_BOT approve or live); once it has
       // made the draft the reminders stop. A lead the team took over is reminded as usual.
       const Q = await import("./quotebot");
       const qbGate = a === "dunzo" && Q.qbActs(Q.qbMode(env)) ? Q.qbBlocksReminder(Q.qbMode(env), a, (await Q.leadFor(env, cid))?.body.status) : null;
@@ -713,11 +713,11 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
     if (picks.length) await alertTeam(env, `${fullName(ct)} (${NAME[a]}) picked ${whenPacific(picks[0].body.slot)} with Clark, then wrote again before it was booked: "${body.slice(0, 100)}". Not booked yet, please check.`).catch(() => undefined);
   }
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
-  // A Dunzo lead the quote builder is gathering for: it answers on its next run (approve or live), so no usual answer here.
+  // A Dunzo lead Quote draft is gathering for: it answers on its next run (approve or live), so no usual answer here.
   // In preview it only notes the message, writes down what it would have said, and the usual answer still goes.
-  // noQb: the quote builder passed this message back because its step sent nothing, so the usual answer is written.
+  // noQb: Quote draft passed this message back because its step sent nothing, so the usual answer is written.
   if (a === "dunzo" && !opt.noQb && (await (await import("./quotebot")).qbInbound(env, a, contactId, body).catch(() => false))) {
-    await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}". The quote builder answers in a few minutes unless one of you does first.`).catch(() => undefined);
+    await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}". Quote draft answers in a few minutes unless one of you does first.`).catch(() => undefined);
     return true;
   }
   const seg = ours[0]?.segment ?? "";

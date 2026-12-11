@@ -361,7 +361,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
     }
-    // Dunzo quote builder: its leads (GET), and one find plus one step in preview now, whatever the mode (POST, reads only).
+    // Dunzo Quote draft: its leads (GET), and one find plus one step in preview now, whatever the mode (POST, reads only).
     if (p === "/admin/dash/quotebot") {
       const Q = await import("./quotebot");
       try { return json({ mode: Q.qbMode(env), leads: await Q.qbLeads(env, 40) }); }
