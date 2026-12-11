@@ -11,7 +11,7 @@ import { sb } from "./db";
 import { jobberNoteOnce } from "./flowlive";
 import { credsFor, ghlRaw } from "./ghl";
 import { gql } from "./jobber";
-import { quoGet, quoKey, type QuoCall, type QuoMessage } from "./quo";
+import { quoGet, quoKey, quoTextsWith, type QuoCall, type QuoMessage } from "./quo";
 import { normalizePhone } from "./safety";
 import type { Env } from "./types";
 
@@ -75,7 +75,7 @@ export async function gather(env: Env, j: TdJob): Promise<{ text: string; source
     if (quoKey(env)) {
       const texts: QuoMessage[] = [];
       for (const line of QUO_LINES) {
-        const r = await quoGet<{ data: QuoMessage[] }>(env, "/messages", { phoneNumberId: line, "participants[]": phone, limit: 50 }).catch(() => ({ data: [] }));
+        const r = { data: await quoTextsWith(env, line, phone).catch(() => [] as QuoMessage[]) };
         // Only this customer's messages, whatever the filter returned.
         texts.push(...r.data.filter((m) => normalizePhone(m.from) === phone || (m.to ?? []).some((t) => normalizePhone(t) === phone)));
       }

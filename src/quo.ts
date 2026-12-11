@@ -153,6 +153,20 @@ export function quoTextLines(msgs: QuoMessage[], phone: string, o: { sinceIso?: 
     .map((m) => `${pacDay(m.createdAt) || m.createdAt.slice(0, 10)} ${m.direction === "incoming" ? "CUSTOMER" : "TEAM"}: ${(m.text ?? "").replace(/https?:\/\/\S+/g, "[link]").replace(/\s+/g, " ").trim().slice(0, 300)}`);
 }
 /**
+ * Texts between one Quo line and one customer, both ways. Quo's messages list (API 2026-03-30) has no participants
+ * filter (a participants param is ignored and returns the whole line, checked live 2026-12-11): it filters by `from`
+ * (the sender) and `to` (the recipient). So two reads: what they sent us, and what we sent them. Newest 50 each.
+ */
+export async function quoTextsWith(env: Env, line: string, phone: string, key = quoKey(env), retries = 3): Promise<QuoMessage[]> {
+  const [inc, out] = await Promise.all([
+    quoGet<Page<QuoMessage>>(env, "/messages", { phoneNumberId: line, from: phone, limit: 50 }, key, retries),
+    quoGet<Page<QuoMessage>>(env, "/messages", { phoneNumberId: line, to: phone, limit: 50 }, key, retries),
+  ]);
+  const seen = new Set<string>();
+  return [...(inc.data ?? []), ...(out.data ?? [])].filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
+}
+
+/**
  * One customer's calls (summaries and voicemails) and texts with one company's Quo line since `sinceIso`: two Quo calls,
  * the newest 50 of each, never retried (each retry is an outbound call, and the caller is near the Cloudflare limit). A
  * part that failed is left out (undefined) and named in `error`, so the caller keeps what worked. Empty when Quo is not
@@ -164,7 +178,7 @@ export async function quoCustomer(env: Env, phone: string, account: "dunzo" | "l
   const line = QUO_LINE_ID[account];
   const [calls, msgs] = await Promise.allSettled([
     quoGet<Page<QuoCall>>(env, "/calls", { include: "summary,voicemail", "createdAt[gte]": sinceIso, participant: phone, limit: 50 }, key, 0).then((p) => p.data ?? []),
-    quoGet<Page<QuoMessage>>(env, "/messages", { phoneNumberId: line, "participants[]": phone, limit: 50 }, key, 0).then((p) => p.data ?? []),
+    quoTextsWith(env, line, phone, key, 0),
   ]);
   const why = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? String((r.reason as Error)?.message ?? r.reason) : "");
   const error = [why(calls), why(msgs)].filter(Boolean).join("; ") || undefined;

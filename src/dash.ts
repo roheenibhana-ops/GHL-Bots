@@ -534,6 +534,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const line = Q.QUO_LINE_ID.dunzo;
       return json({
         calls: await count("/calls", { participant: phone }),
+        msgFrom: await count("/messages", { phoneNumberId: line, from: phone }),
+        msgTo: await count("/messages", { phoneNumberId: line, to: phone }),
         msgParticipant: await count("/messages", { participant: phone }),
         msgLineParticipant: await count("/messages", { phoneNumberId: line, participant: phone }),
         msgLineParticipants: await count("/messages", { phoneNumberId: line, participants: phone }),

@@ -122,7 +122,7 @@ describe("review fixes (2026-12-11)", () => {
     expect(got.calls).toBeUndefined();
     expect(got.texts).toEqual(["2026-12-02 CUSTOMER: White gutters please"]);
     expect(got.error).toMatch(/\/calls -> 429/);
-    expect(seen.sort()).toEqual(["/calls", "/messages"]); // one try each: no retries eating the call budget
+    expect(seen.sort()).toEqual(["/calls", "/messages", "/messages"]); // one try each (texts from them and to them): no retries
   });
   it("both parts fine: no error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ok([])));
