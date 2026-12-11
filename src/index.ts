@@ -1117,6 +1117,8 @@ export default {
       if (!r || r.status === "draft") return new Response("This report is not available.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       return new Response(reportHtml(r), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "content-security-policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'" } });
     }
+    // The team's checklist card for a Dunzo job (Rivet). The link is in the job's Materials block in Jobber and carries its own key.
+    if (url.pathname.startsWith("/m/") && (req.method === "GET" || req.method === "HEAD")) return (await import("./matcard")).serveMatCard(env, url.pathname);
     // The approval page for a report card made from photo notes. The link is in the team's email and carries its own key.
     if (url.pathname.startsWith("/k/")) {
       const [cid, key, what] = url.pathname.slice(3).split("/");

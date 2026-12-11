@@ -39,6 +39,7 @@ import { credsFor, getContact, ghlRaw } from "./ghl";
 import { inSendWindow, normalizePhone } from "./safety";
 import { chunk, leadOf, pacOffset, sendLeadTexts } from "./crewsheet";
 import { addDays, hashOf, pDate } from "./lightsload";
+import { workerOrigin } from "./links";
 
 const TZ = "America/Los_Angeles";
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
@@ -97,7 +98,8 @@ export function kindOf(lines: string[], title?: string | null): MatKind | null {
 
 // ---------- The checklist (pure) ----------
 /** Where a value came from. */
-export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown";
+/** "clark_form": transcribed from a photo of Clark's own paper production form; it beats everything else. */
+export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown" | "clark_form";
 export type F<T> = { v: T | null; src: Src };
 export type Checklist = {
   kind: MatKind;
@@ -116,7 +118,7 @@ export type Checklist = {
   notes: string[]; sources: string; unsure: string | null;
 };
 const none = <T>(): F<T> => ({ v: null, src: "unknown" });
-export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known" };
+export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known", clark_form: "Clark's paper form" };
 
 const srcOf = (x: unknown): Src => {
   const s = typeof x === "string" ? x.toLowerCase() : "";
@@ -195,6 +197,104 @@ export function parseChecklist(raw: string, kind: MatKind, w: Written = {}): Che
   return withDefaults(c, w);
 }
 
+// ---------- Clark's paper production form, read off a photo (pure) ----------
+/**
+ * What Clark wrote on his paper form ("PRODUCTION FORM / GUTTER INSTALL SCOPE & MATERIAL PICK LIST"), as the model
+ * transcribed it from a photo on the job. Only what is written or ticked; blank boxes stay out.
+ */
+export type FormValues = {
+  customer?: string; address?: string; preparedBy?: string;
+  work?: string[]; removeOldGuards?: boolean; size?: number; profile?: string; gutterColour?: string; gutterFt?: number; tearOff?: string;
+  endCapsLeft?: number; endCapsRight?: number; mitersInside?: number; mitersOutside?: number;
+  downspouts?: number; downspoutSize?: string; downspoutColour?: string; stories?: number; roof?: string; fascia?: string; notes?: string[];
+};
+/** One form read: when, off which photo (its lasting key), and what it says. */
+export type FormRead = { at: string; photo: string; values: FormValues };
+/** The measured feet from what Clark wrote: "40 + 20", "40' + 20", "40 ft" give 40 (the supplier's 20 is never added in). Pure. */
+export function formFeet(x: unknown): number | null {
+  if (typeof x === "number") return Number.isFinite(x) && x >= 5 && x <= 3000 ? Math.round(x) : null;
+  const m = /(\d{1,4}(?:\.\d+)?)/.exec(String(x ?? "").replace(/,/g, ""));
+  const n = m ? Number(m[1]) : NaN;
+  return n >= 5 && n <= 3000 ? Math.round(n) : null;
+}
+/** The model's "form" object (null when no photo was the form). `photos` maps the photo number to its lasting key. Pure. */
+export function parseForm(o: unknown, photos: string[], at: string): FormRead | null {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+  const f = o as Record<string, unknown>;
+  const n = Number(f.photo);
+  const photo = Number.isInteger(n) && n >= 1 && n <= photos.length ? photoKey(photos[n - 1]) : "";
+  const v: FormValues = {};
+  const put = <K extends keyof FormValues>(k: K, val: FormValues[K] | null | undefined) => { if (val !== null && val !== undefined && !(Array.isArray(val) && !val.length)) v[k] = val; };
+  put("customer", str(80)(f.customer)); put("address", str(120)(f.address)); put("preparedBy", str(40)(f.preparedBy));
+  put("work", workOf(f.work)); put("removeOldGuards", bool(f.removeOldGuards));
+  put("size", (() => { const k = int(5, 7)(f.size); return k === 5 || k === 6 || k === 7 ? k : null; })());
+  put("profile", normProfile(f.profile)); put("gutterColour", str(30)(f.gutterColour)); put("gutterFt", formFeet(f.gutterFt)); put("tearOff", tearOf(f.tearOff));
+  put("endCapsLeft", int(0, 60)(f.endCapsLeft)); put("endCapsRight", int(0, 60)(f.endCapsRight)); put("mitersInside", int(0, 60)(f.mitersInside)); put("mitersOutside", int(0, 60)(f.mitersOutside));
+  put("downspouts", int(0, 60)(f.downspouts)); put("downspoutSize", normDownspout(f.downspoutSize)); put("downspoutColour", str(30)(f.downspoutColour));
+  put("stories", int(1, 3)(f.stories)); put("roof", roofOf(f.roof)); put("fascia", fasciaOf(f.fascia));
+  put("notes", list(Array.isArray(f.notes) ? f.notes : typeof f.notes === "string" ? [f.notes] : [], 6, 200));
+  const facts = Object.keys(v).filter((k) => k !== "customer" && k !== "address" && k !== "preparedBy");
+  return facts.length ? { at, photo, values: v } : null;
+}
+/** Words of a name or street, for matching a form to its job. Pure. */
+const words = (s: string | undefined | null) => (s ?? "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((x) => x.length >= 3 || /^\d+$/.test(x));
+/**
+ * False when a form read is plainly for another job: a different house number, or a customer who shares no name with
+ * the client while the address does not match either (an old form on a CompanyCam project, a neighbour's form). Blank
+ * customer and address fit. Pure.
+ */
+export function formFits(v: FormValues, client: string, street: string): boolean {
+  const num = (s: string | undefined) => /^\s*(\d+)/.exec(s ?? "")?.[1] ?? "";
+  const fa = num(v.address), ja = num(street);
+  if (fa && ja && fa !== ja) return false;
+  const sw = words(street).filter((x) => !/^\d+$/.test(x));
+  const addressFits = !!fa && fa === ja && (!sw.length || words(v.address).some((x) => sw.includes(x)));
+  const cw = words(client).filter((x) => !/^\d+$/.test(x)), fw = words(v.customer).filter((x) => !/^\d+$/.test(x));
+  if (fw.length && cw.length && !fw.some((x) => cw.includes(x)) && !addressFits) return false;
+  return true;
+}
+const FORM_KEYS = ["work", "removeOldGuards", "size", "profile", "gutterColour", "gutterFt", "tearOff", "endCapsLeft", "endCapsRight", "mitersInside", "mitersOutside", "downspouts", "downspoutSize", "downspoutColour", "stories", "roof", "fascia"] as const;
+/** Puts what Clark wrote on his form over the checklist, each as source clark_form; his notes go first. Changes `x`. Pure. */
+export function applyForm(x: Checklist, f: FormValues): Checklist {
+  const set = x as unknown as Record<string, F<unknown>>;
+  for (const k of FORM_KEYS) { const val = f[k]; if (val !== undefined && val !== null) set[k] = { v: val, src: "clark_form" }; }
+  if (f.notes?.length) x.notes = [...f.notes, ...x.notes.filter((n) => !f.notes!.includes(n))].slice(0, 8);
+  return x;
+}
+
+// ---------- The checklist card link (team only) ----------
+/** The line under the marker that links the team's checklist card. */
+export const CARD_LINE = "Checklist card:";
+/** The block without the card's link line, so a new or changed link is never news for Sam. Pure. */
+export const blockCore = (b: string | null | undefined) => (b ?? "").split("\n").filter((l) => !l.startsWith(CARD_LINE)).join("\n");
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+/** The key in a job's card link: an HMAC of the job number under ADMIN_TOKEN, so the link cannot be guessed. Empty without a token. */
+export async function cardKey(env: Env, jobNumber: number | string): Promise<string> {
+  const t = (env.ADMIN_TOKEN ?? "").trim();
+  if (!t) return "";
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(t), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`mat-card:dunzo:${jobNumber}`))).slice(0, 32);
+}
+/** Does this key open this job's card? Constant time over the key's characters. */
+export async function cardKeyOk(env: Env, jobNumber: string, key: string): Promise<boolean> {
+  if (!/^\d{1,9}$/.test(jobNumber) || !/^[0-9a-f]{32}$/.test(key)) return false;
+  const want = await cardKey(env, jobNumber);
+  if (!want) return false;
+  let d = 0;
+  for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ key.charCodeAt(i);
+  return d === 0;
+}
+/** The full link to a job's checklist card on the worker (never the customer report address). Null without a token. */
+export async function cardUrl(env: Env, jobNumber: number): Promise<string | null> {
+  const k = await cardKey(env, jobNumber);
+  return k ? `${workerOrigin(env)}/m/${jobNumber}/${k}` : null;
+}
+/** The saved record for a job number, for the card page. */
+export async function recByNumber(env: Env, jobNumber: string): Promise<MatRec | null> {
+  const [row] = await sb<Row[]>(env, "GET", `library?kind=eq.mat&company=eq.dunzo&body->>jobNumber=eq.${encodeURIComponent(jobNumber)}&select=id,body&order=id.desc&limit=1`);
+  return row?.body ?? null;
+}
+
 // ---------- What is written about the job (pure) ----------
 /** One piece of writing about the job, in order: the customer's texts, then notes oldest first, then the bought line names, then Clark's instructions (so the later, more authoritative one wins). */
 export type WText = { text: string; src: Src };
@@ -203,6 +303,8 @@ export type Written = {
   size?: F<number>; gutterColour?: F<string>; downspoutSize?: F<string>; downspoutColour?: F<string>; tearOff?: F<string>; clean?: F<string>;
   /** Parts jobs: the bought lines as parts, and the filters bought. */
   parts?: string[]; filters?: F<number>;
+  /** What Clark wrote on his paper production form (a photo the model transcribed): it beats everything else. */
+  form?: FormValues | null;
 };
 const COLOURS = "musket brown|beaver brown|royal brown|dark brown|light brown|adobe tan|desert sand|eggshell|egg shell|white|black|brown|bronze|almond|clay|ivory|cream|linen|sand|tan|gr[ae]y|galvanized|copper|wicker";
 const COL = `(${COLOURS})`;
@@ -272,11 +374,13 @@ export function withDefaults(c: Checklist, w: Written = {}): Checklist {
   const x: Checklist = { ...c };
   // A default is worked out again each time (so a corrected value it came from carries through).
   for (const k of ["downspoutSize", "downspoutColour", "tearOff", "clean", "filters"] as const) if (x[k].src === "default") x[k] = none() as never;
+  // Clark's paper form wins over everything (owner, 2026-12-11): applied first, and nothing below overrides a clark_form value.
+  if (w.form) applyForm(x, w.form);
   // A value written anywhere beats a default, a photo read or an estimate (owner, 2026-12-11: job 320's "4 round downspouts").
   const weak = (f: F<unknown>) => f.v === null || f.src === "unknown" || f.src === "photo" || f.src === "estimate";
   if (w.size && weak(x.size)) x.size = w.size;
   if (w.gutterColour && weak(x.gutterColour)) x.gutterColour = w.gutterColour;
-  if (w.downspoutSize && (weak(x.downspoutSize) || (x.downspoutSize.v === ROUND_ANY && /round/.test(w.downspoutSize.v ?? "")))) x.downspoutSize = w.downspoutSize;
+  if (w.downspoutSize && (weak(x.downspoutSize) || (x.downspoutSize.v === ROUND_ANY && x.downspoutSize.src !== "clark_form" && /round/.test(w.downspoutSize.v ?? "")))) x.downspoutSize = w.downspoutSize;
   if (w.downspoutColour && weak(x.downspoutColour)) x.downspoutColour = w.downspoutColour;
   if (w.tearOff && weak(x.tearOff)) x.tearOff = w.tearOff;
   if (w.clean && x.kind === "clean" && weak(x.clean)) x.clean = w.clean;
@@ -307,10 +411,20 @@ export const feetPlus = (ft: number | null, src: Src = "clark") => (ft === null 
 const yn = (b: boolean) => (b ? "yes" : "no");
 const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What goes into Jobber: only the marker and the card link when there is a card (owner, 2026-12-11: "just link in Jobber,
+ * Sam opens it"); the full block (kept for the page and Sam's text) only when there is no link. Pure. */
+export function jobberBlock(block: string | null): string | null {
+  if (!block) return block;
+  const card = block.split("\n").find((l) => l.startsWith(CARD_LINE));
+  return card ? `${MARKER}\n${card}` : block;
+}
+
 /** The block that goes at the end of the job's instructions, one short line per field. Pure. */
-export function blockOf(c: Checklist | null | undefined): string | null {
+export function blockOf(c: Checklist | null | undefined, link?: string | null): string | null {
   if (!c) return null;
   const L: string[] = [MARKER];
+  // The team's checklist card: the first line, so the crew can open the printable form from the job (stable per job).
+  if (link) L.push(`${CARD_LINE} ${link}`);
   if (c.kind === "install") {
     const work = c.work.v ?? [];
     const gutters = work.includes("new install") || work.includes("replacement");
@@ -345,7 +459,7 @@ export function blockOf(c: Checklist | null | undefined): string | null {
   if (c.kind === "install" && c.partsSold.length) L.push(`Parts: ${c.partsSold.join(", ")}`);
   if (c.notes.length) L.push(`Notes: ${c.notes.join("; ")}`.slice(0, 300));
   // No blank lines inside the block (a blank line ends it), and no dashes.
-  return L.map((l) => cap1(l.replace(/[–—]/g, ",").replace(/\s+/g, " ").trim())).filter(Boolean).join("\n");
+  return L.map((l) => (l.startsWith(CARD_LINE) ? l : cap1(l.replace(/[–—]/g, ",").replace(/\s+/g, " ").trim()))).filter(Boolean).join("\n");
 }
 
 /** A clean with nothing for the truck: no filters, no miters, no parts. Pure. */
@@ -469,6 +583,8 @@ export type MatRec = {
   errors?: { at: string; what: string }[];
   /** When the job was made in Jobber, and why no question goes for it (a job booked before the checklist went to approve or live). */
   createdAt?: string; noAsk?: string | null;
+  /** Clark's paper production form, read off a photo on the job: its values beat everything else and are kept between reads. */
+  form?: FormRead | null;
 };
 type Row = { id: number; body: MatRec };
 // liveAt: the first time the checklist ran in approve or live (owner, 2026-12-11): only jobs made after it may get a question.
@@ -713,16 +829,17 @@ const SYSTEM = [
   "9. work (installs): any of \"new install\" (bare fascia, no gutters now), \"replacement\", \"guards\", \"downspouts\", \"repair\". removeOldGuards true only when written. tearOff \"yes\", \"no\" or \"partial\" (a section only).",
   "10. notes: up to 6 short site and scope notes the crew needs (access, gates, dogs, pool, call ahead, haul away, which side only, keep existing downspouts). No prices. No customer phone numbers.",
   "11. sources: a few words on where the key facts came from. unsure: what a person should check, or null.",
+  "12. CLARK'S PAPER FORM. One of the photos may be Clark's own paper form: \"PRODUCTION FORM / GUTTER INSTALL SCOPE & MATERIAL PICK LIST\" (Dunzo Gutters, The Partridge Standard, Office & Production), with sections 01 Job (Customer / Job, Address, Prepared by, Work type: New install (bare fascia), Replacement, Guards; Remove old guards Yes or No), 02 Gutter & downspout specs (Gutter size 5\", 6\" or 7\"; Profile OG / K-style or Fascia; Gutter color; Gutter LF; Tear-off Yes, No or Partial; End caps Left and Right; Miters Inside and Outside; Downspouts qty, Size 2x3, 3x4, 2\" round or 3\" round; Downspout color), 03 Property (Stories 1, 2 or 3+; Roof Shingle, Tile, Metal, Flat, Wood shake or Other; Fascia Good, Repair needed or Unknown) and 04 Scope & site notes. Only a photo of THAT form counts (not the customer's Health Report Card, not a quote or invoice). If one is there, transcribe it into \"form\" exactly as handwritten: a box counts only with a clear tick; blanks are null; gutterFt is the measured number only (Clark writes \"40 + 20\": give 40); stories 3 for 3+; notes is the handwriting in section 04, split into short items. Use the same facts in the checklist fields with src \"clark\". If several photos are the form, use the newest-looking, most complete one. A form that names a different customer or address than this job, or is plainly for an earlier job, does not count. If no photo is this job's form, \"form\" is null.",
   "",
   "Answer with ONLY this JSON, no other words (every field as {\"v\": ..., \"src\": ...} except the lists and the last three):",
-  "{\"work\", \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"guardProduct\", \"guardFt\", \"stories\", \"roof\", \"fascia\", \"homeSqft\", \"guardsOn\", \"clean\", \"highRoof\", \"filters\", \"mitersReseal\", \"extras\": [string], \"partsSold\": [string], \"notes\": [string], \"sources\": string, \"unsure\": string | null}",
+  "{\"work\", \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"guardProduct\", \"guardFt\", \"stories\", \"roof\", \"fascia\", \"homeSqft\", \"guardsOn\", \"clean\", \"highRoof\", \"filters\", \"mitersReseal\", \"extras\": [string], \"partsSold\": [string], \"notes\": [string], \"sources\": string, \"unsure\": string | null, \"form\": null | {\"photo\": number, \"customer\", \"address\", \"preparedBy\", \"work\": [string], \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"stories\", \"roof\", \"fascia\", \"notes\": [string]} (plain values, null when blank)}",
 ].join("\n");
 export const MAT_SYSTEM = SYSTEM;
 
 /** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
 export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
-async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written): Promise<Checklist> {
-  const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 1500 };
+async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written, at: string, fits: (v: FormValues) => boolean = () => true): Promise<{ list: Checklist; form: FormRead | null }> {
+  const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 2200 };
   const ask = `${sources}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
   const content: Turn["content"] = [{ type: "text", text: ask }];
   photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url } }); });
@@ -730,9 +847,17 @@ async function extract(env: Env, sources: string, kind: MatKind, photos: string[
   // Any other failure (overload, rate limit, timeout) is thrown, so the hash is not saved and the next run reads it again with its photos.
   const raw = await runAgent(env, agent, [{ role: "user", content: photos.length ? content : ask }])
     .catch((e) => (photos.length && badPicture(e) ? runAgent(env, agent, [{ role: "user", content: ask.replace(/PHOTOS: \d+ attached below\./, "PHOTOS: they could not be opened.") }]) : Promise.reject(e)));
-  const c = parseChecklist(raw, kind, w);
+  const read = formIn(raw, photos, at);
+  const form = read && fits(read.values) ? read : null;
+  const c = parseChecklist(raw, kind, form ? { ...w, form: form.values } : w);
   if (!c) throw new Error(`the reader's answer was not JSON: ${raw.slice(0, 120)}`);
-  return c;
+  return { list: c, form };
+}
+/** The paper form in the model's answer, if it found one. Pure. */
+export function formIn(raw: string, photos: string[], at: string): FormRead | null {
+  const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { const o = JSON.parse(raw.slice(a, b + 1)) as Record<string, unknown>; return parseForm(o?.form, photos, at); } catch { return null; }
 }
 
 // ---------- Working one job ----------
@@ -740,6 +865,8 @@ const firstOf = (j: JJob) => { const f = (j.client?.firstName ?? "").trim() || (
 const remember = (past: string[] | undefined, b: string) => [...(past ?? []).filter((x) => x !== b), b].slice(-10);
 /** How many open visits get the block in one run; the rest follow on the next check (call limit). */
 const VISIT_CAP = 2;
+/** Bumped into the read hash of jobs with photos so each is read once for Clark's paper form. */
+export const FORM_READ = "form-v1";
 
 async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null): Promise<{ rec: MatRec; did: string }> {
   const nowIso = new Date(now).toISOString();
@@ -752,7 +879,7 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
     dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), open: open.length > 0 || !j.visits.nodes.length, checkedAt: nowIso, ranAs: mode, createdAt: j.createdAt };
   if (r.phone !== row?.body.phone) r.contactId = undefined;
   const did: string[] = [];
-  if (!r.handsOff) { const why = blockEdited(r.past ?? (r.written ? [r.written.block] : []), j.instructions, open.map((v) => v.instructions), !!r.written); if (why) { r.handsOff = { at: nowIso, why }; did.push("left for Clark"); } }
+  if (!r.handsOff) { const why = blockEdited(r.past ?? (r.written ? [jobberBlock(r.written.block) ?? r.written.block] : []), j.instructions, open.map((v) => v.instructions), !!r.written); if (why) { r.handsOff = { at: nowIso, why }; did.push("left for Clark"); } }
   let thread: { lines: string[]; photos: string[] } = { lines: [], photos: [] };
   try { r.contactId = await contactFor(env, r); if (r.contactId) thread = await threadOf(env, r.contactId); } catch (e) { err(r, `GoHighLevel: ${(e as Error).message}`, now); }
   // CompanyCam once a day (it costs calls and changes slowly); the report card with it.
@@ -761,35 +888,45 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
     const got = await ccOf(env, r.street, name, nowIso).catch(() => was ?? { at: nowIso, text: "", urls: [], keys: [] });
     r.cc = { ...got, card: await cardOf(env, r.street).catch(() => was?.card ?? "") };
   }
-  // Photos: CompanyCam first, then texted in, then Jobber note pictures; six at most.
+  // Photos: Jobber note pictures first (where Clark's paper form is most likely attached), then CompanyCam, then texted in; six at most.
   const jobberPics = noteImages(j).slice(0, 2);
-  const photos = [...new Set([...(r.cc?.urls ?? []), ...thread.photos, ...jobberPics])].slice(0, 6);
+  const photos = [...new Set([...jobberPics, ...(r.cc?.urls ?? []), ...thread.photos])].slice(0, 6);
   r.photos = photos;
   const src = sourcesText(j, kind, thread.lines, r.cc?.card ?? "", r.cc?.text ?? "", photos.length, !!r.handsOff);
-  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}`);
+  // FORM_READ in the hash: jobs with photos are read once more so a paper form already on the job is found (2026-12-11).
+  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${photos.length ? `\n${FORM_READ}` : ""}`);
   const wr = writtenOf(j, thread.lines, !!r.handsOff);
-  const w = writtenFacts(wr.texts, wr.lines);
+  // Clark's form is for installs only: a clean or parts job never takes one (it would be another job's form).
+  // A form read stays only while its photo is still on the job; a form whose photo is gone is dropped before the read.
+  if (kind !== "install" || (r.form && !photos.map(photoKey).includes(r.form.photo))) { if (r.form) did.push("Clark's form gone"); r.form = null; }
+  const w: Written = { ...writtenFacts(wr.texts, wr.lines), form: r.form?.values ?? null };
   if (h !== r.hash || !r.list || r.list.kind !== kind) {
-    try { r.list = await extract(env, src, kind, photos, w); r.hash = h; r.readAt = nowIso; did.push("read"); }
-    catch (e) { err(r, `Reading: ${(e as Error).message}`, now); }
+    try {
+      // A form for another customer or address (an old one on the CompanyCam project) is never taken; only installs take one.
+      const got = await extract(env, src, kind, photos, w, nowIso, (v) => kind === "install" && formFits(v, name, r.street ?? ""));
+      // A form read stays until a newer one is found (while its photo is still on the job, above).
+      if (got.form) { if (r.form?.photo !== got.form.photo || hashOf(JSON.stringify(r.form?.values)) !== hashOf(JSON.stringify(got.form.values))) did.push("read Clark's form"); r.form = got.form; w.form = got.form.values; }
+      r.list = got.list; r.hash = h; r.readAt = nowIso; did.push("read");
+    } catch (e) { err(r, `Reading: ${(e as Error).message}`, now); }
   }
   // What is written always beats a default: applied again on every check, so a list read before this rule is put right too.
   if (r.list && r.list.kind === kind) r.list = withDefaults(r.list, w);
-  const block = blockOf(r.list);
-  if (block && block !== r.block) { if (!r.madeAt) r.madeAt = nowIso; else r.changedAt = nowIso; }
+  const block = blockOf(r.list, await cardUrl(env, j.jobNumber).catch(() => null));
+  if (block && blockCore(block) !== blockCore(r.block)) { if (!r.madeAt) r.madeAt = nowIso; else r.changedAt = nowIso; }
   r.block = block;
   if (!block || r.handsOff) r.wouldWrite = null;
   if (block && !r.handsOff) {
-    const jobNew = withBlock(j.instructions, block);
-    const visits = open.filter((v) => withBlock(v.instructions, block) !== norm(v.instructions));
+    const jb = jobberBlock(block);
+    const jobNew = withBlock(j.instructions, jb);
+    const visits = open.filter((v) => withBlock(v.instructions, jb) !== norm(v.instructions));
     const needed = jobNew !== norm(j.instructions) || visits.length > 0;
-    if (!needed) { r.written = { at: r.written?.block === block ? r.written.at : nowIso, block, visits: open.length }; r.wouldWrite = null; r.past = remember(r.past, block); }
-    else if (!write) r.wouldWrite = block;
+    if (!needed) { r.written = { at: r.written?.block === block ? r.written.at : nowIso, block, visits: open.length }; r.wouldWrite = null; r.past = remember(r.past, jb ?? block); }
+    else if (!write) r.wouldWrite = jb;
     else {
       try {
         // Saved as the app's before it goes on, so a run cut short is never taken for Clark's edit. A first write that fails
         // leaves no block on the job; with no write ever gone through (r.written unset) that is not read as Clark taking it off.
-        r.past = remember(r.past, block);
+        r.past = remember(r.past, jb ?? block);
         ref.id = await saveRec(env, ref.id, r);
         if (jobNew !== norm(j.instructions)) {
           const m = await gql<{ jobEdit: { job: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
@@ -799,11 +936,11 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
         let n = 0;
         for (const v of visits.slice(0, VISIT_CAP)) {
           const m = await gql<{ visitEdit: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
-            `mutation($id: EncodedId!, $a: VisitEditAttributes!) { visitEdit(id: $id, attributes: $a) { visit { id } userErrors { message } } }`, { id: v.id, a: { instructions: withBlock(v.instructions, block) } });
+            `mutation($id: EncodedId!, $a: VisitEditAttributes!) { visitEdit(id: $id, attributes: $a) { visit { id } userErrors { message } } }`, { id: v.id, a: { instructions: withBlock(v.instructions, jb) } });
           if (!m.visitEdit.visit) throw new Error(`visit: ${m.visitEdit.userErrors.map((x) => x.message).join("; ") || "not changed"}`);
           n++;
         }
-        r.written = { at: nowIso, block, visits: n }; r.wouldWrite = visits.length > VISIT_CAP ? block : null; did.push("wrote");
+        r.written = { at: nowIso, block, visits: n }; r.wouldWrite = visits.length > VISIT_CAP ? jb : null; did.push("wrote");
       } catch (e) { err(r, `Writing to Jobber: ${(e as Error).message}`, now); }
     }
   }
@@ -902,7 +1039,8 @@ export function samItems(recs: MatRec[], told: Record<string, string>, mode: Mat
   for (const r of recs) {
     if (!r.block || !r.list || r.open === false || r.handsOff) continue;
     if (acts(mode) && r.written?.block !== r.block) continue;
-    const k = hashOf(r.block);
+    // Keyed on the block without the card link, so adding or changing the link is not news for Sam.
+    const k = hashOf(blockCore(r.block));
     if (told[r.jobId] === k) continue;
     items.push({ n: r.jobNumber, last: r.last || lastOf(r.client), updated: !!told[r.jobId], bring: !nothingToBring(r.list) });
     keys[r.jobId] = k;
@@ -1003,6 +1141,7 @@ export async function matPage(env: Env, now = Date.now()) {
   const mode = matMode(env);
   const [{ s }, rows, sam] = await Promise.all([loadState(env), loadRecs(env), loadSam(env)]);
   const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
+  const links = new Map(await Promise.all(s.cands.map(async (c) => [c.id, await cardUrl(env, c.n).catch(() => null)] as const)));
   const jobs = s.cands.map((c) => {
     const r = recs.get(c.id);
     const l = r?.list ?? null;
@@ -1010,7 +1149,7 @@ export async function matPage(env: Env, now = Date.now()) {
     return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, createdAt: c.createdAt,
       fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
       used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
-      status: r ? statusOf(r, mode) : "not read yet", checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
+      status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
   }).sort((a, b) => (a.dates[0] ?? "9999").localeCompare(b.dates[0] ?? "9999") || b.job - a.job);
   const told = (acts(mode) ? sam.t.told : sam.t.previewTold) ?? {};
   const onList = s.cands.map((c) => recs.get(c.id)).filter((x): x is MatRec => !!x);

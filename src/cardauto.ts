@@ -1,4 +1,4 @@
-import { reportOrigin } from "./links";
+import { reportOrigin, workerOrigin } from "./links";
 import { runAgent, type Turn } from "./agents";
 import { ccGet, ccProject, ccToken, photoUrl, type CcPhoto } from "./companycam";
 import { alertTeam } from "./convo";
@@ -311,7 +311,7 @@ export async function sendCheckup(env: Env, id: string, origin: string, dryRun =
 }
 
 /** Where the app lives, for the links it puts in quotes and emails. */
-const ORIGIN = (env: Env) => ((env as unknown as Record<string, string | undefined>).PUBLIC_URL ?? "https://ghl-bots.roheeni-bhana.workers.dev").replace(/\/$/, "");
+const ORIGIN = workerOrigin;
 const NOTIFY = (env: Env) => ((env as unknown as Record<string, string | undefined>).CARD_NOTIFY_EMAILS ?? "clark@dunzogutters.com,Kristina@thepartridgestandard.com").split(",").map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
 const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
