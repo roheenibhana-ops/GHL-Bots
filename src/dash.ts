@@ -361,6 +361,17 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
     }
+    // The morning crew sheet: built from Jobber now for today or tomorrow (reads only), and what went this morning.
+    if (p === "/admin/dash/crewsheet") {
+      const C = await import("./crewsheet");
+      try {
+        const a = url.searchParams.get("co") === "lights" ? "lights" : "dunzo";
+        const today = C.pDate(new Date());
+        const date = url.searchParams.get("day") === "tomorrow" ? new Date(Date.parse(today + "T12:00:00Z") + 86_400_000).toISOString().slice(0, 10) : today;
+        const [sheet, log] = await Promise.all([C.readSheet(env, a, date), C.lastLog(env)]);
+        return json({ sheet, mode: C.sheetMode(env), at: C.clock(C.sheetAt(env)), sent: log?.date === today ? log.done[a] ?? null : null });
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+    }
     // Dunzo: the app's own schedule for approved jobs (Roheeni, 2026-12-11). GET reads the saved plan; run works it out again now (reads Jobber only).
     if (p === "/admin/dash/dzsched" || p === "/admin/dash/dzsched-run") {
       const D = await import("./dzsched");
