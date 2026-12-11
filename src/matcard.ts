@@ -19,12 +19,13 @@ const dayOf = (d: string) => { const t = Date.parse(`${d}T12:00:00Z`); return Nu
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The words of the small tag after a value, or "" for none: only where it matters (a photo read, an estimate, the
- * owner's default, a team note). Clark's own words, the quote and his form carry none. Pure. */
+ * owner's default, a team note, a phone call). Clark's own words, the quote and his form carry none. Pure. */
 export function tagWords(f: Pick<F<unknown>, "src" | "by" | "at">): string {
   if (f.src === "photo") return "from photo, check";
   if (f.src === "estimate") return "estimate";
   if (f.src === "default") return "default";
   if (f.src === "team") { const d = md(f.at); return `from ${f.by ? `${f.by}'s note` : "a team note"}${d ? `, ${d}` : ""}`; }
+  if (f.src === "call") { const d = md(f.at && /^\d{4}-\d{2}-\d{2}$/.test(f.at) ? `${f.at}T20:00:00Z` : f.at); return `from a call${d ? `, ${d}` : ""}`; }
   return "";
 }
 /** The small tag after a value, as HTML. Pure. */
@@ -44,7 +45,7 @@ const big = <T>(f: F<T>, show: (v: T) => string = (v) => String(v)) => `<b>${esc
 const item = (label: string, parts: string[], sub = "") => `<li class="it"><span class="lb">${esc(label)}</span><span class="vl">${parts.filter(Boolean).map((x) => `<span class="pt${x.startsWith('<b class="ft">') ? " full" : ""}">${x}</span>`).join("")}</span>${sub ? `<span class="sb">${sub}</span>` : ""}</li>`;
 const chip = (html: string, cls = "") => `<span class="chip${cls ? " " + cls : ""}">${html}</span>`;
 const tile = (label: string, f: F<unknown> | undefined, show: (v: never) => string) => known(f)
-  ? `<div class="tile"><span class="tl">${esc(label)}</span><b>${esc(show(f.v as never))}</b>${f.src === "photo" || f.src === "estimate" || f.src === "default" || f.src === "team" ? `<span class="tt">${esc(tagWords(f))}</span>` : ""}</div>`
+  ? `<div class="tile"><span class="tl">${esc(label)}</span><b>${esc(show(f.v as never))}</b>${f.src === "photo" || f.src === "estimate" || f.src === "default" || f.src === "team" || f.src === "call" ? `<span class="tt">${esc(tagWords(f))}</span>` : ""}</div>`
   : `<div class="tile no"><span class="tl">${esc(label)}</span><b>?</b><span class="tt">check on site</span></div>`;
 const roofWord = (v: string) => (v === "other" ? "Other" : cap(v));
 const storyWord = (v: number) => (v >= 3 ? "3+ stories" : v === 1 ? "1 story" : `${v} stories`);
@@ -166,7 +167,7 @@ h2{font-size:21px;font-weight:900;margin:26px 4px 10px;color:var(--navy)}
 .sb{grid-column:2;color:var(--mute);font-size:15px}
 .none{padding:16px 0;font-size:19px;font-weight:800;color:var(--mute)}
 .tag{display:inline-block;font-size:12px;font-weight:800;padding:2px 9px;border-radius:99px;white-space:nowrap;vertical-align:3px;letter-spacing:.1px;background:var(--greysoft);color:var(--grey)}
-.t-photo{background:var(--ambersoft);color:var(--amber)}.t-estimate{background:var(--orangesoft);color:var(--orange)}.t-team{background:var(--teamsoft);color:var(--teamink)}
+.t-photo{background:var(--ambersoft);color:var(--amber)}.t-estimate{background:var(--orangesoft);color:var(--orange)}.t-team{background:var(--teamsoft);color:var(--teamink)}.t-call{background:var(--teamsoft);color:var(--teamink)}
 .house{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .tile{background:var(--card);border-radius:20px;padding:14px 12px;text-align:center;border:3px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tile .tl{font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
@@ -245,7 +246,7 @@ ${notes.length ? `<h2>Notes for the crew</h2><section class="panel"><ul>${notes.
 ${check.length ? `<h2>Still to check on site</h2><section class="check"><ul>${check.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Job #${esc(r.jobNumber)} crew card</title><style>${CSS}</style></head><body><main class="wrap">
 <header class="top"><div class="brand">${MARK}<span class="co">Dunzo Gutters</span><span class="crew">Crew card</span></div>
-<h1>${esc(r.client || "Customer")}</h1><p class="addr">${esc(r.street || (r.form?.values.address ?? "") || "Address not on the job")}</p>
+<h1>${esc(r.client || "Customer")}</h1><p class="addr">${esc(r.address || r.street || (r.form?.values.address ?? "") || "Address not on the job")}</p>
 <div class="chips">${chip(esc(title), "k")}${chip(`Job #${esc(r.jobNumber)}`)}${chip(esc(visits))}</div>
 ${p.job.length ? `<div class="chips">${p.job.join("")}</div>` : ""}</header>
 ${banners.join("")}

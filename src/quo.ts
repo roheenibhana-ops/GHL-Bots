@@ -6,14 +6,15 @@ const VERSION = "2026-03-30";
 
 export const quoKey = (env: Env): string | undefined => (env as unknown as Record<string, string | undefined>).QUO_API_KEY || undefined;
 
-export async function quoGet<T>(env: Env, path: string, params: Record<string, string | number | undefined> = {}, key = quoKey(env)): Promise<T> {
+export async function quoGet<T>(env: Env, path: string, params: Record<string, string | number | undefined> = {}, key = quoKey(env), retries = 3): Promise<T> {
   if (!key) throw new Error("Quo is not connected. Add the Quo API key in Settings.");
   const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${encodeURIComponent(k).replace(/%5B/g, "[").replace(/%5D/g, "]")}=${encodeURIComponent(String(v))}`).join("&");
   let res: Response;
-  // Quo allows 10 requests a second. When it says slow down, wait as long as it asks and try again.
+  // Quo allows 10 requests a second. When it says slow down, wait as long as it asks and try again (`retries` times: each
+  // try is an outbound call, so a caller near the Cloudflare call limit passes 0).
   for (let attempt = 0; ; attempt++) {
     res = await fetch(`${BASE}${path}${q ? "?" + q : ""}`, { headers: { Authorization: key, "Quo-Api-Version": VERSION } });
-    if (res.status !== 429 || attempt >= 3) break;
+    if (res.status !== 429 || attempt >= retries) break;
     const wait = Math.min(Math.max(Number(res.headers.get("retry-after")) || 1, 1), 5);
     await new Promise((r) => setTimeout(r, wait * 1000 + 200));
   }
@@ -104,4 +105,72 @@ export async function customerCallNotes(env: Env, e164: string): Promise<string>
   if (!quoKey(env)) return "";
   const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
   return callNotes(await quoCalls(env, { participant: e164, sinceIso: since, maxPages: 1 }));
+}
+
+// ---------- One customer's calls and texts, for the agents that read a job (materials) ----------
+/** Quo's phone lines, by company. */
+export const QUO_LINE_ID: Record<"dunzo" | "lights", string> = { dunzo: "PNoFRrHMiM", lights: "PN2d58Mbjk" };
+const digits = (p: string | null | undefined) => String(p ?? "").replace(/\D/g, "").slice(-10);
+/** The Pacific date of a time, "YYYY-MM-DD" ("" when it is not a time). Pure. */
+export function pacDay(iso: string | null | undefined): string {
+  const t = Date.parse(iso ?? "");
+  return Number.isFinite(t) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t)) : "";
+}
+/** A call with something to read: its Pacific date and what was said (the summary, the voicemail), oldest first. */
+export type CallNote = { at: string; text: string };
+/**
+ * The calls with this customer that have a summary or a voicemail, oldest first, at most `max` (the newest kept), only on
+ * `line` when given and only since `sinceIso`. A call that is not with this phone number is never kept (whatever Quo's
+ * filter returned). Pure.
+ */
+export function callNotesOf(calls: (QuoCall & { phoneNumberId?: string | null })[], phone: string, o: { sinceIso?: string; line?: string; max?: number } = {}): CallNote[] {
+  const me = digits(phone);
+  return calls
+    .filter((c) => !o.sinceIso || c.createdAt >= o.sinceIso)
+    .filter((c) => !o.line || !c.phoneNumberId || c.phoneNumberId === o.line)
+    .filter((c) => !c.participants || c.participants.some((p) => digits(typeof p === "string" ? p : p.phoneNumber) === me))
+    .map((c) => {
+      const who = c.direction === "incoming" ? "they called us" : "we called them";
+      const sum = c.summary?.summary?.length ? `summary: ${[c.summary.summary.join(" "), ...(c.summary.nextSteps ?? []).map((s) => `Next: ${s}`)].join(" ")}` : "";
+      const vm = c.voicemail?.transcript ? `voicemail: ${c.voicemail.transcript}` : "";
+      const t = [sum, vm].filter(Boolean).join(" ").replace(/[–—]/g, ",").replace(/\s+/g, " ").trim();
+      return t ? { at: pacDay(c.createdAt) || c.createdAt.slice(0, 10), sort: c.createdAt, text: `${who}${c.duration ? `, ${Math.max(1, Math.round(c.duration / 60))} min` : ""}, ${t.slice(0, 600)}` } : null;
+    })
+    .filter((x): x is CallNote & { sort: string } => !!x)
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .slice(-(o.max ?? 8))
+    .map(({ at, text }) => ({ at, text }));
+}
+/** This customer's texts with our Quo line, oldest first, as "YYYY-MM-DD CUSTOMER: ..." or "YYYY-MM-DD TEAM: ...", at most `max` (the newest kept). Pure. */
+export function quoTextLines(msgs: QuoMessage[], phone: string, o: { sinceIso?: string; line?: string; max?: number } = {}): string[] {
+  const me = digits(phone);
+  return msgs
+    .filter((m) => (m.text ?? "").trim() && (!o.sinceIso || m.createdAt >= o.sinceIso))
+    .filter((m) => !o.line || !m.phoneNumberId || m.phoneNumberId === o.line)
+    .filter((m) => digits(m.from) === me || (m.to ?? []).some((t) => digits(t) === me))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-(o.max ?? 30))
+    .map((m) => `${pacDay(m.createdAt) || m.createdAt.slice(0, 10)} ${m.direction === "incoming" ? "CUSTOMER" : "TEAM"}: ${(m.text ?? "").replace(/https?:\/\/\S+/g, "[link]").replace(/\s+/g, " ").trim().slice(0, 300)}`);
+}
+/**
+ * One customer's calls (summaries and voicemails) and texts with one company's Quo line since `sinceIso`: two Quo calls,
+ * the newest 50 of each, never retried (each retry is an outbound call, and the caller is near the Cloudflare limit). A
+ * part that failed is left out (undefined) and named in `error`, so the caller keeps what worked. Empty when Quo is not
+ * connected. Read only.
+ */
+export async function quoCustomer(env: Env, phone: string, account: "dunzo" | "lights", sinceIso: string): Promise<{ calls?: CallNote[]; texts?: string[]; error?: string }> {
+  const key = quoKey(env);
+  if (!key || !digits(phone)) return { calls: [], texts: [] };
+  const line = QUO_LINE_ID[account];
+  const [calls, msgs] = await Promise.allSettled([
+    quoGet<Page<QuoCall>>(env, "/calls", { include: "summary,voicemail", "createdAt[gte]": sinceIso, participant: phone, limit: 50 }, key, 0).then((p) => p.data ?? []),
+    quoGet<Page<QuoMessage>>(env, "/messages", { phoneNumberId: line, "participants[]": phone, limit: 50 }, key, 0).then((p) => p.data ?? []),
+  ]);
+  const why = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? String((r.reason as Error)?.message ?? r.reason) : "");
+  const error = [why(calls), why(msgs)].filter(Boolean).join("; ") || undefined;
+  return {
+    calls: calls.status === "fulfilled" ? callNotesOf(calls.value as (QuoCall & { phoneNumberId?: string | null })[], phone, { sinceIso, line }) : undefined,
+    texts: msgs.status === "fulfilled" ? quoTextLines(msgs.value, phone, { sinceIso, line }) : undefined,
+    ...(error ? { error } : {}),
+  };
 }
