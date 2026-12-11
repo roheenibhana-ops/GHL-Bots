@@ -164,6 +164,12 @@ export interface CardQuotePlan {
   unpriced?: string[];
   /** Work the card recommended that the customer has already bought, so it was left off. */
   alreadyHad?: string[];
+  /** Once-only work on the quote that an approved quote (not a job yet) may already cover: for a person to check. */
+  mayHave?: string[];
+  /** What the price still needs, worked out after any bought work was taken off. */
+  needs?: string[];
+  /** Set when what the customer bought could not be read, so nothing was taken off. */
+  boughtCheck?: string;
   client: { id: string; name: string } | null;
   matches: { id: string; name: string }[];
   property: { id: string; street: string } | null;
@@ -173,32 +179,68 @@ export interface CardQuotePlan {
   photos: number;
 }
 
-/** Kinds of work a customer buys once. A card never re-offers one of these when it is already bought. */
-const ONCE: { key: string; test: RegExp }[] = [
-  { key: "guards", test: /guard|micro.?mesh|leaf ?blaster|lock.?on|gutter (cover|screen)/i },
-  { key: "filters", test: /clog ?hog|downspout filter|\bfilters?\b/i },
-  { key: "gutters", test: /seamless|gutter (replacement|install)|new gutters?|replace\w* gutters?/i },
-  { key: "downspouts", test: /(2x3|3x4|round|square|new|add\w*|replace\w*).*downspout|downspout (replacement|install)/i },
-  { key: "fascia", test: /fascia/i },
+/**
+ * Work a customer buys once, as the card's ticks: a card never re-offers one of these when it is already bought
+ * (owner, 2026-12-11, after Armando Barrazo Jr's guard install made draft #1166 offering him guards). Cleans, repairs,
+ * fascia and downspouts can be bought again, partly, so they are never taken off.
+ */
+const ONCE: { kind: string; area: string; action: string; label: string; test: RegExp }[] = [
+  { kind: "guards", area: "Gutters", action: "Guards", label: "gutter guards", test: /^gutter guard\b|leaf ?blaster|micro.?mesh|lock.?on guard/i },
+  { kind: "filters", area: "Downspouts", action: "Filters", label: "downspout filters", test: /clog ?hog|downspout filter/i },
+  { kind: "gutters", area: "Gutters", action: "Replace", label: "new gutters", test: /seamless gutter replacement|gutter replacement|new seamless gutters|gutter install/i },
 ];
-const onceKind = (name: string): string | null => ONCE.find((k) => k.test.test(name))?.key ?? null;
-/** True when a line is work the customer already bought. Cleans and repairs can be bought again and are never taken off. Pure. */
-export function alreadyBought(name: string, bought: string[]): boolean {
-  const k = onceKind(name);
-  if (!k) return false;
-  return bought.some((b) => onceKind(b) === k);
+/** Lines that only mention the work: taking old guards off, cleaning them, a section repair. Pure. */
+const NOT_BOUGHT = /remov|take off|clean|repair|section|flush|inspect/i;
+/** The kind of once-only work a bought line is, or null. Pure. */
+export function boughtKind(name: string): string | null {
+  if (NOT_BOUGHT.test(name)) return null;
+  return ONCE.find((k) => k.test.test(name))?.kind ?? null;
 }
-/** What the customer has bought lately: lines on their jobs from the last 90 days, and fixed lines on approved quotes not yet a job. */
-export async function boughtWork(env: Env, clientId: string, now = Date.now()): Promise<string[]> {
-  type L = { nodes: { name: string; optional?: boolean }[] };
-  const d = await gql<{ client: { jobs: { nodes: { createdAt: string; completedAt: string | null; lineItems: L }[] }; quotes: { nodes: { quoteStatus: string; createdAt: string; lineItems: L }[] } } | null }>(env, "dunzo",
-    `query($id: EncodedId!) { client(id: $id) { jobs(first: 25) { nodes { createdAt completedAt lineItems(first: 30) { nodes { name } } } } quotes(first: 20) { nodes { quoteStatus createdAt lineItems(first: 30) { nodes { name optional } } } } } }`, { id: clientId });
+/** Kept for the tests and the dashboard: true when a quote line is once-only work the customer already bought. Pure. */
+export function alreadyBought(name: string, bought: string[]): boolean {
+  const k = boughtKind(name);
+  return !!k && bought.some((b) => boughtKind(b) === k);
+}
+/**
+ * Takes the ticks for work already bought off the card, before it is priced, so the rest prices as if those were never
+ * ticked (a clean ticked with guards is charged again; access is worked out on what is left). Pure.
+ */
+export function stripBought(card: CardData, bought: string[]): { card: CardData; had: string[] } {
+  return stripKinds(card, new Set(bought.map(boughtKind).filter((k): k is string => !!k)));
+}
+/** The same, from the labels saved on a quote record (alreadyHad), so a later step rebuilds the very lines that were made. Pure. */
+export function stripLabels(card: CardData, labels: string[]): CardData {
+  return stripKinds(card, new Set(ONCE.filter((k) => labels.includes(k.label)).map((k) => k.kind))).card;
+}
+function stripKinds(card: CardData, kinds: Set<string>): { card: CardData; had: string[] } {
+  const had: string[] = [];
+  const recommendations = card.recommendations.map((r) => {
+    const drop = ONCE.filter((k) => kinds.has(k.kind) && k.area === r.area && r.actions.includes(k.action));
+    if (!drop.length) return r;
+    had.push(...drop.map((k) => k.label));
+    return { ...r, actions: r.actions.filter((a) => !drop.some((k) => k.action === a)) };
+  });
+  return { card: had.length ? { ...card, recommendations } : card, had };
+}
+/** The labels of once-only work a list of lines names, for the "check this" note. Pure. */
+export function kindsNamed(names: string[]): string[] {
+  return [...new Set(names.map(boughtKind).filter((k): k is string => !!k))].map((k) => ONCE.find((o) => o.kind === k)?.label ?? k);
+}
+/**
+ * What the customer has bought lately: every line on their jobs from the last 90 days. An approved quote that is not a job
+ * yet cannot say which options were picked (Jobber keeps no record of it), so its once-only lines come back as `maybe`.
+ */
+export async function boughtWork(env: Env, clientId: string, now = Date.now()): Promise<{ bought: string[]; maybe: { quote: string; names: string[] }[] }> {
+  type L = { nodes: { name: string }[] };
+  const d = await gql<{ client: { jobs: { nodes: { createdAt: string; completedAt: string | null; lineItems: L }[] }; quotes: { nodes: { quoteNumber: string; quoteStatus: string; createdAt: string; lineItems: L }[] } } | null }>(env, "dunzo",
+    `query($id: EncodedId!) { client(id: $id) { jobs(first: 25) { nodes { createdAt completedAt lineItems(first: 30) { nodes { name } } } } quotes(first: 20) { nodes { quoteNumber quoteStatus createdAt lineItems(first: 30) { nodes { name } } } } } }`, { id: clientId });
   const since = now - 90 * 86400_000;
   const recent = (...at: (string | null)[]) => at.some((a) => !!a && Date.parse(a) >= since);
-  const out: string[] = [];
-  for (const j of d.client?.jobs.nodes ?? []) if (recent(j.createdAt, j.completedAt)) out.push(...j.lineItems.nodes.map((l) => l.name));
-  for (const q of d.client?.quotes.nodes ?? []) if (q.quoteStatus.toLowerCase() === "approved" && recent(q.createdAt)) out.push(...q.lineItems.nodes.filter((l) => !l.optional).map((l) => l.name));
-  return out;
+  const bought: string[] = [];
+  for (const j of d.client?.jobs.nodes ?? []) if (recent(j.createdAt, j.completedAt)) bought.push(...j.lineItems.nodes.map((l) => l.name));
+  const maybe = (d.client?.quotes.nodes ?? []).filter((q) => q.quoteStatus.toLowerCase() === "approved" && recent(q.createdAt))
+    .map((q) => ({ quote: q.quoteNumber, names: q.lineItems.nodes.map((l) => l.name).filter((n) => !!boughtKind(n)) })).filter((q) => q.names.length);
+  return { bought, maybe };
 }
 
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
@@ -211,11 +253,12 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   const problems: string[] = [];
   if (rc.quote?.id && !opts.into) problems.push(`A draft quote was already made from this card (#${rc.quote.quoteNumber}).`);
   if (rc.status !== "checked") problems.push("Mark the card as checked first, so a person has looked over what was read.");
-  const priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
+  let priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
   // partial: quote what can be priced and leave the rest off, named in the team note (used when no person is in the loop).
   if (priced.needs.length && !opts.partial) problems.push("The price is not finished: " + priced.needs.join(" "));
   // Every line comes from the company's own Products and Services list in Jobber.
-  const built = productLines(priced, rc.card, await listProducts(env, "dunzo"));
+  const products = await listProducts(env, "dunzo");
+  let built = productLines(priced, rc.card, products);
 
   // The customer: the CompanyCam job's contact, matched to an existing Jobber client by phone and name.
   const project = await ccProject(env, rc.project_id);
@@ -270,21 +313,25 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
     if (hit) property = { id: hit.id, street: hit.address.street1 };
     else problems.push(`The Jobber client has no property at ${street || "the job address"}. Add it in Jobber first.`);
   }
-  // Work the customer has already bought is never quoted again: a card made on the visit that put their guards on does not
-  // offer them guards (Armando Barrazo Jr, quote #1166, 2026-12-11; owner said fix it). Bought means a line on one of their
-  // jobs from the last 90 days, or a fixed (not optional) line on a quote they approved that is not a job yet.
-  const bought = client ? await boughtWork(env, client.id).catch(() => [] as string[]) : [];
-  const keep = built.lines.map((l) => !alreadyBought(l.name, bought));
-  const alreadyHad = built.lines.filter((_, i) => !keep[i]).map((l) => l.name);
-  built.lines = built.lines.filter((_, i) => keep[i]);
-  built.areas = built.areas.filter((_, i) => keep[i]);
-  built.unpriced = built.unpriced.filter((n) => !alreadyHad.includes(n));
+  // Work the customer has already bought is never quoted again, and anything they may have bought is flagged. Only when
+  // the quote is really being made: the learning page rebuilds old drafts with create=false and needs them as they were.
+  let alreadyHad: string[] = [], mayHave: string[] = [], boughtCheck: string | undefined;
+  if (create && client) {
+    const b = await boughtWork(env, client.id).catch((e) => { boughtCheck = (e as Error).message.slice(0, 120); return null; });
+    if (b) {
+      const st = stripBought(rc.card, b.bought);
+      alreadyHad = st.had;
+      if (st.had.length) { priced = priceCard(st.card, cleanFacts(rc.quote_facts ?? {})); built = productLines(priced, st.card, products); }
+      const named = built.lines.map((l) => l.name);
+      mayHave = b.maybe.flatMap((q) => kindsNamed(q.names).filter((k) => kindsNamed(named).includes(k)).map((k) => `${k} (approved quote #${q.quote})`));
+    }
+  }
   const lines = spreadExtras(built.lines, priced);
   if (!lines.length) problems.push(alreadyHad.length ? `Nothing left to quote: the customer already bought ${alreadyHad.join(", ")}.` : "Nothing on the card to quote.");
   // One photo per line, the best one for that part of the home. They ride in on the note and are moved to their lines a minute later.
   const linePick = pickLinePhotos(built.areas, (rc as { job_photos?: JobPhoto[] }).job_photos ?? []);
   const photos = [...new Map(linePick.filter((p): p is JobPhoto => !!p).map((p) => [p.id, p])).values()];
-  const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length, unmatched: built.unmatched, unpriced: built.unpriced, alreadyHad };
+  const plan: CardQuotePlan = { ok: !problems.length, problems, client, matches, property, lines, total: Math.round(lines.reduce((t, l) => t + l.quantity * l.unitPrice, 0) * 100) / 100, notIncluded: priced.management, photos: photos.length, unmatched: built.unmatched, unpriced: built.unpriced, alreadyHad, mayHave, boughtCheck, needs: priced.needs };
   if (!create || !plan.ok || !client || !property) return { plan };
 
   const link = rc.shared && rc.share_id ? `${reportOrigin(env)}/c/${rc.share_id}` : null;
@@ -325,7 +372,7 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   }
   const ids = [...(lineItems?.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
   const linePhotos = ids.length === lines.length ? linePick.map((p, i) => (p ? { lineId: ids[i], url: p.full } : null)).filter((x) => !!x) : [];
-  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos, draft: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, recommended: l.recommended })) } }, "return=minimal");
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}`, { quote: { ...made, total: plan.total, at: new Date().toISOString(), clientId: client.id, clientName: client.name, linePhotos, ...(alreadyHad.length ? { alreadyHad } : {}), draft: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, recommended: l.recommended })) } }, "return=minimal");
   if (linePhotos.length) await (await import("./cardauto")).queueLinePhotos(env, id).catch(() => undefined);
   return { plan, quote: made };
 }
@@ -410,10 +457,10 @@ export async function addLinePhotos(env: Env, cardId: string): Promise<{ added: 
   const [rc] = await sb<(ReportCard & { quote?: QuoteRec | null })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(cardId)}&limit=1`);
   if (!rc?.quote?.id) throw new Error("No quote on this card yet");
   if (rc.quote.linePhotos?.length) return { added: 0, detail: "this quote already has its line photos" };
-  const built = productLines(priceCard(rc.card, cleanFacts(rc.quote_facts ?? {})), rc.card, await listProducts(env, "dunzo"));
-  // Lines left off because the customer already had that work are left off here too, so the photos still line up.
-  const made = (rc.quote as { draft?: { name: string }[] }).draft?.map((d) => d.name);
-  if (made) { const keep = built.lines.map((l) => made.includes(l.name)); built.lines = built.lines.filter((_, i) => keep[i]); built.areas = built.areas.filter((_, i) => keep[i]); }
+  // Work the customer already had was taken off the card before the quote was made, so it is taken off here too and the
+  // photos still line up with the lines.
+  const card = stripLabels(rc.card, (rc.quote as { alreadyHad?: string[] }).alreadyHad ?? []);
+  const built = productLines(priceCard(card, cleanFacts(rc.quote_facts ?? {})), card, await listProducts(env, "dunzo"));
   const q = await gql<{ quote: { lineItems: { nodes: { id: string; sortOrder: number | null }[] }; notes: { nodes: { id?: string }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { lineItems(first: 40) { nodes { id sortOrder } } notes(first: 5) { nodes { ... on QuoteNote { id } } } } }`, { id: rc.quote.id });
   const ids = [...(q.quote?.lineItems.nodes ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)).map((n) => n.id);
   if (ids.length !== built.lines.length) throw new Error(`The quote has ${ids.length} lines and the card now makes ${built.lines.length}, so the photos cannot be matched to lines`);

@@ -440,7 +440,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   // Nobody opens the app, so anything that makes the price wrong has to be said here. Nothing is added for a clean quote.
   const fix = [
     ...r.plan.lines.filter((l) => l.unitPrice === 0).map((l) => `${l.name} is on the quote at $0 and needs a price`),
-    ...priced.needs,
+    ...(r.plan.needs ?? priced.needs),
     ...(r.plan.unmatched ?? []).map((x) => `${x} is on the quote at the price book price, with no Jobber item behind it: nothing on the Products and Services list matches`),
     ...r.plan.notIncluded.map((x) => `${x} is left off and needs a price from Clark`),
     ...crewNotes(rc.card),
@@ -453,6 +453,8 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     `Open it in Jobber: ${r.quote.jobberWebUri}`,
     ...(fix.length ? ["Fix before sending:", ...fix.map((x) => "- " + x)] : []),
     ...(r.plan.alreadyHad?.length ? [`Left off because the customer already bought it: ${r.plan.alreadyHad.join(", ")}.`] : []),
+    ...(r.plan.mayHave?.length ? [`Check: the customer may already have bought ${r.plan.mayHave.join(", ")}. Jobber does not say which options they picked.`] : []),
+    ...(r.plan.boughtCheck ? [`Check: the app could not read what this customer already bought (${r.plan.boughtCheck}), so nothing was taken off. Make sure the quote does not offer work they have.`] : []),
     ...fromNotes,
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),
