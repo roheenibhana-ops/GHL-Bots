@@ -399,6 +399,13 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
 const ANSWER_WAIT = 5 * 60_000, QB_REPLY_WAIT = 3 * 60_000;
 type Out = { id: string; account: Account; contact_id: string; body: string; segment: string | null; created_at: string };
 
+/** Has anything been texted to them since the customer message an answer written at `made` replies to? Pure. */
+export function answeredSince(th: TMsg[], made: number): boolean {
+  const ins = th.filter((x) => x.direction === "inbound" && at(x) <= made + 1000).map(at);
+  const since = ins.length ? Math.max(...ins) : made;
+  return th.some((x) => x.direction === "outbound" && at(x) > since && !/ACTIVITY/i.test(x.messageType ?? "") && (x.body ?? "").trim() !== "");
+}
+
 /** Sends approved agent texts, a few a run, checking each one again first. */
 export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Promise<{ sent: number; skipped: number }> {
   const res = { sent: 0, skipped: 0 };
@@ -427,7 +434,9 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       // A weekly check in (src/checkin.ts) never goes to someone who texted with anyone in the 5 days before it goes.
       if (!stop && seg.startsWith("checkin:") && th.some((x) => (x.body ?? "").trim() && !/ACTIVITY/i.test(x.messageType ?? "") && Date.now() - at(x) < 5 * DAY)) stop = "someone texted with them in the last 5 days";
       const answer = seg === "followup:answer" || seg.startsWith("qb:");
-      if (!stop && answer && th.some((x) => x.direction === "outbound" && at(x) > made && !/ACTIVITY/i.test(x.messageType ?? ""))) stop = "someone on the team already answered them";
+      // Anything sent to them since the message being answered counts, even a reply that landed a second before this one
+      // was written (GoHighLevel's own AI answered in 8 seconds, Jericho and Gabriel, 2026-12-10).
+      if (!stop && answer && answeredSince(th, made)) stop = "someone already answered them";
       if (!stop && answer && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";
       if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); res.skipped++; continue; }
       let text = m.body;

@@ -148,6 +148,8 @@ export function ghlOutboundLabel(m: TMsg): string {
   if (m.userId) return "Team";
   if (/workflow|campaign|bulk|trigger|automation|ai|bot/.test(src)) return "GoHighLevel automation";
   if (src === "api") return "Sent by an app";
+  // No person on it and sent through GoHighLevel's app: its own AI agent (it answers in seconds), not the team.
+  if (src === "app") return "GoHighLevel AI";
   return "Team";
 }
 
