@@ -53,7 +53,7 @@ async function anyCard(env: Env, urls: string[]): Promise<boolean> {
   return /^\W*yes/i.test(raw);
 }
 
-export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number; offSchedule?: boolean; scheduled?: boolean }
+export interface NoCard { project: string; name: string; address: string; at: number; photos: number; emailed?: number; offSchedule?: boolean; scheduled?: boolean; /** The Jobber job the visit was for, looked up once ("" when none matched). */ job?: string; /** True when that job was a paid inspection: the customer paid for a visit and is owed a report. */ inspection?: boolean }
 
 /** Whether a CompanyCam project is one of the visits on a day's Jobber schedule: same street, or the same surname. Pure. */
 export function matchesVisit(name: string, street: string, visits: { client: string; street: string }[], key: (s: string) => string): boolean {
@@ -123,19 +123,36 @@ export function stillWaiting<V extends { client: string; street: string }>(visit
 export function visitTime(name: string, street: string, visits: { client: string; street: string; at: number | null }[], key: (s: string) => string): number | null {
   return visits.find((v) => matchesVisit(name, street, [v], key))?.at ?? null;
 }
-/** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
-export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
+/** Whether a Jobber job was a paid inspection: a visit the customer paid for to have their gutters looked at (owner, 2026-12-12). Pure. */
+export function isPaidInspection(job: { title?: string | null; total?: number | null; lineItems?: { name: string; totalPrice?: number | null }[] } | null | undefined): boolean {
+  if (!job) return false;
+  const line = (job.lineItems ?? []).some((l) => /inspect/i.test(l.name) && (l.totalPrice ?? 0) > 0);
+  return line || (/inspect/i.test(job.title ?? "") && (job.total ?? 0) > 0);
+}
+type SchedJob = { title: string | null; total: number | null; lineItems: { nodes: { name: string; totalPrice: number | null }[] } };
+/**
+ * The visit on that Pacific day's Jobber schedule that matches the project (same street, or the same surname), with its job.
+ * on is false when no visit matches. Null when Jobber could not be read.
+ */
+export async function scheduleMatch(env: Env, name: string, street: string, now = Date.now()): Promise<{ on: boolean; job?: string; inspection?: boolean } | null> {
   try {
     const { gql } = await import("./jobber");
     const { addressKey } = await import("./quote");
     const day = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
     // The Pacific day, with room either side so the clock change never cuts a visit off.
     const from = new Date(Date.parse(day + "T00:00:00Z") + 6 * 3600_000).toISOString(), to = new Date(Date.parse(day + "T00:00:00Z") + 33 * 3600_000).toISOString();
-    const d = await gql<{ visits: { nodes: { client: { name: string }; property: { address: { street1: string | null } | null } | null }[] } }>(env, "dunzo",
-      `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } } } }`, { a: from, b: to });
-    const visits = d.visits.nodes.map((v) => ({ client: v.client.name, street: v.property?.address?.street1 ?? "" }));
-    return matchesVisit(name, street, visits, (x) => addressKey(x, "").split("|")[0]);
+    const d = await gql<{ visits: { nodes: { client: { name: string }; property: { address: { street1: string | null } | null } | null; job: SchedJob | null }[] } }>(env, "dunzo",
+      `query($a: ISO8601DateTime!, $b: ISO8601DateTime!) { visits(first: 80, filter: { startAt: { after: $a, before: $b } }) { nodes { client { name } property { address { street1 } } job { title total lineItems(first: 10) { nodes { name totalPrice } } } } } }`, { a: from, b: to });
+    const key = (x: string) => addressKey(x, "").split("|")[0];
+    const hit = d.visits.nodes.find((v) => matchesVisit(name, street, [{ client: v.client.name, street: v.property?.address?.street1 ?? "" }], key));
+    if (!hit) return { on: false };
+    const job = hit.job ? { title: hit.job.title, total: hit.job.total, lineItems: hit.job.lineItems.nodes } : null;
+    return { on: true, job: (hit.job?.title ?? "").trim(), inspection: isPaidInspection(job) };
   } catch { return null; }
+}
+/** True when the project matches a visit on today's Jobber schedule, false when it does not, null when Jobber could not be read. */
+export async function onSchedule(env: Env, name: string, street: string, now = Date.now()): Promise<boolean | null> {
+  return (await scheduleMatch(env, name, street, now))?.on ?? null;
 }
 /** A job whose new photos had no report card among them. Kept so the day's list shows the job with "No report card". */
 export async function noteNoCard(env: Env, project: string, photos: number, at: number): Promise<void> {
@@ -147,7 +164,7 @@ export async function noteNoCard(env: Env, project: string, photos: number, at: 
   const name = personName(p?.name ?? "") || "Job " + project;
   // Checked against the day's Jobber schedule the moment it is first seen. Only a scheduled job is ever listed or chased:
   // leads and estimate visits get photos in CompanyCam too (owner, 2026-12-04).
-  const known = before?.scheduled || before?.offSchedule ? { scheduled: before.scheduled, offSchedule: before.offSchedule } : await onSchedule(env, name, a?.street_address_1 ?? "", at).then((on) => (on === null ? {} : on ? { scheduled: true } : { offSchedule: true }));
+  const known: Partial<NoCard> = before?.scheduled || before?.offSchedule ? { scheduled: before.scheduled, offSchedule: before.offSchedule, ...(before.job !== undefined ? { job: before.job } : {}), ...(before.inspection ? { inspection: true } : {}) } : await scheduleMatch(env, name, a?.street_address_1 ?? "", at).then((m) => (m === null ? {} : m.on ? { scheduled: true, job: m.job ?? "", ...(m.inspection ? { inspection: true } : {}) } : { offSchedule: true }));
   jobs[project] = { project, name, address: [a?.street_address_1, a?.city].filter(Boolean).join(", "), at, photos: (before?.photos ?? 0) + photos, ...(before?.emailed ? { emailed: before.emailed } : {}), ...known };
   const keep = Object.fromEntries(Object.entries(jobs).filter(([, j]) => Date.now() - j.at < 60 * 86400_000));
   if (rows[0]) await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: keep } }, "return=minimal");
@@ -173,10 +190,19 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   // list within minutes and is never chased for a card. One a run. When Jobber cannot be read, it is tried again next run.
   const fresh = Object.values(jobs).find((j) => !j.offSchedule && !j.scheduled && !j.emailed && now - j.at < 86400_000);
   if (fresh && rows[0]) {
-    const on = await onSchedule(env, fresh.name, fresh.address.split(",")[0] ?? "", now);
-    if (on !== null) {
-      await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [fresh.project]: { ...fresh, ...(on ? { scheduled: true } : { offSchedule: true }) } } } }, "return=minimal");
-      return { job: fresh.name, onSchedule: on };
+    const m = await scheduleMatch(env, fresh.name, fresh.address.split(",")[0] ?? "", now);
+    if (m !== null) {
+      await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [fresh.project]: { ...fresh, ...(m.on ? { scheduled: true, job: m.job ?? "", ...(m.inspection ? { inspection: true } : {}) } : { offSchedule: true }) } } } }, "return=minimal");
+      return { job: fresh.name, onSchedule: m.on, ...(m.inspection ? { inspection: true } : {}) };
+    }
+  }
+  // Jobs on the list from before the job was looked up get it once, on the day their photos came in (last 7 days).
+  const old = Object.values(jobs).find((j) => j.scheduled && j.job === undefined && now - j.at < 7 * 86400_000);
+  if (old && rows[0]) {
+    const m = await scheduleMatch(env, old.name, old.address.split(",")[0] ?? "", old.at);
+    if (m !== null) {
+      await sb(env, "PATCH", `library?id=eq.${rows[0].id}`, { body: { jobs: { ...jobs, [old.project]: { ...old, job: m.job ?? "", ...(m.inspection ? { inspection: true } : {}) } } } }, "return=minimal");
+      return { job: old.name, lookedUp: m.job ?? "", ...(m.inspection ? { inspection: true } : {}) };
     }
   }
   if (!noCardDue(Object.values(jobs), now)) return null;
@@ -193,7 +219,8 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   if (await N.jobHadCard(env, j.project, (j.address ?? "").split(",")[0]).catch(() => false)) return { job: j.name, skipped: "already had its report card and quote" };
   const draft = await N.draftFromNotes(env, j.project).catch(() => null);
   if (!draft) {
-    const sent = await emailTeam(env, `No report card for ${j.name}`, [first, "There was too little in the photos to make one from. The customer gets no report and no draft quote is made.", fix]);
+    const paid = j.inspection ? [`This was a paid inspection${j.job ? ` (${j.job})` : ""}: the customer paid for the visit and is owed a report. Please follow up.`] : [];
+    const sent = await emailTeam(env, `No report card for ${j.name}${j.inspection ? " (paid inspection)" : ""}`, [first, ...paid, "There was too little in the photos to make one from. The customer gets no report and no draft quote is made.", fix]);
     return { job: j.name, email: sent };
   }
   // Straight on to its draft quote. The email about the quote says it came from photo notes, so one email, not two.
