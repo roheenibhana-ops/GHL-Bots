@@ -16,12 +16,15 @@
 //  - A job the app booked stays on its day when it still fits, so customers are not moved about for nothing.
 //  - Big jobs (over 4 hours), return visits, and jobs with notes about timing or being home go to Clark, not on a day.
 // Mode (DZ_SCHEDULE): off, plan (works it out and shows it on the Schedule plan page, writes nothing) or live (books
-// the visits in Jobber and puts the crew on them). Nothing here texts a customer: Jobber's own reminder the day
-// before is the only thing they get. The crew closes the jobs, as now; the app never completes anything.
+// the visits in Jobber and puts the crew on them). With DZ_BOOK_TEXT on, a visit put on a day or moved to another day
+// is marked for a text to the customer (src/dzbooktext.ts sends it once the evening run is done); a new time on the
+// same day is not. Jobber's own reminder still goes the day before. The crew closes the jobs, as now; the app never
+// completes anything.
 import type { Env } from "./types";
 import { sb } from "./db";
 import { gql } from "./jobber";
 import { isTestJob } from "./lightsload";
+import { btMode, nextTell, textFields, type Heard, type Tell, type Told } from "./dzbooktext";
 import { km, driveMin, estimate, learn, visitsBetween, SHOP, type RJob, type RVisit } from "./routeplan";
 
 const TZ = "America/Los_Angeles";
@@ -72,7 +75,13 @@ export type WJob = RJob & { visitId: string; title: string; notes: string; appro
 /** A visit the app booked: by job id. */
 export type Ours = Record<string, { visitId: string; jobNumber: string; client: string; date: string; start: number; min: number; crew?: boolean;
   /** The last time the app moved this visit to a later day: when, from which date, and by how many days (the check in texts read this). */
-  pushed?: { at: string; from: string; days: number } }>;
+  pushed?: { at: string; from: string; days: number };
+  /** The day the customer still has to be told about (DZ_BOOK_TEXT, src/dzbooktext.ts), set only after Jobber took the change. */
+  tell?: Tell;
+  /** The last text written about this visit: the day, booked or moved, and its message id, so a day is never texted twice. */
+  told?: Told;
+  /** The last day a text about this visit was actually sent, and the day already marked once more after a lost text. */
+  heard?: Heard; retried?: string }>;
 /** A visit already on the calendar that the app does not own (Clark's). */
 export type Fixed = { date: string; start: number; end: number; allDay: boolean; lat: number | null; lng: number | null; client: string; jobNumber: string };
 export type PStop = { jobId: string; visitId: string; jobNumber: string; client: string; city: string; street: string; lat: number | null; lng: number | null; min: number; startMin: number; driveMin: number;
@@ -300,11 +309,11 @@ const toJob = (j: GJ, hist: RVisit[], rate: number, dayMin: number, waiting = tr
   return { ...rj, visitId: open[0].id, title: j.title ?? "", notes: `${j.title ?? ""}\n${j.instructions ?? ""}`, approvedAt: j.quote?.transitionedAt ?? j.createdAt, doneVisits: j.visits.nodes.length - open.length, min: est.minutes, why: est.why };
 };
 
-async function loadOurs(env: Env): Promise<{ id: number | null; body: Ours }> {
+export async function loadOurs(env: Env): Promise<{ id: number | null; body: Ours }> {
   const [row] = await sb<{ id: number; body: Ours }[]>(env, "GET", "library?kind=eq.dzbooked&company=eq.dunzo&select=id,body&order=id.desc&limit=1");
   return { id: row?.id ?? null, body: row?.body ?? {} };
 }
-async function saveOurs(env: Env, id: number | null, body: Ours): Promise<number | null> {
+export async function saveOurs(env: Env, id: number | null, body: Ours): Promise<number | null> {
   if (id) { await sb(env, "PATCH", `library?id=eq.${id}`, { body }, "return=minimal"); return id; }
   return (await sb<{ id: number }[]>(env, "POST", "library", { kind: "dzbooked", company: "dunzo", body }, "return=representation"))[0]?.id ?? null;
 }
@@ -357,7 +366,15 @@ export async function workOut(env: Env, now = Date.now(), opts?: PlanOpts): Prom
   if (ahead.length >= PAGES * 60) r.until = addDays(ahead.map((v) => pDate(v.start)).sort().pop()!, -1);
   const fixed = fixedFrom(ahead.filter((v) => !v.done && !(v.id && oursVisits.has(v.id))));
   // Saved without the ones that are done, gone or moved by hand, so the list does not grow for ever.
-  if (Object.keys(ours).length !== ids.length) await saveOurs(env, oursId, ours);
+  // Read again first and only the dropped visits are taken out, so a booking text settled meanwhile (src/dzbooktext.ts,
+  // which can run while "Work it out again now" reads Jobber) is never written back over with the old copy.
+  const dropped = ids.filter((id) => !ours[id]);
+  if (dropped.length) {
+    const fresh = await loadOurs(env);
+    for (const id of dropped) if (fresh.body[id]?.visitId === ours0[id].visitId) delete fresh.body[id];
+    await saveOurs(env, fresh.id ?? oursId, fresh.body);
+    for (const id of Object.keys(ours)) if (fresh.body[id]) ours[id] = fresh.body[id];
+  }
   const plan = dzPlan(jobs, ours, fixed, today, r, o2);
   if (jd.jobs.nodes.length >= 100) plan.rules.push("More than 100 jobs are waiting: only the first 100 were read.");
   plan.mode = schedMode(env);
@@ -477,7 +494,11 @@ export async function bookPlan(env: Env, plan: DzPlan, crewIds: string[], max = 
       if (moving && rank(s, date) >= 2) freeLeft--;
       const later = o && date > o.date ? daysBetween(o.date, date) : 0;
       const pushed = moving && o && later > 0 ? { at: new Date(clockNow()).toISOString(), from: o.date, days: later } : o?.pushed;
-      ours[s.jobId] = { visitId: s.visitId, jobNumber: s.jobNumber, client: s.client, date, start: s.startMin, min: s.min, crew: crew || !!o?.crew, ...(pushed ? { pushed } : {}) };
+      // The customer is told about a new day (DZ_BOOK_TEXT on): marked here, only once Jobber took the change, and texted
+      // once the evening run is done, so several moves in one evening make one text with the final day. A new time on
+      // the same day keeps whatever mark the visit had; back on the day they were told, there is nothing to tell.
+      const tell = moving && btMode(env) !== "off" ? nextTell(o, date, new Date(clockNow()).toISOString()) : o?.tell;
+      ours[s.jobId] = { visitId: s.visitId, jobNumber: s.jobNumber, client: s.client, date, start: s.startMin, min: s.min, crew: crew || !!o?.crew, ...(pushed ? { pushed } : {}), ...(tell ? { tell } : {}), ...textFields(o) };
       // Saved after every visit, so a run cut short knows what it already did.
       oid = await saveOurs(env, oid, ours);
       if (moving) {

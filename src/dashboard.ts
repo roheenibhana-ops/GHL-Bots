@@ -1075,6 +1075,11 @@ function dzFrom(r){var K={'new':'New: books this day','move':'Moves here','stay'
   var work=0;st.forEach(function(s){work+=s.min});
   return {date:x.date,crew:1,area:cities(st)||'Clark’s visits',work:work,drive:x.driveMin,stops:st}});
  return {shop:{lat:38.59792,lng:-121.26121,address:'11440 Sunrise Gold Cir #20, Rancho Cordova'},notes:r.rules,unplaced:(r.held||[]).concat(r.unplaced||[]),days:days}}
+function dzTexts(mo,t){if(!t)return;var lg=t.log||[];
+ var b=el('div','td-crew');b.style.margin='10px 0';mo.appendChild(b);
+ b.appendChild(el('div','td-ch',null,[el('b',null,'Customer texts about their day ('+(t.mode==='off'?'switched off':t.mode==='approve'?'wait on Approvals':'live')+(t.blackout==='send'?', also on days off':'')+')')]));
+ if(!lg.length){b.appendChild(el('div','sub',t.mode==='off'?'Off: customers are not texted when their job is booked or moved. Switch Dunzo booking texts on in Settings.':'Nothing yet. A text is written once the evening run is done, one customer a run in sending hours.'));return}
+ lg.slice(0,20).forEach(function(x){b.appendChild(el('div','td-st',null,[el('div','grow',null,[el('b',null,'#'+x.jobNumber+' '+x.client+': '+(x.status==='queued'?(x.kind==='moved'?'told it moved':'told it is booked'):'not texted')),el('div','sub',new Date(x.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+(x.date?' · for '+x.date:'')+' · '+x.why),x.text?el('div','sub',x.text):el('span')])]))})}
 function dzChanges(mo,r){var rl=r.rolled||[],pu=r.pushed||[],lg=r.log||[];
  mo.appendChild(el('div','sub',(r.tomorrowOpen?'Worked out before 4:30pm: tomorrow was open for the app’s own visits.':'Worked out with tomorrow locked.')+(r.replanned?' The 4:30pm cut off came before all of tomorrow’s changes were made, so it was worked out again with tomorrow as it stood.':'')));
  if(!rl.length&&!pu.length&&!lg.length)return;
@@ -1093,11 +1098,11 @@ function vDzAuto(p){
  var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading the saved plan...'));
  function show(r){mo.textContent='';bar.textContent='';
   tag.textContent=r.mode==='live'?'Live · books visits in Jobber':r.mode==='off'?'Switched off':'Trial · works it out, books nothing';
-  var b=el('button','btn sm','Work it out again now');b.onclick=function(){b.disabled=true;b.textContent='Reading Jobber...';api('/admin/dash/dzsched-run',{}).then(function(x){x.mode=r.mode;show(x)}).catch(function(e){b.disabled=false;b.textContent='Work it out again now';alert(e.message)})};bar.appendChild(b);
+  var b=el('button','btn sm','Work it out again now');b.onclick=function(){b.disabled=true;b.textContent='Reading Jobber...';api('/admin/dash/dzsched-run',{}).then(function(x){x.mode=r.mode;x.texts=r.texts;show(x)}).catch(function(e){b.disabled=false;b.textContent='Work it out again now';alert(e.message)})};bar.appendChild(b);
   if(r.at)bar.appendChild(el('span','sub','  Worked out '+new Date(r.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' Pacific'+(r.crew&&r.crew.length?' · crew: '+r.crew.join(', '):'')));
   if(r.none){mo.appendChild(el('div','empty','Not worked out yet. It runs at '+(r.schedAt||'4:05pm')+' Pacific, or press Work it out again now.'));return}
   if(r.error){mo.appendChild(el('div','empty',r.error));return}
-  dzChanges(mo,r);
+  dzChanges(mo,r);dzTexts(mo,r.texts);
   var d=dzFrom(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
   tdRender(mo,d,{key:'dz',unit:'jobs',kpis:dzKpis(r)})}
  api('/admin/dash/dzsched').then(show).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}

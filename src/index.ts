@@ -1252,6 +1252,8 @@ export default {
       if (await (await import("./materials")).matTick(env, event.scheduledTime).catch(() => false)) return;
       // Weekly check ins (Kip, 2026-12-11): on minutes ending 6 in sending hours, the waiting jobs read every 2 hours, else one customer due a check in worked. Preview writes it down only.
       if (await (await import("./checkin")).ciTick(env, event.scheduledTime).catch(() => false)) return;
+      // Dunzo booking texts (DZ_BOOK_TEXT, owner 2026-12-11): a visit Atlas put on a day or moved to another day is told to the customer once the evening run is done. Odd minutes in sending hours, one customer a run.
+      if (await (await import("./dzbooktext")).btTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

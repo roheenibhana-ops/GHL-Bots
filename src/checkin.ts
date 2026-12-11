@@ -196,10 +196,10 @@ async function saveState(env: Env, id: number | null, s: CiState): Promise<numbe
 }
 
 // ---------- Checks that need a call ----------
-const teamPhones = (env: Env): string[] => [env.ALERT_PHONE, ...String(E(env).LEAD_ALERT_PHONES ?? "").split(","), E(env).CREW_PHONE_DUNZO, E(env).CREW_PHONE_LIGHTS, E(env).QUOTE_BOT_PING].map((x) => normalizePhone(x ?? "")).filter((x): x is string => !!x);
+export const teamPhones = (env: Env): string[] => [env.ALERT_PHONE, ...String(E(env).LEAD_ALERT_PHONES ?? "").split(","), E(env).CREW_PHONE_DUNZO, E(env).CREW_PHONE_LIGHTS, E(env).QUOTE_BOT_PING].map((x) => normalizePhone(x ?? "")).filter((x): x is string => !!x);
 
 /** Has anyone on this phone opted out, in either company? The reason, or null. */
-async function stoppedAnywhere(env: Env, phone: string, a: Account): Promise<string | null> {
+export async function stoppedAnywhere(env: Env, phone: string, a: Account): Promise<string | null> {
   const known = await sb<{ contact_id: string }[]>(env, "GET", `messages?phone_e164=eq.${enc(phone)}&select=contact_id&limit=200`);
   const ids = new Set(known.map((k) => k.contact_id).filter(Boolean));
   // The other company's contact by phone too: a STOP sent there may have no row of ours with this phone (inbound rows carry none).

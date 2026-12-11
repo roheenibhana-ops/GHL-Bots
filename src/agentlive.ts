@@ -434,14 +434,26 @@ export function answeredSince(th: TMsg[], made: number): boolean {
   return th.some((x) => x.direction === "outbound" && at(x) > since && !/ACTIVITY/i.test(x.messageType ?? "") && (x.body ?? "").trim() !== "");
 }
 
+/** Which approved texts go this run: answers only once they have waited, and at most one booking text (`sched:`). Pure. */
+export function pickAgentRows<T extends { segment: string | null; created_at: string }>(all: T[], max: number, now: number): T[] {
+  let sched = 0;
+  return all.filter((m) => (m.segment !== "followup:answer" || now - Date.parse(m.created_at) >= ANSWER_WAIT) && (m.segment !== "qb:reply" || now - Date.parse(m.created_at) >= QB_REPLY_WAIT))
+    .filter((m) => !(m.segment ?? "").startsWith("sched:") || sched++ === 0).slice(0, max);
+}
+
 /** Sends approved agent texts, a few a run, checking each one again first. */
 export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Promise<{ sent: number; skipped: number }> {
   const res = { sent: 0, skipped: 0 };
   if (!inWindow(env)) return res;
-  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=in.(followup:answer,qb:reply,qb:ask,qb:video,qb:done)" : ""}&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
+  // Booking texts (src/dzbooktext.ts) wait on a day off unless DZ_BOOK_TEXT_BLACKOUT is send: left out of the read itself,
+  // so a pile of them held on a day off never blocks the other texts.
+  const schedHold = !answersOnly && (await import("./dzbooktext")).holdToday(env);
+  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=in.(followup:answer,qb:reply,qb:ask,qb:video,qb:done)" : ""}${schedHold ? "&or=(segment.is.null,segment.not.like.sched*)" : ""}&order=created_at.asc&limit=${max + 8}&select=id,account,contact_id,body,segment,created_at`);
   // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09). Quote draft writes its
   // answer a minute or two after the message came in, so its answer waits 3 minutes more.
-  const rows = all.filter((m) => (m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT) && (m.segment !== "qb:reply" || Date.now() - Date.parse(m.created_at) >= QB_REPLY_WAIT)).slice(0, max);
+  // At most one booking text a run: its own check reads the visit record, Jobber and STOP in both companies (about 14
+  // calls with the send), so the rest of the cron keeps room inside the 50 call limit. The others wait for the next run.
+  const rows = pickAgentRows(all, max, Date.now());
   for (const m of rows) {
     const claimed = await sb<{ id: string }[]>(env, "PATCH", `messages?id=eq.${m.id}&status=eq.approved`, { status: "sending" }, "return=representation");
     if (!claimed.length) continue;
@@ -452,9 +464,11 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       const th = await thread(c, m.contact_id);
       const made = Date.parse(m.created_at);
       const recentOut = (re: RegExp | null, ms: number) => th.some((x) => x.direction === "outbound" && Date.now() - at(x) < ms && (!re || re.test(x.body ?? "")));
-      let stop = (await unsafe(env, ct)) ?? (isPromo(env, lc(ct.tags)) ? "promo customer" : null);
+      // A booking text goes to a promo customer too: it is about their booked job (the user, 2026-12-11: "if you have to
+      // move something u gotta let customer know").
+      let stop = (await unsafe(env, ct)) ?? (!seg.startsWith("sched:") && isPromo(env, lc(ct.tags)) ? "promo customer" : null);
       if (!stop && Date.now() - made > 48 * HOUR) stop = "written more than two days ago";
-      if (!stop && seg !== "photos:thanks" && seg !== "followup:answer" && th.some((x) => x.direction === "inbound" && at(x) > made)) stop = "they replied after it was written";
+      if (!stop && seg !== "photos:thanks" && seg !== "followup:answer" && !seg.startsWith("sched:") && th.some((x) => x.direction === "inbound" && at(x) > made)) stop = "they replied after it was written";
       if (!stop && seg === "approved" && recentOut(/approving your/i, 7 * DAY)) stop = "a thank you already went out";
       if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
       // The lead moved on while the ask waited (Ian Johnson, 2026-12-11: Clark quoted him and he approved in three minutes,
@@ -468,6 +482,9 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 16 * HOUR)) stop = "someone texted them in the last 16 hours";
       // A weekly check in (src/checkin.ts) never goes to someone who texted with anyone in the 5 days before it goes.
       if (!stop && seg.startsWith("checkin:") && th.some((x) => (x.body ?? "").trim() && !/ACTIVITY/i.test(x.messageType ?? "") && Date.now() - at(x) < 5 * DAY)) stop = "someone texted with them in the last 5 days";
+      // A booking text (src/dzbooktext.ts): checked again in full, and only while it is still the latest for the visit
+      // and the visit is still on that day in Jobber and not complete. A reply from them does not stop it: the day still stands.
+      if (!stop && seg.startsWith("sched:")) stop = await (await import("./dzbooktext")).sendCheck(env, m, ct);
       const answer = seg === "followup:answer" || seg.startsWith("qb:");
       // Anything sent to them since the message being answered counts, even a reply that landed a second before this one
       // was written (GoHighLevel's own AI answered in 8 seconds, Jericho and Gabriel, 2026-12-10).
@@ -779,7 +796,8 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
     const picks = await sb<{ body: { slot: string } }[]>(env, "GET", `library?kind=eq.consultpick&body->>msg=in.(${waitingAnswers.map((x) => x.id).join(",")})&select=body&limit=1`).catch(() => []);
     if (picks.length) await alertTeam(env, `${fullName(ct)} (${NAME[a]}) picked ${whenPacific(picks[0].body.slot)} with Clark, then wrote again before it was booked: "${body.slice(0, 100)}". Not booked yet, please check.`).catch(() => undefined);
   }
-  await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
+  // A booking text (sched:) is not about what they said and stays: their day still stands.
+  await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)&or=(segment.is.null,segment.not.like.sched*)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
   // A Dunzo lead Quote draft is gathering for: it answers on its next run (approve or live), so no usual answer here.
   // In preview it only notes the message, writes down what it would have said, and the usual answer still goes.
   // noQb: Quote draft passed this message back because its step sent nothing, so the usual answer is written.
