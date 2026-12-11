@@ -156,7 +156,7 @@ function transcriptText(parts: QuoTranscript[], users: Record<string, string>, m
 
 /** Reads one call's words and marks it. Returns the row to save. */
 export async function gradeOne(env: Env, row: CallRow, text: string): Promise<CallRow> {
-  const raw = await runAgent(env, { name: "coach", system: system(), maxTokens: 2500, model: env.BOT_MODEL }, [{ role: "user", content: `PHONE CALL (${row.direction === "incoming" ? "the customer called in" : "the team called out"}, ${Math.max(1, Math.round(row.duration / 60))} min${row.line ? `, on the company line "${row.line}"` : ""})\n\n${text}` }]);
+  const raw = await runAgent(env, { name: "coach", system: system(), cachePrefix: system(), maxTokens: 2500, model: env.BOT_MODEL }, [{ role: "user", content: `PHONE CALL (${row.direction === "incoming" ? "the customer called in" : "the team called out"}, ${Math.max(1, Math.round(row.duration / 60))} min${row.line ? `, on the company line "${row.line}"` : ""})\n\n${text}` }]);
   const o = parseJson(raw);
   if (!o) return { ...row, body: { ...row.body, note: "The call could not be marked: the reviewer's answer was not readable." } };
   const kind = o.kind === "sales" || o.kind === "customer" || o.kind === "other" ? o.kind : "other";

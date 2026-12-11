@@ -52,10 +52,11 @@ export const TASKS = {
   advice: { label: "Advice: Director, Mentor and the builder", def: "sonnet", why: "Weekly report, reviews, and changes you ask for in the studio." },
 } as const;
 export type Task = keyof typeof TASKS;
-export const MODELS: Record<string, { id: string; label: string; inPerM: number; outPerM: number }> = {
-  haiku: { id: "claude-haiku-5-5", label: "Fast and cheapest (Haiku)", inPerM: 0.1, outPerM: 0.5 },
-  sonnet: { id: "claude-sonnet-5-5", label: "Balanced (Sonnet)", inPerM: 2, outPerM: 10 },
-  opus: { id: "claude-opus-5-5", label: "Smartest (Opus)", inPerM: 4, outPerM: 20 },
+/** Prices per million tokens. A cached read costs readX times the input price; writing the hour long cache costs twice it. */
+export const MODELS: Record<string, { id: string; label: string; inPerM: number; outPerM: number; readX: number }> = {
+  haiku: { id: "claude-haiku-5-5", label: "Fast and cheapest (Haiku)", inPerM: 0.1, outPerM: 0.5, readX: 0.1 },
+  sonnet: { id: "claude-sonnet-5-5", label: "Balanced (Sonnet)", inPerM: 2, outPerM: 10, readX: 0.05 },
+  opus: { id: "claude-opus-5-5", label: "Smartest (Opus)", inPerM: 4, outPerM: 20, readX: 0.05 },
 };
 const TASK_OF: Record<string, Task> = { sales: "conversations", dash: "followups", report: "reports", library: "reading", voice: "reading", playbook: "playbook", coach: "advice", complaints: "advice", director: "advice", studio: "advice" };
 export const taskOf = (agentName: string): Task => TASK_OF[agentName] ?? "writers";
@@ -78,11 +79,13 @@ export function thinkingPlan(model: string, maxTokens: number): { thinking?: { t
 }
 
 /** The system prompt, with the part that never changes marked so the API can cache it. */
-export function systemBlocks(agent: Pick<AgentConfig, "system" | "cachePrefix">): string | { type: "text"; text: string; cache_control?: { type: "ephemeral" } }[] {
+export function systemBlocks(agent: Pick<AgentConfig, "system" | "cachePrefix">): string | { type: "text"; text: string; cache_control?: { type: "ephemeral"; ttl: "1h" } }[] {
   const pre = agent.cachePrefix;
-  if (!pre || pre.length < 4000 || !agent.system.startsWith(pre)) return agent.system;
+  // Under about 600 tokens the API will not cache, so short prompts are sent plain.
+  if (!pre || pre.length < 2400 || !agent.system.startsWith(pre)) return agent.system;
   const rest = agent.system.slice(pre.length);
-  return [{ type: "text", text: pre, cache_control: { type: "ephemeral" } }, ...(rest ? [{ type: "text" as const, text: rest }] : [])];
+  // Kept an hour: the jobs come in bursts minutes to an hour apart, and each read of the cache resets the hour.
+  return [{ type: "text", text: pre, cache_control: { type: "ephemeral", ttl: "1h" } }, ...(rest ? [{ type: "text" as const, text: rest }] : [])];
 }
 
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };

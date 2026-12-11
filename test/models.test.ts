@@ -42,7 +42,15 @@ it("keeps everything about one customer out of the cached part of the instructio
   expect(a.tail.trim().split("\n").pop()).toContain("reply_only"); // the output format is still the last thing he reads
   const full = systemPrompt({ firstName: "Al" } as never);
   const blocks = systemBlocks({ system: full, cachePrefix: systemParts({ firstName: "Al" } as never).stable });
-  expect(Array.isArray(blocks) && blocks[0].cache_control).toEqual({ type: "ephemeral" });
+  expect(Array.isArray(blocks) && blocks[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
   expect(Array.isArray(blocks) && blocks.map((x) => x.text).join("")).toBe(full);
   expect(systemBlocks({ system: "short" })).toBe("short");
+});
+
+it("a prefix that does not start the prompt, or is too short, is never cached", () => {
+  const pre = "x".repeat(3000);
+  expect(systemBlocks({ system: "other" + pre, cachePrefix: pre })).toBe("other" + pre);
+  expect(systemBlocks({ system: "y".repeat(1000), cachePrefix: "y".repeat(1000) })).toBe("y".repeat(1000));
+  const both = systemBlocks({ system: pre + "\nper customer", cachePrefix: pre });
+  expect(Array.isArray(both) && both.length).toBe(2);
 });

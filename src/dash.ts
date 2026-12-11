@@ -671,13 +671,26 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
       const rows = await sbAll<{ at: string; task: string; model: string; input_tokens: number; output_tokens: number; cache_read: number; cache_write: number }>(env, `ai_usage?at=gte.${since}&select=at,task,model,input_tokens,output_tokens,cache_read,cache_write&order=id.asc`).catch(() => []);
       const price = (model: string) => Object.values(MODELS).find((m) => m.id === model) ?? MODELS.sonnet;
-      const cost = (r: (typeof rows)[number]) => { const m = price(r.model); return (r.input_tokens * m.inPerM + r.cache_write * m.inPerM * 1.25 + r.cache_read * m.inPerM * 0.1 + r.output_tokens * m.outPerM) / 1_000_000; };
+      const cost = (r: (typeof rows)[number]) => { const m = price(r.model); return (r.input_tokens * m.inPerM + r.cache_write * m.inPerM * 2 + r.cache_read * m.inPerM * m.readX + r.output_tokens * m.outPerM) / 1_000_000; };
       const day = new Date(Date.now() - pacificMsSinceMidnight(new Date())).toISOString();
       const by: Record<string, { calls: number; cost: number; today: number }> = {};
       for (const r of rows) { const x = (by[r.task] = by[r.task] ?? { calls: 0, cost: 0, today: 0 }); const c = cost(r); x.calls++; x.cost += c; if (r.at >= day) x.today += c; }
       const tasks = Object.entries(TASKS).map(([k, t]) => ({ key: k, label: t.label, calls: by[k]?.calls ?? 0, cost: by[k]?.cost ?? 0, today: by[k]?.today ?? 0 }));
       const last = rows.slice(-6).map((r) => ({ task: r.task, model: r.model, input: r.input_tokens, cached: r.cache_read, written: r.cache_write, output: r.output_tokens, cost: Number(cost(r).toFixed(4)) }));
-      return json({ since: rows[0]?.at ?? null, total: tasks.reduce((n, t) => n + t.cost, 0), today: tasks.reduce((n, t) => n + t.today, 0), tasks, last });
+      // Where each job's money goes: fresh input, cached input, or output (output includes the model's thinking).
+      const split: Record<string, { calls: number; input: number; cached: number; written: number; output: number; inputCost: number; outputCost: number }> = {};
+      const hours: Record<string, number[]> = {};
+      for (const r of rows) {
+        if (r.at < day) continue;
+        const m = price(r.model);
+        const x = (split[r.task] = split[r.task] ?? { calls: 0, input: 0, cached: 0, written: 0, output: 0, inputCost: 0, outputCost: 0 });
+        x.calls++; x.input += r.input_tokens; x.cached += r.cache_read; x.written += r.cache_write; x.output += r.output_tokens;
+        x.inputCost += (r.input_tokens * m.inPerM + r.cache_write * m.inPerM * 2 + r.cache_read * m.inPerM * m.readX) / 1_000_000;
+        x.outputCost += (r.output_tokens * m.outPerM) / 1_000_000;
+        const h = Math.floor((Date.parse(r.at) - Date.parse(day)) / 3600_000);
+        (hours[r.task] = hours[r.task] ?? Array(24).fill(0))[Math.min(23, Math.max(0, h))]++;
+      }
+      return json({ since: rows[0]?.at ?? null, total: tasks.reduce((n, t) => n + t.cost, 0), today: tasks.reduce((n, t) => n + t.today, 0), tasks, last, todaySplit: split, todayCallsByPacificHour: hours });
     }
 
     if (p === "/admin/dash/zaps") {

@@ -113,21 +113,25 @@ async function writeText(env: Env, a: Account, situation: string, history: strin
   const pb = await livePlaybook(env, a).catch(() => null);
   // What they are talking about, matched against every page on the website, so the answer is as good as the team's.
   const site = await siteBlock(env, a, [situation.replace(/^SITUATION:/, ""), ...history.slice(-6)].join(" ")).catch(() => ({ text: "", links: [] as string[] }));
-  const system = [
+  // The part that is the same on every call comes first and is cached; what changes per customer goes after it.
+  const stable = [
     `You write ONE short text message for ${NAME[a]}, a Sacramento ${a === "dunzo" ? "gutter and exterior cleaning" : "Christmas and permanent lighting"} company, to one customer.`,
     HOUSE_VOICE,
     // What the library has learned from the company's own calls and texts, once the owner has switched it on.
     voiceBlock(pb?.voice ?? (a === "dunzo" ? env.VOICE_PROFILE : undefined)),
     salesInsights(pb),
     "WHAT THE BUSINESS DOES (from both companies' websites). Background so you understand what they are asking about. The fixed rules below still decide what you may say:\n" + BUSINESS_KNOWLEDGE,
-    site.text,
     "YOUR JOB is to help this customer get to yes, the way our best salesperson would (owner, 2026-12-09). Clear up whatever is holding them back: answer the real question behind what they said, compare options honestly when they are weighing them up, show proof (a real job, a guide on our website), make the next step feel easy, and when they are ready, tell them how to go ahead. Warm and helpful, never pushy, and never make anything up: only mention what they, the notes or the website actually said, and never add a detail or worry of your own.",
     "FIXED RULES: one text, one to three short sentences, under 300 characters not counting a link. Answer what they actually asked, properly, the way someone on the team who knows the work would. Write as the team (we), never as a named person, and never say who is typing. No em dashes and no hyphens. Never state a price, a discount, a deadline or a date for the work: if they ask when, say honestly how booking works and that the team will confirm their day. At most one link, copied exactly from FROM OUR WEBSITE or PAGES YOU MAY LINK, and only when it genuinely helps; put it at the end on its own. Never mention automation, stages, notes or anything internal. Never repeat a line that is already in the conversation. If the right move is to send nothing (they asked for time, they said no, or a person is clearly already handling it), reply with exactly SKIP. Output only the text.",
     FACTS[a],
+  ].filter(Boolean).join("\n");
+  const system = [
+    stable,
+    site.text,
     // Clark's calendar, when they want to talk with Clark (owner, 2026-12-10). Its link and its offered times are allowed.
     consult?.block ?? "",
   ].filter(Boolean).join("\n");
-  const raw = await runAgent(env, { name: "dash", system, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
+  const raw = await runAgent(env, { name: "dash", system, cachePrefix: stable, maxTokens: 500, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first (calls, quote details, what was said and agreed before). Read all of it before you write, so you know the whole history and never ask for something they already told us. These are internal: never quote them, never mention that notes exist, and never state a price from them.\n" + notes.join("\n") + "\n\n" : ""}${history.length ? "THE CONVERSATION SO FAR:\n" + history.join("\n") : "There has been no conversation yet."}\n\nWrite the text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) { if (why) why.skip = true; return null; }
   const picked = consult ? takeBooking(raw.trim(), consult.offer) : { text: raw.trim(), check: raw.trim(), slot: null as string | null, problem: undefined as string | undefined };
   const text = plainPunctuation(picked.text.replace(/^["'\s]+|["'\s]+$/g, ""));

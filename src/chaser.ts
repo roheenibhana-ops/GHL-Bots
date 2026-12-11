@@ -68,7 +68,7 @@ const OFFER = "The offer: one time gutter cleaning, $259 for a single story home
 
 export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firstName?: string | null; nth: number; history: string[]; notes?: string[]; stories?: number; deadline?: string | null }, override?: { instructions: string; dials: Dials }): Promise<{ text: string; problems: string[]; skip?: boolean }> {
   const live = override ?? (await loadAgent(env, "dash"));
-  const system = [
+  const stable = [
     "You write ONE short follow up text message for Dunzo Gutters to a customer who has gone quiet.",
     HOUSE_VOICE,
     voiceBlock((await livePlaybook(env, "dunzo"))?.voice ?? env.VOICE_PROFILE),
@@ -77,6 +77,9 @@ export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firs
     dialsText(live.dials),
     "FIXED RULES: one text, one or two short sentences, under 240 characters. Never repeat a line that is already in the conversation. Never invent urgency, deadlines, discounts or prices. If a deadline is given below you may mention it once, plainly, as helpful information and never as pressure. About when the clean happens, say only that the team will be in touch to schedule the job, and never name a month or date for it. The only prices you may mention are in the offer below. No links. Never promise a day or time. Never guilt them for not replying. Make it easy to say not now. Plain text only, no quotation marks around it, no emojis.",
     OFFER,
+  ].filter(Boolean).join("\n");
+  const system = [
+    stable,
     t.deadline && formatDeadline(t.deadline) && !deadlinePassed(t.deadline) ? `DEADLINE for this customer: the price is good through ${formatDeadline(t.deadline)}. Approving the quote by then locks it in.` : "There is no deadline to mention for this customer.",
   ].filter(Boolean).join("\n");
   const situation = t.kind === "promo"
@@ -84,7 +87,7 @@ export async function writeFollowUp(env: Env, t: { kind: "promo" | "quote"; firs
     : `SITUATION: ${t.firstName || "this customer"} asked for a quote${t.stories ? ` for a ${t.stories} story home` : ""}, we texted them the quote link, and they have gone quiet. This is follow up number ${t.nth}. Do not resend or mention a link. Check in like a mate would, add something new, and make it easy to ask a question or say not now. IMPORTANT: if the customer's last messages say they want to wait, will get back to us, are thinking it over, or gave a reason and a rough time (for example waiting for the leaves to drop), do NOT nudge them: reply with only the single word SKIP.`;
   const convo = t.history.length ? "THE CONVERSATION SO FAR:\n" + t.history.join("\n") : "There has been no conversation beyond our first text.";
   const notes = t.notes?.length ? "THE TEAM'S NOTES ON THIS CUSTOMER, oldest first. Read all of it before you write so you know the whole history. These are internal: never quote them, never mention that notes exist, and never state a price from them. If a note shows a person is already handling them or they should be left alone, reply with exactly SKIP.\n" + t.notes.join("\n") + "\n\n" : "";
-  const raw = await runAgent(env, { name: "dash", system, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes}${convo}\n\nWrite the follow up text.` }]);
+  const raw = await runAgent(env, { name: "dash", system, cachePrefix: stable, maxTokens: 300, model: env.BOT_MODEL }, [{ role: "user", content: `${situation}\n\n${notes}${convo}\n\nWrite the follow up text.` }]);
   if (/^\W*skip\W*$/i.test(raw)) return { text: "", problems: [], skip: true };
   const text = plainPunctuation(raw.replace(/^["'\s]+|["'\s]+$/g, ""));
   const problems = replyProblems(text);
