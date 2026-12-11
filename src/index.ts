@@ -757,6 +757,14 @@ export default {
       const { runFlowQueue } = await import("./flowlive");
       return json(await runFlowQueue(env));
     }
+    // Read only: any Jobber query, for checking how the team keeps things in Jobber before the app copies it. Mutations are refused.
+    if (url.pathname === "/admin/jobber/read" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { account?: string; query?: string; variables?: Record<string, unknown> };
+      const q = String(b.query ?? "");
+      if (!/^\s*(query\b|\{)/.test(q) || /\bmutation\b/i.test(q)) return json({ error: "read only: send a query" }, 400);
+      try { return json(await gql(env, b.account === "dunzo" ? "dunzo" : "lights", q, b.variables ?? {})); } catch (e) { return json({ error: (e as Error).message.slice(0, 500) }, 502); }
+    }
     // Read only: one Dunzo quote as Jobber has it, to check a draft the app made.
     if (url.pathname === "/admin/jobber/quote") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
