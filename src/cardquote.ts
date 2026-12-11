@@ -255,7 +255,6 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
   if (rc.status !== "checked") problems.push("Mark the card as checked first, so a person has looked over what was read.");
   let priced = priceCard(rc.card, cleanFacts(rc.quote_facts ?? {}));
   // partial: quote what can be priced and leave the rest off, named in the team note (used when no person is in the loop).
-  if (priced.needs.length && !opts.partial) problems.push("The price is not finished: " + priced.needs.join(" "));
   // Every line comes from the company's own Products and Services list in Jobber.
   const products = await listProducts(env, "dunzo");
   let built = productLines(priced, rc.card, products);
@@ -326,6 +325,8 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
       mayHave = b.maybe.flatMap((q) => kindsNamed(q.names).filter((k) => kindsNamed(named).includes(k)).map((k) => `${k} (approved quote #${q.quote})`));
     }
   }
+  // Checked on the card as it is quoted, after any bought work came off.
+  if (priced.needs.length && !opts.partial) problems.push("The price is not finished: " + priced.needs.join(" "));
   const lines = spreadExtras(built.lines, priced);
   if (!lines.length) problems.push(alreadyHad.length ? `Nothing left to quote: the customer already bought ${alreadyHad.join(", ")}.` : "Nothing on the card to quote.");
   // One photo per line, the best one for that part of the home. They ride in on the note and are moved to their lines a minute later.

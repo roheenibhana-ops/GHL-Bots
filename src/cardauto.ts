@@ -432,7 +432,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   // nothing to quote and nothing to fix, so no quote and no email. Their report still goes as usual.
   if (!r.quote && !was && r.plan.alreadyHad?.length && !r.plan.lines.length && r.plan.client) return { job, quoted: false, why: [`already bought: ${r.plan.alreadyHad.join(", ")}`] };
   if (!r.quote) {
-    const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...missing, ...flags, see], to);
+    const sent = await emailTeam(env, `Report card for ${job} could not be made into a quote`, [`The crew's report card for ${job} (${cardDate}) was read and priced, but the draft quote could not be made in Jobber.`, "Why:", ...r.plan.problems.map((x) => "- " + x), ...(r.plan.needs ? (r.plan.needs.length ? ["A number is missing, so these are left off the quote or shown at the minimum price. Fix them by hand before sending:", ...r.plan.needs.map((n) => "- " + n)] : []) : missing), ...flags, see], to);
     return { job, quoted: false, why: r.plan.problems, email: sent };
   }
   // The stand in card made from photo notes has done its job: the real card now holds the quote.
