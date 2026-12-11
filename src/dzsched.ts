@@ -88,7 +88,8 @@ export function lay<T extends LL & { min: number }>(stops: T[], fixed: Fixed[], 
     const d = order.length ? driveMin(km(at, s)) : 0; // the drive out from the shop is before the day starts
     t += d; drive += d;
     if (!lunch && t >= LUNCH_AT) { t += LUNCH; lunch = true; }
-    for (const [b0, b1] of busy) if (t < b1 && t + s.min > b0) t = Math.max(t, b1);
+    t = Math.ceil(t / 15) * 15; // visits start on the quarter hour
+    for (const [b0, b1] of busy) if (t < b1 && t + s.min > b0) t = Math.ceil(Math.max(t, b1) / 15) * 15;
     if (t + s.min > r.endMin) return null;
     order.push({ ...s, startMin: t, driveMin: d });
     t += s.min; at = s;

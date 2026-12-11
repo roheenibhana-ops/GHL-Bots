@@ -121,3 +121,9 @@ describe("Dunzo scheduler, review fixes", () => {
     expect(workDates("2026-12-14", { ...R, until: "2026-12-16" })).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
   });
 });
+describe("Dunzo scheduler, times", () => {
+  it("visits start on the quarter hour", () => {
+    const l = lay([job(), job({ lat: 38.70, lng: -121.20 }), job({ lat: 38.66, lng: -121.25 })], [], R)!;
+    for (const s of l.order) expect(s.startMin % 15).toBe(0);
+  });
+});
