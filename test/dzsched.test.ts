@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dzPlan, holdWhy, lay, workDates, usualCrew, addDays, type WJob, type Fixed, type Rules, type Ours } from "../src/dzsched";
+import { dzPlan, holdWhy, lay, workDates, usualCrew, addDays, fixedFrom, type WJob, type Fixed, type Rules, type Ours } from "../src/dzsched";
 import { AGENT_TEXT } from "../src/flows";
 import { promisesDate } from "../src/bot";
 
@@ -81,9 +81,9 @@ describe("Dunzo scheduler", () => {
     expect(p.counts.late).toBe(1);
     expect(p.days[0].stops[0].by).toBe(addDays("2026-12-01", 14));
   });
-  it("the usual crew is the most common set in the last month", () => {
+  it("the usual crew is everyone on a third of last month's visits", () => {
     const v = (ids: string[], start = "2026-12-05T16:00:00Z") => ({ start, end: null, minutes: 60, allDay: false, lat: null, lng: null, total: 0, items: [], crew: ids.map((x) => x + " name"), crewIds: ids });
-    const c = usualCrew([v(["a", "b"]), v(["b", "a", "c"]), v(["c", "a", "b"]), v(["z"], "2026-10-01T00:00:00Z"), v(["z"], "2026-10-02T00:00:00Z")], "2026-11-11T00:00:00Z");
+    const c = usualCrew([v(["a", "b"]), v(["b", "a", "c"]), v(["c", "a", "b"]), v(["a"]), v(["d"]), v(["a", "b"]), v(["z"], "2026-10-01T00:00:00Z"), v(["z"], "2026-10-02T00:00:00Z")], "2026-11-11T00:00:00Z");
     expect(c.ids).toEqual(["a", "b", "c"]);
   });
   it("the approval text says 2 weeks, by route, the day before, no need to be home, and keeps the duplicate check phrase", () => {
@@ -93,5 +93,31 @@ describe("Dunzo scheduler", () => {
     expect(t).toMatch(/day before/);
     expect(t).not.toMatch(/[—–-]/);
     expect(promisesDate(t)).toBe(false);
+  });
+});
+
+describe("Dunzo scheduler, review fixes", () => {
+  it("a visit over several days blocks every day it runs", () => {
+    const f = fixedFrom([{ start: "2026-12-15T16:00:00Z", end: "2026-12-17T23:00:00Z", minutes: null, allDay: false, lat: 1, lng: 1, total: 0, items: [], crew: [] }]);
+    expect(f.map((x) => [x.date, x.allDay])).toEqual([["2026-12-15", false], ["2026-12-16", true], ["2026-12-17", false]]);
+    expect(f[0].end).toBe(1440);
+    expect(f[2].start).toBe(0);
+    expect(f[2].end).toBe(15 * 60);
+  });
+  it("a booked job that fits nowhere keeps its slot, and nothing else takes it", () => {
+    const a = job(), b = job();
+    const ours: Ours = { [a.id]: { visitId: a.visitId, jobNumber: a.jobNumber, client: a.client, date: "2026-12-14", start: 480, min: 60 } };
+    // Clark fills the morning of the 14th from 8:00 to 9:00 and every other day.
+    const days = workDates("2026-12-13", { ...R, nDays: 30 });
+    const fx: Fixed[] = [{ date: "2026-12-14", start: 480, end: 540, allDay: false, lat: null, lng: null, client: "Clark", jobNumber: "1" },
+      { date: "2026-12-14", start: 540, end: 990, allDay: false, lat: null, lng: null, client: "Clark", jobNumber: "2" },
+      ...days.slice(1).map((d) => ({ date: d, start: 0, end: 1440, allDay: true, lat: null, lng: null, client: "Clark", jobNumber: "" }))];
+    const p = dzPlan([a, b], ours, fx, TODAY, R);
+    expect(p.unplaced.map((u) => u.jobNumber).sort()).toEqual([a.jobNumber, b.jobNumber].sort());
+    expect(p.unplaced.find((u) => u.jobNumber === a.jobNumber)!.why).toMatch(/clashes/);
+    expect(p.days.flatMap((d) => d.stops)).toHaveLength(0);
+  });
+  it("plans no day past the last one read from the calendar", () => {
+    expect(workDates("2026-12-14", { ...R, until: "2026-12-16" })).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
   });
 });

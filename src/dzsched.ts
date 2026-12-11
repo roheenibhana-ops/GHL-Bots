@@ -34,7 +34,7 @@ const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${St
 
 // ---------- Settings ----------
 const hm = (v: string | undefined, d: number) => { const m = /^(\d{1,2}):(\d{2})$/.exec((v ?? "").trim()); const x = m ? Number(m[1]) * 60 + Number(m[2]) : d; return x >= 5 * 60 && x <= 21 * 60 ? x : d; };
-export type Rules = { startMin: number; endMin: number; maxMin: number; deadlineDays: number; weekdays: number[]; off: Set<string>; nDays: number };
+export type Rules = { startMin: number; endMin: number; maxMin: number; deadlineDays: number; weekdays: number[]; off: Set<string>; nDays: number; until?: string };
 export function rulesOf(env: Env): Rules {
   const wd = (E(env).DZ_WORKDAYS ?? "1,2,3,4,5").split(",").map((x) => Number(x.trim())).filter((x) => x >= 0 && x <= 6);
   const off = new Set([...(E(env).DZ_DAYS_OFF ?? "").split(/[,\s]+/), ...(E(env).BLACKOUT_DATES ?? "").split(/[,\s]+/)].map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)));
@@ -67,9 +67,9 @@ export function holdWhy(j: Pick<WJob, "lat" | "min" | "doneVisits" | "notes" | "
 }
 
 /** The working dates from `from` on: chosen weekdays, not days off. Pure. */
-export function workDates(from: string, r: Pick<Rules, "weekdays" | "off" | "nDays">): string[] {
+export function workDates(from: string, r: Pick<Rules, "weekdays" | "off" | "nDays" | "until">): string[] {
   const out: string[] = [];
-  for (let d = from; out.length < r.nDays; d = addDays(d, 1)) if (r.weekdays.includes(new Date(d + "T12:00:00Z").getUTCDay()) && !r.off.has(d)) out.push(d);
+  for (let d = from; out.length < r.nDays && (!r.until || d <= r.until); d = addDays(d, 1)) if (r.weekdays.includes(new Date(d + "T12:00:00Z").getUTCDay()) && !r.off.has(d)) out.push(d);
   return out;
 }
 
@@ -168,7 +168,15 @@ export function dzPlan(jobs: WJob[], ours: Ours, fixed: Fixed[], today: string, 
     });
     days.push({ date: d, stops, fixed: fixedOn(d).map(fx), endMin: l.end, driveMin: l.drive });
   }
-  const unplaced = pool.map((j) => ({ jobNumber: j.jobNumber, client: j.client, by: by(j), why: `no room in the next ${r.nDays} working days` }));
+  // A job the app booked that now fits nowhere keeps its old time (it is still booked there in Jobber), so nothing else may take that slot: plan again with it held where it is.
+  const stuck = pool.filter((j) => ours[j.id]);
+  if (stuck.length) {
+    const keep: Fixed[] = stuck.map((j) => { const o = ours[j.id]; return { date: o.date, start: o.start, end: o.start + o.min, allDay: false, lat: j.lat, lng: j.lng, client: `${j.client} (app booked, clashes, left where it is)`, jobNumber: j.jobNumber }; });
+    const again = dzPlan(jobs.filter((j) => !stuck.includes(j)), Object.fromEntries(Object.entries(ours).filter(([k]) => !stuck.some((j) => j.id === k))), [...fixed, ...keep], today, r);
+    again.unplaced.push(...stuck.map((j) => ({ jobNumber: j.jobNumber, client: j.client, by: by(j), why: `booked by the app on ${ours[j.id].date} ${clock(ours[j.id].start)}, which now clashes with another visit, and no other day has room: Clark to look` })));
+    return again;
+  }
+  const unplaced = pool.map((j) => ({ jobNumber: j.jobNumber, client: j.client, by: by(j), why: `no room in the working days ahead` }));
   return { at: new Date().toISOString(), mode: "", firstDate, days: days.sort((a, b) => a.date.localeCompare(b.date)), held, unplaced, counts, rules: rulesText(r) };
 }
 const fx = (f: Fixed) => ({ client: f.client, jobNumber: f.jobNumber, start: f.allDay ? "All day" : clock(f.start), startMin: f.start, min: f.allDay ? 0 : f.end - f.start, lat: f.lat, lng: f.lng });
@@ -186,26 +194,44 @@ function rulesText(r: Rules): string[] {
   ];
 }
 
-/** The crew on most of the last month's visits, as Jobber user ids. Pure. */
+/** The usual crew: everyone on at least a third of the last month's visits that had someone on them (at most four), as Jobber user ids. Pure. */
 export function usualCrew(hist: RVisit[], since: string): { ids: string[]; names: string[] } {
-  const n = new Map<string, { c: number; ids: string[]; names: string[] }>();
+  const n = new Map<string, { c: number; name: string }>();
+  let total = 0;
   for (const v of hist) {
     if (!v.crewIds?.length || v.start < since) continue;
-    const k = v.crewIds.slice().sort().join("+");
-    const e = n.get(k) ?? { c: 0, ids: v.crewIds.slice().sort(), names: v.crew.slice() };
-    e.c++; n.set(k, e);
+    total++;
+    v.crewIds.forEach((id, k) => { const e = n.get(id) ?? { c: 0, name: v.crew[k] ?? "" }; e.c++; n.set(id, e); });
   }
-  const best = [...n.values()].sort((a, b) => b.c - a.c)[0];
-  return best ? { ids: best.ids, names: best.names } : { ids: [], names: [] };
+  const pick = [...n.entries()].filter(([, e]) => e.c >= total / 3).sort((a, b) => b[1].c - a[1].c).slice(0, 4);
+  return { ids: pick.map(([id]) => id).sort(), names: pick.map(([, e]) => e.name) };
+}
+
+/** Clark's visits as blocks on each date they cover: a visit over several days blocks every day it runs. Pure. */
+export function fixedFrom(vs: RVisit[]): Fixed[] {
+  const out: Fixed[] = [];
+  for (const v of vs) {
+    const d0 = pDate(v.start), s = pMin(v.start);
+    const d1 = v.end ? pDate(v.end) : d0;
+    const base = { lat: v.lat, lng: v.lng, client: v.client ?? "", jobNumber: v.jobNumber ?? "" };
+    if (d1 <= d0) { out.push({ ...base, date: d0, start: s, end: v.allDay ? 24 * 60 : s + (v.minutes ?? 60), allDay: v.allDay || (v.minutes ?? 0) >= 420 }); continue; }
+    for (let d = d0, i = 0; d <= d1 && i < 60; d = addDays(d, 1), i++) {
+      const first = d === d0, last = d === d1;
+      out.push({ ...base, date: d, start: first ? s : 0, end: last && !v.allDay ? pMin(v.end!) : 24 * 60, allDay: v.allDay || (!first && !last) });
+    }
+  }
+  return out;
 }
 
 // ---------- Reading Jobber ----------
 type GJ = { id: string; jobNumber: number; title: string | null; instructions: string | null; total: number; createdAt: string; quote: { transitionedAt: string | null } | null; client: { name: string } | null;
   property: { address: { street1: string | null; city: string | null; coordinates: { latitude: number; longitude: number } | null } } | null; lineItems: { nodes: { name: string }[] }; visits: { nodes: { id: string; startAt: string | null; isComplete: boolean }[] } };
 const JOBF = "id jobNumber title instructions total createdAt quote { transitionedAt } client { name } property { address { street1 city coordinates { latitude longitude } } } lineItems(first: 4) { nodes { name } } visits(first: 6) { nodes { id startAt isComplete } }";
-const toJob = (j: GJ, hist: RVisit[], rate: number, dayMin: number): WJob | null => {
+const toJob = (j: GJ, hist: RVisit[], rate: number, dayMin: number, waiting = true): WJob | null => {
   const open = j.visits.nodes.filter((v) => !v.isComplete);
   if (open.length !== 1) return null;
+  // Waiting means the one open visit has no time yet. One with a time is on the calendar already (Jobber's status can lag), and is never taken.
+  if (waiting && open[0].startAt) return null;
   const rj: RJob = { id: j.id, jobNumber: String(j.jobNumber), client: j.client?.name ?? "", street: j.property?.address.street1 ?? "", city: j.property?.address.city ?? "", lat: j.property?.address.coordinates?.latitude ?? null, lng: j.property?.address.coordinates?.longitude ?? null, total: j.total ?? 0, items: j.lineItems.nodes.map((x) => x.name), createdAt: j.createdAt };
   const est = estimate(rj, hist, rate, dayMin);
   return { ...rj, visitId: open[0].id, title: j.title ?? "", notes: `${j.title ?? ""}\n${j.instructions ?? ""}`, approvedAt: j.quote?.transitionedAt ?? j.createdAt, doneVisits: j.visits.nodes.length - open.length, min: est.minutes, why: est.why };
@@ -229,31 +255,44 @@ export async function workOut(env: Env, now = Date.now()): Promise<{ plan: DzPla
   const r = rulesOf(env);
   const hist = await visitsBetween(env, "dunzo", new Date(now - 90 * 86_400_000).toISOString(), new Date(now).toISOString(), 4);
   const L = learn(hist);
-  const jd = await gql<{ jobs: { nodes: GJ[] } }>(env, "dunzo", `query { jobs(first: 60, filter: { status: unscheduled }) { nodes { ${JOBF} } } }`);
-  const jobs = jd.jobs.nodes.map((j) => toJob(j, hist, L.rate, L.dayMin)).filter((j): j is WJob => !!j);
+  const jd = await gql<{ jobs: { nodes: GJ[] } }>(env, "dunzo", `query { jobs(first: 100, filter: { status: unscheduled }) { nodes { ${JOBF} } } }`);
   const { id: oursId, body: ours0 } = await loadOurs(env);
+  const jobs = jd.jobs.nodes.filter((j) => !ours0[j.id]).map((j) => toJob(j, hist, L.rate, L.dayMin)).filter((j): j is WJob => !!j);
   const ours: Ours = {};
   const ids = Object.keys(ours0);
+  const read = async (chunk: string[]): Promise<Record<string, GJ | null>> => {
+    const q = `query { ${chunk.map((id, k) => `j${k}: job(id: "${id.replace(/"/g, "")}") { ${JOBF} }`).join(" ")} }`;
+    try { return await gql<Record<string, GJ | null>>(env, "dunzo", q, {}); } catch (e) {
+      // One deleted job fails the whole read: read them one by one, and a job that cannot be read is no longer the app's.
+      if (chunk.length === 1) return { j0: null };
+      const out: Record<string, GJ | null> = {};
+      for (let k = 0; k < chunk.length; k++) out[`j${k}`] = (await read([chunk[k]])).j0;
+      return out;
+    }
+  };
   for (let i = 0; i < ids.length; i += 20) {
     const chunk = ids.slice(i, i + 20);
-    const q = `query { ${chunk.map((id, k) => `j${k}: job(id: "${id.replace(/"/g, "")}") { ${JOBF} }`).join(" ")} }`;
-    const res = await gql<Record<string, GJ | null>>(env, "dunzo", q, {});
+    const res = await read(chunk);
     chunk.forEach((id, k) => {
       const g = res[`j${k}`], o = ours0[id];
       const v = g?.visits.nodes.find((x) => x.id === o.visitId);
       if (!g || !v || v.isComplete || !v.startAt) return; // done, gone or unscheduled again: no longer the app's
       if (pDate(v.startAt) !== o.date || pMin(v.startAt) !== o.start) return; // moved by hand: Clark's now
-      const w = toJob(g, hist, L.rate, L.dayMin);
-      if (w) { ours[id] = { ...o, min: o.min }; jobs.push({ ...w, min: o.min }); }
+      const w = toJob(g, hist, L.rate, L.dayMin, false);
+      if (w) { ours[id] = { ...o, min: o.min }; jobs.push({ ...w, visitId: o.visitId, min: o.min }); }
     });
   }
   const oursVisits = new Set(Object.values(ours).map((o) => o.visitId));
-  const ahead = await visitsBetween(env, "dunzo", new Date(Date.parse(today + "T08:00:00Z")).toISOString(), new Date(now + 45 * 86_400_000).toISOString(), 3);
-  const fixed: Fixed[] = ahead.filter((v) => !v.done && !(v.id && oursVisits.has(v.id))).map((v) => {
-    const s = pMin(v.start);
-    return { date: pDate(v.start), start: s, end: v.allDay ? 24 * 60 : s + (v.minutes ?? 60), allDay: v.allDay || (v.minutes ?? 0) >= 420, lat: v.lat, lng: v.lng, client: v.client ?? "", jobNumber: v.jobNumber ?? "" };
-  });
+  // From a week back, so a visit over several days that started before today still holds its days.
+  const PAGES = 8;
+  const ahead = await visitsBetween(env, "dunzo", new Date(Date.parse(addDays(today, -7) + "T08:00:00Z")).toISOString(), new Date(now + 45 * 86_400_000).toISOString(), PAGES);
+  // A full last page means the read was cut short: plan only up to the day before the last one read, so no day is planned over visits not seen.
+  if (ahead.length >= PAGES * 60) r.until = addDays(ahead.map((v) => pDate(v.start)).sort().pop()!, -1);
+  const fixed = fixedFrom(ahead.filter((v) => !v.done && !(v.id && oursVisits.has(v.id))));
+  // Saved without the ones that are done, gone or moved by hand, so the list does not grow for ever.
+  if (Object.keys(ours).length !== ids.length) await saveOurs(env, oursId, ours);
   const plan = dzPlan(jobs, ours, fixed, today, r);
+  if (jd.jobs.nodes.length >= 100) plan.rules.push("More than 100 jobs are waiting: only the first 100 were read.");
   plan.mode = schedMode(env);
   const crew = usualCrew(hist, new Date(now - 30 * 86_400_000).toISOString());
   plan.crew = crew.names;
@@ -275,16 +314,22 @@ export async function loadPlan(env: Env): Promise<DzPlan | null> {
 export async function bookPlan(env: Env, plan: DzPlan, crewIds: string[], max = 8): Promise<{ booked: number; left: number; errors: string[] }> {
   const { id, body: ours } = await loadOurs(env);
   let oid = id;
-  const todo = plan.days.filter((d) => d.date >= plan.firstDate).flatMap((d) => d.stops.filter((s) => s.kind === "new" || s.kind === "move").map((s) => ({ s, date: d.date })))
-    .filter(({ s, date }) => !(ours[s.jobId] && ours[s.jobId].date === date && ours[s.jobId].start === s.startMin));
+  const there = (s: PStop, date: string) => !!ours[s.jobId] && ours[s.jobId].date === date && ours[s.jobId].start === s.startMin;
+  // To book or move, or booked already but the crew could not be put on it last time.
+  const todo = plan.days.filter((d) => d.date >= plan.firstDate).flatMap((d) => d.stops.filter((s) => s.kind !== "locked").map((s) => ({ s, date: d.date })))
+    .filter(({ s, date }) => !there(s, date) || (crewIds.length > 0 && !ours[s.jobId]?.crew));
   const out = { booked: 0, left: 0, errors: [] as string[] };
+  let done = 0; // crew put on a visit already in place
   for (const { s, date } of todo.slice(0, max)) {
     const at = (m: number) => ({ date, time: hhmm(m), timezone: TZ });
+    const moving = !there(s, date);
     try {
+      if (moving) {
       const m = await gql<{ visitEditSchedule: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
         `mutation($id: EncodedId!, $i: VisitEditScheduleInput!) { visitEditSchedule(id: $id, input: $i) { visit { id } userErrors { message } } }`,
         { id: s.visitId, i: { startAt: at(s.startMin), endAt: at(Math.min(s.startMin + Math.max(15, s.min), 23 * 60 + 59)) } });
       if (!m.visitEditSchedule.visit) { out.errors.push(`#${s.jobNumber} ${s.client}: ${m.visitEditSchedule.userErrors.map((e) => e.message).join("; ").slice(0, 160)}`); continue; }
+      }
       let crew = false;
       if (crewIds.length && !ours[s.jobId]?.crew) {
         const a = await gql<{ visitEditAssignedUsers: { visit: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
@@ -295,10 +340,11 @@ export async function bookPlan(env: Env, plan: DzPlan, crewIds: string[], max = 
       ours[s.jobId] = { visitId: s.visitId, jobNumber: s.jobNumber, client: s.client, date, start: s.startMin, min: s.min, crew: crew || !!ours[s.jobId]?.crew };
       // Saved after every visit, so a run cut short knows what it already did.
       oid = await saveOurs(env, oid, ours);
-      out.booked++;
+      if (moving) out.booked++; else if (crew) done++;
     } catch (e) { out.errors.push(`#${s.jobNumber}: ${(e as Error).message.slice(0, 160)}`); break; }
   }
-  out.left = Math.max(0, todo.length - out.booked - out.errors.length);
+  // Left counts every one not done yet, failures included; the evening run stops when a minute makes no headway.
+  out.left = Math.max(0, todo.length - out.booked - done);
   return out;
 }
 
@@ -351,7 +397,7 @@ async function schedStep(env: Env, now: number): Promise<boolean> {
       const crew = usualCrew(hist, new Date(now - 30 * 86_400_000).toISOString());
       const r = await bookPlan(env, plan, crew.ids, 8);
       const booked = (s.booked ?? 0) + r.booked;
-      const errors = [...(s.errors ?? []), ...r.errors].slice(-10);
+      const errors = [...new Set([...(s.errors ?? []), ...r.errors])].slice(-10);
       const stuck = s.lastLeft !== undefined && r.left >= s.lastLeft && !r.booked;
       s = { ...s, booked, errors, lastLeft: r.left, step: r.left === 0 || stuck ? "tell" : "book" };
     }
