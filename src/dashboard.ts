@@ -357,7 +357,7 @@ function api(path,body){var o={headers:{'Authorization':'Bearer '+T,'Content-Typ
  // Cloudflare now and then answers with an error page, not data. A read is tried again twice by itself; a save or send never is, so nothing happens twice.
  function go(){return fetch(path,o).then(function(r){return r.text().then(function(t){var j;try{j=JSON.parse(t)}catch(e){if(body===undefined&&tries<2){tries++;return new Promise(function(ok){setTimeout(ok,1500*tries)}).then(go)}throw new Error(body===undefined?'The server was busy and did not answer. Press Refresh to try again.':'The server was busy and did not answer. Check whether it went through before trying again.')}return fin(r,j)})})}
  return go();
- function fin(r,j){return Promise.resolve(j).then(function(j){if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})}}
+ function fin(r,j){return Promise.resolve(j).then(function(j){if(j&&typeof j.error==='string'&&/throttled/i.test(j.error))j.error='Jobber is busy, try again in a minute';if(r.status===401&&KIOSK)throw new Error(j.error||'This link no longer works.');if(r.status===401){lock();throw new Error('Wrong token')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})}}
 function ago(iso){var s=(Date.now()-new Date(iso).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
 function lock(){sessionStorage.removeItem('t');T='';$('app').style.display='none';$('gate').classList.add('on');clearInterval(timer)}
 var MINI=false;try{MINI=localStorage.getItem('mini')==='1'}catch(e){}
@@ -862,7 +862,7 @@ var RPTAB='td',RPTABZ='auto';
 function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
- if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['mat','Materials'],['sheet','Crew sheet'],['otw','On our way'],['ci','Check ins']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='ci'){vCheckin(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='mat'){vMaterials(p);return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
+ if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['mat','Materials'],['otw','On our way'],['ci','Check ins']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='ci'){vCheckin(p);return}if(RPTABZ==='mat'){vMaterials(p);return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
  if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['load','Lights load'],['wait','Jobs waiting'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='load'){vLightsLoad(p);return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
@@ -1001,7 +1001,7 @@ function vLightsLoad(p){
 function vMaterials(p){
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
- var hx=el('div',null,null,[el('h2',null,'Dunzo Gutters: material checklists'),el('div','sub','Clark’s material form, filled for every Dunzo job still to do: installs, replacements, guards and repairs (work, size, profile, colour, gutter feet as measured plus 20 for the supplier, tear off, end caps, miters, downspouts, stories, roof, fascia) and cleans (guards on, standard or thorough, downspouts, filters to bring). Read from the line items, Clark’s notes and instructions, the customer’s texts and the photos. Anything read off a photo says check, and any estimate says Clark to check. The block starting Materials (app) goes at the end of the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Sam gets the job numbers with a new checklist.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
+ var hx=el('div',null,null,[el('h2',null,'Dunzo Gutters: material checklists'),el('div','sub','Clark’s material form, filled for every Dunzo job still to do: installs, replacements, guards and repairs (work, size, profile, colour, gutter feet as measured plus 20 for the supplier, tear off, end caps, miters, downspouts, stories, roof, fascia) cleans (guards on, standard or thorough, downspouts, filters to bring) and parts jobs (filters or small parts with no clean). Anything written beats a default. Only jobs made after the checklist goes to approve or live get a question for the customer. Read from the line items, Clark’s notes and instructions, the customer’s texts and the photos. Anything read off a photo says check, and any estimate says Clark to check. The block starting Materials (app) goes at the end of the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Sam gets the job numbers with a new checklist.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
  var tag=el('span','td-draft','...');hd.appendChild(tag);
  var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
  var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
@@ -1015,6 +1015,7 @@ function vMaterials(p){
   var tb=el('div','card');tb.style.margin='10px 0';tb.style.padding='12px 14px';mo.appendChild(tb);
   tb.appendChild(el('b',null,(r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific'));
   var pv=el('div','cs-b');pv.style.marginTop='6px';pv.textContent=r.preview||'No new or changed checklists since the last text, so nothing would be sent.';tb.appendChild(pv);
+  if(r.firstText){var ft=el('div','sub');ft.style.marginTop='6px';ft.textContent='First text after going to approve or live: '+r.firstText;tb.appendChild(ft)}
   (r.samLog||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'nothing new, nothing sent':t.status+(t.error?' ('+t.error+')':''))+(t.text?' · '+t.text:'');tb.appendChild(d)});
   var js=r.jobs||[];
   if(!js.length){mo.appendChild(el('div','empty',r.scannedAt?'No Dunzo jobs still to do from the last 60 days.':'The job list has not been read yet. Press Refresh now, or wait for the next run.'));return}
@@ -1022,7 +1023,7 @@ function vMaterials(p){
   var h=el('tr');['Client','Kind','Visit','Key fields','Status','Where found'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
   js.forEach(function(j){var tr=el('tr');
    tr.appendChild(el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job #'+j.job)]));
-   tr.appendChild(el('td',null,j.kind==='install'?'Install':'Clean'));
+   tr.appendChild(el('td',null,j.kind==='install'?'Install':j.kind==='parts'?'Parts':'Clean'));
    tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):'Not scheduled'));
    tr.appendChild(el('td','sub',j.fields||'?'));
    var st=el('td',null,j.status);st.style.minWidth='220px';
@@ -1030,6 +1031,7 @@ function vMaterials(p){
    if(j.handsOff){st.appendChild(el('div','sub','Left for Clark: '+j.handsOff.why))}
    if(j.asked){st.appendChild(el('div','sub','Asked '+ago(j.asked.at)+': '+j.asked.text))}else if(j.wouldAsk){st.appendChild(el('div','sub','Would ask: '+j.wouldAsk))}
    if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
+   if(j.noAsk&&!j.asked){st.appendChild(el('div','sub','No question: '+(j.noAsk==='booked before go live'?'booked before go live, the crew counts on site':j.noAsk)))}
    if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
    tr.appendChild(st);
    var w=el('td','sub',(j.used&&j.used.length?'From: '+j.used.join(', ')+'. ':'')+(j.photos?j.photos+' photo'+(j.photos>1?'s':'')+' looked at. ':'No photos. ')+(j.sources||''));w.style.minWidth='160px';if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);

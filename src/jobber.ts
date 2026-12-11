@@ -86,17 +86,51 @@ async function loadToken(env: Env, account: Account): Promise<{ token: string; e
   return { token: t.access_token, expires: Date.now() + (t.expires_in ?? 55 * 60) * 1000 };
 }
 
+// ---- Throttling: Jobber answers "Throttled" when the query cost budget is used up (it refills within seconds) ----
+/** What the dashboard shows instead of Jobber's raw throttle error. */
+export const JOBBER_BUSY = "Jobber is busy, try again in a minute";
+/** Is this error (or message) Jobber saying it is throttled? Pure. */
+export function isThrottled(e: unknown): boolean {
+  const m = typeof e === "string" ? e : String((e as Error)?.message ?? e ?? "");
+  return /\bthrottl(ed|ing)\b/i.test(m) || /\bJobber GraphQL 429\b/.test(m);
+}
+/** An error's text for the dashboard: the friendly line when Jobber is throttled, else the message (cut to `max`). Pure. */
+export const errorText = (e: unknown, max = 300): string => (isThrottled(e) ? JOBBER_BUSY : String((e as Error)?.message ?? e ?? "").slice(0, max));
+/**
+ * How long to wait before one retry of a throttled call, in ms: from Jobber's throttle status (what the query needs less
+ * what is left, at the refill rate) when given, else 1.5s; never more than 2.5s, so a run stays well inside its time. Pure.
+ */
+export function throttleWait(errors: unknown): number {
+  const arr = Array.isArray(errors) ? errors : [];
+  for (const x of arr) {
+    const c = (x as { extensions?: { cost?: { requestedQueryCost?: number; throttleStatus?: { currentlyAvailable?: number; restoreRate?: number } } } })?.extensions?.cost;
+    const need = Number(c?.requestedQueryCost), have = Number(c?.throttleStatus?.currentlyAvailable), rate = Number(c?.throttleStatus?.restoreRate);
+    if (Number.isFinite(need) && Number.isFinite(have) && rate > 0) return Math.min(2500, Math.max(500, Math.ceil(((need - have) / rate) * 1000) + 250));
+  }
+  return 1500;
+}
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
 export async function gql<T>(env: Env, account: Account, query: string, variables?: Record<string, unknown>, version?: string): Promise<T> {
-  const res = await fetch(GRAPHQL_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await accessToken(env, account)}`,
-      "Content-Type": "application/json",
-      "X-JOBBER-GRAPHQL-VERSION": version ?? env.JOBBER_API_VERSION,
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-  const body = (await res.json()) as { data?: T; errors?: { message: string }[] };
+  const call = async () => {
+    const res = await fetch(GRAPHQL_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${await accessToken(env, account)}`,
+        "Content-Type": "application/json",
+        "X-JOBBER-GRAPHQL-VERSION": version ?? env.JOBBER_API_VERSION,
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { data?: T; errors?: { message: string }[] };
+    return { res, body };
+  };
+  let { res, body } = await call();
+  // Throttled: one short wait and one more try (one extra outbound call at most), then the error as before.
+  if ((res.status === 429 || body.errors?.some((x) => isThrottled(x?.message ?? ""))) && !/^\s*mutation\b/.test(query)) {
+    await sleep(throttleWait(body.errors));
+    ({ res, body } = await call());
+  }
   if (!res.ok || body.errors?.length) throw new Error(`Jobber GraphQL ${res.status}: ${JSON.stringify(body.errors ?? body).slice(0, 500)}`);
   return body.data as T;
 }

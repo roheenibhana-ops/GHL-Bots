@@ -3,7 +3,7 @@
 // the calendar then, in order: the time, the customer, the address, the work, the notes the crew should know (job and
 // visit instructions, and the app's scheduling notes on the client: gate codes, dogs, things to be careful of) and the
 // customer's phone, with a Google Maps link for the whole route from the shop.
-// CREW_SHEET: off, preview (built and shown on Schedule plan, sends nothing; the default) or on (texted to the leads).
+// CREW_SHEET: off (the default; switched off by the owner 2026-12-11, the crew have the Jobber app), preview (built, sends nothing) or on (texted to the leads).
 // It goes only to the team, never to a customer.
 import type { Env, Account } from "./types";
 import { sb } from "./db";
@@ -22,7 +22,7 @@ const CREW_NOTE = /scheduling notes|gate|code|lock|key|dog|cat|pet|tile|fragile|
 /** Which companies get the morning sheet. Santa's Lights does not (owner via Roheeni, 2026-12-11): the boys have the Jobber
  *  app, so Tyler gets the evening load text from src/lightsload.ts instead. How Dunzo's should work is still to be decided. */
 export const SHEET_ACCOUNTS: Account[] = ["dunzo"];
-export const sheetMode = (env: Env): "off" | "preview" | "on" => { const m = (E(env).CREW_SHEET ?? "preview").trim(); return m === "on" || m === "off" ? m : "preview"; };
+export const sheetMode = (env: Env): "off" | "preview" | "on" => { const m = (E(env).CREW_SHEET ?? "off").trim(); return m === "on" || m === "preview" ? m : "off"; };
 export const sheetAt = (env: Env) => { const m = /^(\d{1,2}):(\d{2})$/.exec((E(env).CREW_SHEET_AT ?? "").trim()); const v = m ? Number(m[1]) * 60 + Number(m[2]) : 6 * 60 + 30; return v >= 4 * 60 && v <= 9 * 60 ? v : 6 * 60 + 30; };
 export const leadOf = (env: Env, a: Account) => ((a === "dunzo" ? E(env).CREW_LEAD_DUNZO : E(env).CREW_LEAD_LIGHTS) ?? "").trim() || (a === "dunzo" ? "Samuel Wooten" : "Tyler Pepper");
 const phoneSetting = (env: Env, a: Account) => normalizePhone((a === "dunzo" ? E(env).CREW_PHONE_DUNZO : E(env).CREW_PHONE_LIGHTS) ?? "");

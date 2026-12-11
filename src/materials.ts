@@ -5,7 +5,9 @@
 //    the hour). Gutter installs, replacements, guards, downspouts and repairs get the INSTALL checklist (Clark's form:
 //    01 Job, 02 Gutter and downspout specs, 03 Property, 04 Scope and site notes); gutter cleans get the CLEAN checklist
 //    (guards on, standard or thorough, stories, high roof, downspouts, filters to bring, extras, miters, parts sold).
-//    Other work (roof wash, solar, windows) has nothing to bring and is left out.
+//    A job with no gutter cleaning line that only sells filters or small parts is a PARTS job (the parts and filters
+//    listed), never a clean. Other work (roof wash, solar, windows) has nothing to bring and is left out (counted only);
+//    with line items on the job, its title never makes it a clean (owner, 2026-12-11).
 //  - For each job it gathers the line items (the option bought decides the size), the quote's options, every note with
 //    its date, Clark's job and visit instructions, client notes, the customer's texts, an earlier report card on the
 //    street and up to 6 photos (CompanyCam, texted in through GoHighLevel, Jobber note pictures). A model reads it only
@@ -19,9 +21,14 @@
 //  - It adds the checklist as ONE block at the end of the job's and each open visit's instructions, starting with the
 //    line "Materials (app):". Clark's words are never changed and nothing is deleted. If Clark changes or removes the
 //    block, the job is his and the app never writes it again.
+//  - A value WRITTEN anywhere (Clark's note, a bought line, job or visit instructions, the customer's text) always beats a
+//    default, a photo read or an estimate (owner, 2026-12-11: job 320's "4 round downspouts" had shown "2x3 (default)").
+//    `writtenFacts` reads it in code as well, so it holds even when the model misses it.
 //  - A clean missing whether guards are on, or the downspout count when filters are to be brought, asks the customer
-//    once (approve: waits on Approvals).
-//  - At MATERIALS_AT (5pm) Pacific Sam gets one short text with the job numbers whose checklist is new or changed.
+//    once (approve: waits on Approvals), but only for jobs made after the checklist first ran in approve or live (`liveAt`
+//    in the matstate row; owner, 2026-12-11). Jobs booked before that never get a question: the crew counts on site.
+//  - At MATERIALS_AT (5pm) Pacific Sam gets one short text with the job numbers whose checklist is new or changed. His
+//    first text after going to approve or live, with more than 5 new (the backfill), is one line instead of the list.
 // MATERIALS: preview (the default: shows it all on Schedule plan, Materials; writes, asks and texts nothing), approve
 // (writes Jobber, texts Sam, questions wait on Approvals), live (questions send too) or off.
 import type { Env } from "./types";
@@ -53,26 +60,38 @@ const pacific = (now: number) => {
 };
 
 // ---------- Which kind of checklist (pure) ----------
-export type MatKind = "install" | "clean";
+export type MatKind = "install" | "clean" | "parts";
 const CLEAN_RE = /gutter\s*clean|clean(ing)?\b.*gutter|gutter maintenance|maintenance plan|tune.?up|unclog|downspout flush/i;
 const FILTER_RE = /filter|clog\s*hog/i;
 const SMALL_RE = /miter|elbow|end\s*cap|splash|extension|outlet|unclog|seal/i;
+/** Words that make a line real install or repair work even when it names a small part ("Gutter replacement with new end caps"). */
+const BIG_RE = /seamless|replace|install|repair|rehang|re.?pitch|guard|fascia|new gutter/i;
+/** Other work with nothing for the gutter crew to bring (owner, 2026-12-11): it never makes a job a clean. */
+const OTHER_RE = /roof|solar|window|pressure|power\s*wash|soft\s*wash|moss|skylight|dryer\s*vent|siding|christmas|holiday/i;
 const INSTALL_RE = /seamless|gutter (installation|install|replacement|repair)|gutter guard|guard install|leaf\s*blaster|lock.?on|micro.?mesh|downspout|\b\d\s*x\s*\d\b|round downspout|rehang|re.?pitch|fascia|scupper|end\s*cap|hanger|miter|elbow|outlet|install .*gutter|new gutter/i;
 /**
  * Which checklist a job needs from its line item names (and its title when there are none): "install" for gutters,
  * guards, downspouts and repairs that need parts; "clean" for gutter cleans (small parts sold on a clean stay a clean);
- * null for other work (roof wash, solar, windows), which has nothing to bring. Pure.
+ * "parts" for a job with no gutter cleaning line that only sells filters or small parts (owner, 2026-12-11: never
+ * labelled a clean); null for other work (roof wash, solar, windows), which has nothing to bring. When the job has line
+ * items they decide: a job whose only lines are other work is never made a clean by its title. Pure.
  */
 export function kindOf(lines: string[], title?: string | null): MatKind | null {
   const names = lines.map((l) => l.trim()).filter(Boolean);
   const all = names.length ? names : [title ?? ""];
   const clean = all.some((n) => CLEAN_RE.test(n));
   const parts = all.filter((n) => !CLEAN_RE.test(n) && !FILTER_RE.test(n) && INSTALL_RE.test(n));
-  if (parts.length && !(clean && parts.every((n) => SMALL_RE.test(n)))) return "install";
+  const small = parts.every((n) => SMALL_RE.test(n));
+  // Parts only when every line is itself a small part, never install or repair work that happens to name one.
+  const onlySmall = small && parts.every((n) => !BIG_RE.test(n));
+  if (parts.length && !(clean && small)) return !clean && onlySmall ? "parts" : "install";
   if (clean) return "clean";
-  if (all.some((n) => FILTER_RE.test(n))) return "clean";
-  if (names.length && title && INSTALL_RE.test(title) && !CLEAN_RE.test(title)) return "install";
-  if (names.length && title && CLEAN_RE.test(title)) return "clean";
+  if (all.some((n) => FILTER_RE.test(n))) return "parts";
+  if (names.length) {
+    if (names.some((n) => OTHER_RE.test(n))) return null;
+    if (title && INSTALL_RE.test(title) && !CLEAN_RE.test(title)) return "install";
+    if (title && CLEAN_RE.test(title)) return "clean";
+  }
   return null;
 }
 
@@ -129,8 +148,12 @@ export function normDownspout(x: unknown): string | null {
   if (/2x3/.test(s)) return "2x3";
   if (/^3("|in|inch)?round|3(")?(in|inch)?round/.test(s)) return '3" round';
   if (/^2("|in|inch)?round|2(")?(in|inch)?round/.test(s)) return '2" round';
+  // Round, size not written: the style is kept and the size is left to check (owner, 2026-12-11, job 320).
+  if (/round/.test(s)) return ROUND_ANY;
   return null;
 }
+/** A round downspout whose size nobody wrote. */
+export const ROUND_ANY = "round (size ?)";
 const roofOf = (x: unknown) => { const s = String(x ?? "").toLowerCase(); return /shake|wood/.test(s) ? "wood shake" : /tile/.test(s) ? "tile" : /metal/.test(s) ? "metal" : /flat/.test(s) ? "flat" : /shingle|comp/.test(s) ? "shingle" : s.trim() && !blank(s.trim()) ? "other" : null; };
 const fasciaOf = (x: unknown) => { const s = String(x ?? "").toLowerCase(); return /repair|rot|replace|bad|damag/.test(s) ? "repair needed" : /good|fine|ok/.test(s) ? "good" : null; };
 const tearOf = (x: unknown) => { const s = String(x ?? "").toLowerCase(); return /partial|part|section|some/.test(s) ? "partial" : /^(yes|true|y)/.test(s) ? "yes" : /^(no|false|n)/.test(s) ? "no" : null; };
@@ -149,7 +172,7 @@ const workOf = (x: unknown): string[] | null => {
 const list = (x: unknown, n: number, each: number) => (Array.isArray(x) ? x : []).map((v) => tidy(v, each)).filter((v) => v && !blank(v)).slice(0, n);
 
 /** The model's answer, checked field by field, with the owner's rules applied. Null when it is not JSON. Pure. */
-export function parseChecklist(raw: string, kind: MatKind): Checklist | null {
+export function parseChecklist(raw: string, kind: MatKind, w: Written = {}): Checklist | null {
   const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
   if (a < 0 || b <= a) return null;
   let o: Record<string, unknown>;
@@ -169,7 +192,74 @@ export function parseChecklist(raw: string, kind: MatKind): Checklist | null {
     extras: list(o.extras, 8, 60), partsSold: list(o.partsSold, 8, 60), notes: list(o.notes, 6, 140),
     sources: tidy(o.sources, 300), unsure: (() => { const u = tidy(o.unsure, 300); return blank(u) ? null : u; })(),
   };
-  return withDefaults(c);
+  return withDefaults(c, w);
+}
+
+// ---------- What is written about the job (pure) ----------
+/** One piece of writing about the job, in order: the customer's texts, then notes oldest first, then the bought line names, then Clark's instructions (so the later, more authoritative one wins). */
+export type WText = { text: string; src: Src };
+/** Values written somewhere for the job: each beats any default, photo read or estimate (owner, 2026-12-11). */
+export type Written = {
+  size?: F<number>; gutterColour?: F<string>; downspoutSize?: F<string>; downspoutColour?: F<string>; tearOff?: F<string>; clean?: F<string>;
+  /** Parts jobs: the bought lines as parts, and the filters bought. */
+  parts?: string[]; filters?: F<number>;
+};
+const COLOURS = "musket brown|beaver brown|royal brown|dark brown|light brown|adobe tan|desert sand|eggshell|egg shell|white|black|brown|bronze|almond|clay|ivory|cream|linen|sand|tan|gr[ae]y|galvanized|copper|wicker";
+const COL = `(${COLOURS})`;
+const DS = "down\\s*spouts?";
+const DS_COL_AFTER = new RegExp(`${DS}\\s*(?:=|:|are|in|colou?r)?\\s*(?:colou?r\\s*)?(?:=|:)?\\s*${COL}\\b`, "i");
+const DS_COL_BEFORE = new RegExp(`\\b${COL}\\s+(?:colou?r(?:ed)?\\s+)?(?:(?:\\d\\s*x\\s*\\d|\\d\\s*(?:"|”|''|in(?:ch)?\\.?)?\\s*round|round|square|rectangular)\\s+)?${DS}`, "i");
+const G_COL = new RegExp(`\\bgutters?\\b[^,;]{0,30}?(?:=|:|\\bin\\b|\\bare\\b|colou?r)\\s*\\b${COL}\\b|\\b${COL}\\s+(?:colou?r(?:ed)?\\s+)?(?:[\\w"”]+\\s+){0,3}?gutters?\\b|\\b${COL}\\s+colou?r\\b.{0,40}\\bgutters?\\b`, "i");
+/** Christmas light colours ("warm white color lights") are not a gutter colour. */
+const LIGHTS_COL = /\b(?:warm|cool|cold|pure|multi)\s*-?\s*(?:white|colou?r)|\blights?\b|\bbulbs?\b/i;
+const nice = (c: string) => c.replace(/\b\w/g, (x) => x.toUpperCase()).replace(/^Egg Shell$/, "Eggshell").replace(/^Grey$/, "Gray");
+/** The downspout style written in one piece of text: 2x3, 3x4, 2" or 3" round, or round with no size. Null when none. Pure. */
+export function downspoutStyleIn(t: string): string | null {
+  for (const part of t.split(/[.;\n]|\s\/\s/)) {
+    if (!/down\s*spout|\bds\b/i.test(part)) continue;
+    const s = part.toLowerCase();
+    const r = /\b([23])\s*(?:"|”|''|-?\s*in\b\.?|-?\s*inch(?:es)?)\s*(?:\w+\s+)?round/.exec(s);
+    if (r) return `${r[1]}" round`;
+    if (/\bround\b/.test(s)) return ROUND_ANY;
+    if (/\b3\s*x\s*4\b/.test(s)) return "3x4";
+    if (/\b2\s*x\s*3\b/.test(s)) return "2x3";
+  }
+  return null;
+}
+/** Everything written for the job, read in order so the later, more authoritative piece wins. Pure. */
+export function writtenFacts(texts: WText[], lines: { name: string; quantity?: number | null }[] = []): Written {
+  const w: Written = {};
+  for (const { text, src } of texts) {
+    const t = text.replace(/\s+/g, " ");
+    if (!t.trim()) continue;
+    const ds = downspoutStyleIn(text);
+    if (ds) w.downspoutSize = { v: ds, src };
+    for (const part of text.split(/[.;,\n]|\s\/\s/)) {
+      const hasDs = /down\s*spout/i.test(part);
+      const d = hasDs ? DS_COL_AFTER.exec(part) ?? DS_COL_BEFORE.exec(part) : null;
+      if (d) w.downspoutColour = { v: nice(d[1]), src };
+      else if (!hasDs && /gutter|colou?r/i.test(part) && !LIGHTS_COL.test(part)) {
+        const g = G_COL.exec(part);
+        const c = g ? g[1] ?? g[2] ?? g[3] : null;
+        if (c) w.gutterColour = { v: nice(c), src };
+      }
+    }
+    const sz = /\b([567])\s*(?:"|”|''|-?\s*in\b\.?|-?\s*inch(?:es)?)\s*(?:[\w-]+\s+){0,3}?gutters?\b/i.exec(t) ?? /\bgutters?\b[^.;]{0,30}?\b([567])\s*(?:"|”|''|-?\s*in\b\.?|-?\s*inch(?:es)?)(?!\s*round)/i.exec(t);
+    if (sz) w.size = { v: Number(sz[1]), src };
+    if (/\b(?:no|not|don'?t|do\s+not|without|declined?|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,2}?tear\s*-?\s*off\b|\bno\s+(?:gutter\s+)?removal\b|\bkeep(?:ing)?\s+(?:the\s+)?(?:existing|old)\s+gutters?\b|\bbare\s+fascia\b|\bno\s+gutters\s+(?:now|on|there)\b/i.test(t)) w.tearOff = { v: "no", src };
+    else if (/\bpartial\s+tear|\btear\s*-?\s*off\s+(?:one|1|a|the)\s+(?:side|section|run)\b|\bremove\s+(?:one|1|a)\s+(?:section|run|side)\b/i.test(t)) w.tearOff = { v: "partial", src };
+    else if (/\btear\s*-?\s*off\b|\bremov(?:e|al of|ing)\s+(?:the\s+)?(?:existing|old|current)\s+gutters?\b|\bgutter\s+removal\b|\bhaul\s+away\s+(?:the\s+)?(?:old\s+)?gutters?\b/i.test(t)) w.tearOff = { v: "yes", src };
+    // Thorough only from what was bought or what Clark wrote, never an option offered.
+    if ((src === "quote" || src === "clark") && /\bthorough\b|\bhand\s*clean|\bdeep\s+clean/i.test(t) && !/option|not\s+(?:bought|sold|ticked|wanted)|unticked|offered|declined?|turned\s+down|\b(?:no|not|don'?t|do\s+not|without|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,3}?(?:thorough|hand\s*clean|deep\s+clean)/i.test(t)) w.clean = { v: "thorough", src };
+  }
+  const filterLines = lines.filter((l) => FILTER_RE.test(l.name));
+  if (filterLines.length) {
+    const n = filterLines.reduce((a, l) => { const q = Math.round(Number(l.quantity) || 1); if (q > 1) return a + q; const m = /(?:^|\s)x\s*(\d{1,2})\b|:\s*(\d{1,2})\b|(?:^|\s)(\d{1,2})\s*(?:downspout\s*)?filters?\b/i.exec(l.name); return a + (m ? Number(m[1] ?? m[2] ?? m[3]) : 1); }, 0);
+    w.filters = { v: n, src: "quote" };
+  }
+  const parts = lines.filter((l) => l.name.trim() && !FILTER_RE.test(l.name)).map((l) => `${Number(l.quantity) > 1 ? `${Math.round(Number(l.quantity))} x ` : ""}${tidy(l.name, 50)}`);
+  if (parts.length) w.parts = parts.slice(0, 8);
+  return w;
 }
 
 /**
@@ -178,8 +268,22 @@ export function parseChecklist(raw: string, kind: MatKind): Checklist | null {
  *  - Downspouts: 2x3 with 5" gutters, 3x4 with 7", in the gutter colour, when nobody said.
  *  - A clean is standard unless thorough was sold. With no guards on, one filter per downspout.
  */
-export function withDefaults(c: Checklist): Checklist {
+export function withDefaults(c: Checklist, w: Written = {}): Checklist {
   const x: Checklist = { ...c };
+  // A default is worked out again each time (so a corrected value it came from carries through).
+  for (const k of ["downspoutSize", "downspoutColour", "tearOff", "clean", "filters"] as const) if (x[k].src === "default") x[k] = none() as never;
+  // A value written anywhere beats a default, a photo read or an estimate (owner, 2026-12-11: job 320's "4 round downspouts").
+  const weak = (f: F<unknown>) => f.v === null || f.src === "unknown" || f.src === "photo" || f.src === "estimate";
+  if (w.size && weak(x.size)) x.size = w.size;
+  if (w.gutterColour && weak(x.gutterColour)) x.gutterColour = w.gutterColour;
+  if (w.downspoutSize && (weak(x.downspoutSize) || (x.downspoutSize.v === ROUND_ANY && /round/.test(w.downspoutSize.v ?? "")))) x.downspoutSize = w.downspoutSize;
+  if (w.downspoutColour && weak(x.downspoutColour)) x.downspoutColour = w.downspoutColour;
+  if (w.tearOff && weak(x.tearOff)) x.tearOff = w.tearOff;
+  if (w.clean && x.kind === "clean" && weak(x.clean)) x.clean = w.clean;
+  if (x.kind === "parts") {
+    if (w.filters && weak(x.filters)) x.filters = w.filters;
+    if (!x.partsSold.length && w.parts?.length) x.partsSold = w.parts;
+  }
   for (const k of ["gutterFt", "guardFt"] as const) if (x[k].v !== null && x[k].src === "photo") x[k] = { v: x[k].v, src: "estimate" };
   for (const k of ["endCapsLeft", "endCapsRight", "mitersInside", "mitersOutside"] as const) if (x[k].src === "estimate" || x[k].src === "default") x[k] = none();
   if (x.kind === "install") {
@@ -187,7 +291,7 @@ export function withDefaults(c: Checklist): Checklist {
     if (gutters && x.downspoutSize.v === null && (x.size.v === 5 || x.size.v === 7)) x.downspoutSize = { v: x.size.v === 5 ? "2x3" : "3x4", src: "default" };
     if (x.downspoutColour.v === null && x.gutterColour.v !== null && (gutters || x.downspouts.v)) x.downspoutColour = { v: x.gutterColour.v, src: "default" };
     if (gutters && x.tearOff.v === null) x.tearOff = { v: x.work.v!.includes("replacement") ? "yes" : "no", src: "default" };
-  } else {
+  } else if (x.kind === "clean") {
     if (x.clean.v === null) x.clean = { v: "standard", src: "default" };
     if (x.filters.v === null && x.guardsOn.v === false && x.downspouts.v !== null) x.filters = { v: x.downspouts.v, src: "default" };
     if (x.filters.v === null && x.guardsOn.v === true) x.filters = { v: 0, src: "default" };
@@ -217,6 +321,12 @@ export function blockOf(c: Checklist | null | undefined): string | null {
     if (gutters) L.push(`End caps L ${val(c.endCapsLeft)} R ${val(c.endCapsRight)}, miters in ${val(c.mitersInside)} out ${val(c.mitersOutside)}`);
     if (gutters || work.includes("downspouts") || c.downspouts.v !== null) L.push(`Downspouts ${val(c.downspouts)} x ${val(c.downspoutSize)}${c.downspoutColour.v !== null ? ` ${val(c.downspoutColour)}` : ", colour ?"}`);
     if (work.includes("guards") || c.guardProduct.v !== null) L.push(`Guards ${val(c.guardProduct)}${c.guardFt.v !== null ? `, ${c.guardFt.v} ft${tag(c.guardFt.src)}` : ", ft ?"}`);
+  } else if (c.kind === "parts") {
+    L.push("Parts job (no gutter clean)");
+    if (c.filters.v !== null) L.push(`Filters to bring ${val(c.filters)}`);
+    L.push(`Parts: ${c.partsSold.length ? c.partsSold.join(", ") : "?"}`);
+    if (c.downspouts.v !== null) L.push(`Downspouts ${val(c.downspouts)}${c.downspoutSize.v !== null ? ` x ${val(c.downspoutSize)}` : ""}`);
+    if (c.extras.length) L.push(`Extras: ${c.extras.join(", ")}`);
   } else {
     L.push(`Clean ${val(c.clean)}`);
     L.push(`Guards on ${c.guardsOn.v === null ? "?" : yn(c.guardsOn.v) + tag(c.guardsOn.src)}`);
@@ -323,6 +433,22 @@ export function samText(lead: string, items: SamItem[], max = 15): string | null
   parts.push("Full list in each job in Jobber.");
   return parts.join(" ").replace(/[–—]/g, ",");
 }
+/** More new checklists than this on the first day of approve or live (the backfill) gets one line instead of the list. */
+export const BACKFILL_LIST_MAX = 5;
+/** The one line for the backfill day (owner, 2026-12-11). Pure. */
+export function samBackfillText(lead: string, n: number): string {
+  const first = lead.trim().split(/\s+/)[0] || "Team";
+  return `${first}, material checklists are now on all ${n} open Dunzo jobs in Jobber. From tomorrow you will only get the new ones.`;
+}
+/** Sam's text: on his first text after going to approve or live with more than 5 new checklists, the one backfill line; else the usual list. Pure. */
+export function samMessage(lead: string, items: SamItem[], first: boolean): string | null {
+  if (first && items.length > BACKFILL_LIST_MAX) return samBackfillText(lead, items.length);
+  return samText(lead, items);
+}
+/** Has Sam ever been sent a checklist text in approve or live? Until then his next text is the first one. Pure. */
+export const samFirst = (t: { told?: Record<string, string>; log?: { mode: MatMode; status: string }[] }) =>
+  !Object.keys(t.told ?? {}).length && !(t.log ?? []).some((x) => x.mode !== "preview" && x.status === "sent");
+
 /** The surname for Sam's text: Jobber's last name, else the last word of the name (a company keeps its name). Pure. */
 export function lastOf(name: string, lastName?: string | null): string {
   const l = (lastName ?? "").trim();
@@ -341,9 +467,12 @@ export type MatRec = {
   block?: string | null; wouldWrite?: string | null; written?: { at: string; block: string; visits: number }; past?: string[]; handsOff?: { at: string; why: string };
   photos?: string[]; cc?: Cache; askedAt?: string; asked?: string; askResult?: string; wouldAsk?: string | null; askBlocked?: { at: string; why: string }; askSeg?: string; askStatus?: string; askTries?: number;
   errors?: { at: string; what: string }[];
+  /** When the job was made in Jobber, and why no question goes for it (a job booked before the checklist went to approve or live). */
+  createdAt?: string; noAsk?: string | null;
 };
 type Row = { id: number; body: MatRec };
-type State = { cands: Cand[]; other?: number; scannedAt?: string; scan?: { after: string | null; since: string; found: Cand[]; other: number; pages: number } | null };
+// liveAt: the first time the checklist ran in approve or live (owner, 2026-12-11): only jobs made after it may get a question.
+type State = { cands: Cand[]; other?: number; scannedAt?: string; liveAt?: string; scan?: { after: string | null; since: string; found: Cand[]; other: number; pages: number } | null };
 type SamLog = { date: string; at: string; mode: MatMode; text: string | null; jobs: number; status: "would text" | "sent" | "nothing" | "failed" | "sending"; to?: string; error?: string };
 // Sam's text in its own row (kind matsam), with which checklist of each job he was last told about, so a read never undoes it.
 type SamState = { date?: string; sam?: SamLog; log?: SamLog[]; told?: Record<string, string>; previewTold?: Record<string, string> };
@@ -384,7 +513,7 @@ export function statusOf(r: MatRec, mode: MatMode): string {
   else if (r.block && acts(mode)) s.push("to write");
   else if (r.wouldWrite) s.push("would write");
   const need = needsAsk(r.list);
-  if (need) s.push(r.askedAt ? (r.askStatus === "sent" ? "asked" : "asking") : r.askBlocked ? "cannot ask" : r.wouldAsk && !acts(mode) ? "would ask" : "missing");
+  if (need) s.push(r.askedAt ? (r.askStatus === "sent" ? "asked" : "asking") : r.noAsk ? `no question: ${r.noAsk}` : r.askBlocked ? "cannot ask" : r.wouldAsk && !acts(mode) ? "would ask" : "missing");
   return s.join(", ");
 }
 
@@ -490,6 +619,29 @@ export function sourcesText(j: JJob, kind: MatKind, thread: string[], card: stri
   ].filter(Boolean).join("\n\n");
 }
 
+/**
+ * The writing that can beat a default, in order (later wins): the customer's own texts, the quote, job and client notes
+ * oldest first, the bought line names, then Clark's visit and job instructions. Never the line descriptions (boilerplate),
+ * the quote's options (not all bought), the app's own block or the price book's team note. Pure.
+ */
+export function writtenOf(j: JJob, thread: string[], clarkEdited = false): { texts: WText[]; lines: Line[] } {
+  const own = (t: string | null | undefined) => (clarkEdited ? norm(t) : stripBlock(t));
+  const texts: WText[] = thread.filter((l) => / CUSTOMER: /.test(l)).map((l) => ({ text: l.replace(/^.*? CUSTOMER: /, ""), src: "customer" as Src }));
+  const notes = [...(j.quote?.notes.nodes ?? []), ...j.notes.nodes, ...(j.client?.notes.nodes ?? [])]
+    .map((n) => ({ at: n.createdAt ?? "", m: clean(n.message) }))
+    .filter((n) => n.m && !/^signed copy of quote/i.test(n.m) && !/price book|Materials \(app\)|Load \(app\)/i.test(n.m))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  for (const n of notes) texts.push({ text: n.m, src: "clark" });
+  for (const l of j.lineItems.nodes) texts.push({ text: clean(l.name), src: "quote" });
+  for (const v of j.visits.nodes) { const t = own(v.instructions).trim(); if (t) texts.push({ text: t, src: "clark" }); }
+  const ji = own(j.instructions).trim();
+  if (ji) texts.push({ text: ji, src: "clark" });
+  return { texts, lines: j.lineItems.nodes };
+}
+
+/** Is this job one made before the checklist went to approve or live (or is it not live yet)? Then no question ever goes: the crew counts on site. Pure. */
+export const bookedBeforeLive = (createdAt: string | null | undefined, liveAt: string | null | undefined) => !liveAt || !createdAt || !(Date.parse(createdAt) >= Date.parse(liveAt));
+
 async function contactFor(env: Env, r: MatRec): Promise<string | null> {
   if (r.contactId !== undefined && r.contactId !== null) return r.contactId;
   if (!r.phone) return null;
@@ -557,6 +709,7 @@ const SYSTEM = [
   "6. Downspouts: the count and size as written. Downspout colour as written, else what the photos show, else null (the app fills in the owner's default: the gutter colour, 2x3 with 5\" gutters and 3x4 with 7\").",
   "7. Stories, roof (shingle, tile, metal, flat, wood shake, other) and fascia condition (good or repair needed) from notes or photos. homeSqft only when written.",
   "8. For a CLEAN: guardsOn true or false (written, or plainly visible on the photos; null when you cannot tell); clean is \"thorough\" only when a thorough (everything taken out by hand) clean was sold, else \"standard\"; highRoof true for a high peak or steep roof; downspouts is the number of downspouts on the house when known; filters is the number of downspout filters on a bought line (qty, or the count in the name), else null; mitersReseal is the count on a miter resealing line; extras are short words such as \"patio cover\", \"roof blow off\", \"shed\", \"second floor only\"; partsSold are other parts on the job such as \"1 elbow\".",
+  "8b. For a PARTS job (no gutter clean and no gutter work: only downspout filters or small parts, maybe with other work such as a roof tile): filters is the number of filters bought; partsSold lists every other part or item bought with its count (for example \"1 roof tile replacement\", \"2 elbows\"); downspouts and stories when known. It is never a clean.",
   "9. work (installs): any of \"new install\" (bare fascia, no gutters now), \"replacement\", \"guards\", \"downspouts\", \"repair\". removeOldGuards true only when written. tearOff \"yes\", \"no\" or \"partial\" (a section only).",
   "10. notes: up to 6 short site and scope notes the crew needs (access, gates, dogs, pool, call ahead, haul away, which side only, keep existing downspouts). No prices. No customer phone numbers.",
   "11. sources: a few words on where the key facts came from. unsure: what a person should check, or null.",
@@ -568,7 +721,7 @@ export const MAT_SYSTEM = SYSTEM;
 
 /** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
 export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
-async function extract(env: Env, sources: string, kind: MatKind, photos: string[]): Promise<Checklist> {
+async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written): Promise<Checklist> {
   const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 1500 };
   const ask = `${sources}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
   const content: Turn["content"] = [{ type: "text", text: ask }];
@@ -577,7 +730,7 @@ async function extract(env: Env, sources: string, kind: MatKind, photos: string[
   // Any other failure (overload, rate limit, timeout) is thrown, so the hash is not saved and the next run reads it again with its photos.
   const raw = await runAgent(env, agent, [{ role: "user", content: photos.length ? content : ask }])
     .catch((e) => (photos.length && badPicture(e) ? runAgent(env, agent, [{ role: "user", content: ask.replace(/PHOTOS: \d+ attached below\./, "PHOTOS: they could not be opened.") }]) : Promise.reject(e)));
-  const c = parseChecklist(raw, kind);
+  const c = parseChecklist(raw, kind, w);
   if (!c) throw new Error(`the reader's answer was not JSON: ${raw.slice(0, 120)}`);
   return c;
 }
@@ -588,7 +741,7 @@ const remember = (past: string[] | undefined, b: string) => [...(past ?? []).fil
 /** How many open visits get the block in one run; the rest follow on the next check (call limit). */
 const VISIT_CAP = 2;
 
-async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[]): Promise<{ rec: MatRec; did: string }> {
+async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null): Promise<{ rec: MatRec; did: string }> {
   const nowIso = new Date(now).toISOString();
   const kind = kindOf(j.lineItems.nodes.map((l) => l.name), j.title) ?? kindHint;
   const ph = j.client?.phones.find((p) => p.primary) ?? j.client?.phones[0];
@@ -596,7 +749,7 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   const open = j.visits.nodes.filter((v) => !v.isComplete);
   const name = (j.client?.name ?? "").trim();
   const r: MatRec = { ...(row?.body ?? {}), jobId: j.id, jobNumber: j.jobNumber, client: name, last: lastOf(name, j.client?.lastName), first: firstOf(j), phone, street: j.property?.address.street1 ?? "", title: (j.title ?? "").trim(), kind,
-    dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), open: open.length > 0 || !j.visits.nodes.length, checkedAt: nowIso, ranAs: mode };
+    dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), open: open.length > 0 || !j.visits.nodes.length, checkedAt: nowIso, ranAs: mode, createdAt: j.createdAt };
   if (r.phone !== row?.body.phone) r.contactId = undefined;
   const did: string[] = [];
   if (!r.handsOff) { const why = blockEdited(r.past ?? (r.written ? [r.written.block] : []), j.instructions, open.map((v) => v.instructions), !!r.written); if (why) { r.handsOff = { at: nowIso, why }; did.push("left for Clark"); } }
@@ -614,10 +767,14 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   r.photos = photos;
   const src = sourcesText(j, kind, thread.lines, r.cc?.card ?? "", r.cc?.text ?? "", photos.length, !!r.handsOff);
   const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}`);
+  const wr = writtenOf(j, thread.lines, !!r.handsOff);
+  const w = writtenFacts(wr.texts, wr.lines);
   if (h !== r.hash || !r.list || r.list.kind !== kind) {
-    try { r.list = await extract(env, src, kind, photos); r.hash = h; r.readAt = nowIso; did.push("read"); }
+    try { r.list = await extract(env, src, kind, photos, w); r.hash = h; r.readAt = nowIso; did.push("read"); }
     catch (e) { err(r, `Reading: ${(e as Error).message}`, now); }
   }
+  // What is written always beats a default: applied again on every check, so a list read before this rule is put right too.
+  if (r.list && r.list.kind === kind) r.list = withDefaults(r.list, w);
   const block = blockOf(r.list);
   if (block && block !== r.block) { if (!r.madeAt) r.madeAt = nowIso; else r.changedAt = nowIso; }
   r.block = block;
@@ -665,7 +822,10 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   // Guards on, or the downspout count for the filters: asked once per job (and once per customer), only with a visit to do.
   r.wouldAsk = null;
   const need = needsAsk(r.list);
-  if (need && open.length > 0 && !r.askedAt) {
+  // Only jobs made after the checklist went to approve or live get a question (owner, 2026-12-11); the crew counts the rest on site.
+  const before = bookedBeforeLive(j.createdAt, liveAt);
+  r.noAsk = need && !r.askedAt && before ? "booked before go live" : null;
+  if (need && open.length > 0 && !r.askedAt && !before) {
     const text = askText(r.first, need);
     const twin = all.find((x) => x.jobId !== j.id && x.askedAt && now - Date.parse(x.askedAt) < 7 * 24 * HOUR && ((r.contactId && x.contactId === r.contactId) || (phone && x.phone === phone)));
     if (!write || !acts(mode)) r.wouldAsk = twin ? null : text;
@@ -714,18 +874,19 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
   for (const c of pick) {
     const j = got[c.id];
     const row = byJob.get(c.id) ?? null;
-    if (!j || j.jobStatus === "archived") {
+    const leftOut = !!j && kindOf(j.lineItems.nodes.map((l) => l.name), j.title) === null;
+    if (!j || j.jobStatus === "archived" || leftOut) {
       // Always saved, even with no record yet, so the job is not picked again on every slot until the next scan.
       const gone: MatRec = row ? { ...row.body, open: false, checkedAt: new Date(now).toISOString() }
         : { jobId: c.id, jobNumber: c.n, client: c.client, last: "", first: "", phone: null, title: c.title, kind: c.kind, dates: c.dates, open: false, checkedAt: new Date(now).toISOString() };
       await saveRec(env, row?.id ?? null, gone);
       recs.set(c.id, gone);
-      out.push({ job: c.n, did: "gone or archived" });
+      out.push({ job: c.n, did: leftOut ? "not gutter work (roof, solar, windows): left out" : "gone or archived" });
       continue;
     }
     try {
       const ref = { id: row?.id ?? null };
-      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()]);
+      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()], s.liveAt ?? null);
       await saveRec(env, ref.id, rec);
       recs.set(c.id, rec);
       out.push({ job: c.n, did });
@@ -749,14 +910,32 @@ export function samItems(recs: MatRec[], told: Record<string, string>, mode: Mat
   return { items, keys };
 }
 
+/**
+ * What Sam gets in approve or live, and which checklists that text counts as told. On his first text, when more than 5
+ * jobs on the list have a checklist (written into Jobber yet or not: the backfill takes hours at one job a slot), the one
+ * backfill line naming them all, and every one of them is marked told, so a checklist written later with the same block
+ * is not listed tomorrow. Otherwise the usual list of what is written and new. Pure.
+ */
+export function samPlan(recs: MatRec[], told: Record<string, string>, mode: MatMode, first: boolean, lead: string): { text: string | null; items: SamItem[]; keys: Record<string, string> } {
+  if (acts(mode) && first) {
+    const all = samItems(recs, {}, "preview");
+    if (all.items.length > BACKFILL_LIST_MAX) return { text: samBackfillText(lead, all.items.length), items: all.items, keys: all.keys };
+  }
+  const { items, keys } = samItems(recs, told, mode);
+  return { text: acts(mode) ? samMessage(lead, items, false) : samText(lead, items), items, keys };
+}
+
 async function samStep(env: Env, mode: MatMode, now: number): Promise<boolean> {
   const { date: today } = pacific(now);
   const st = await loadSam(env);
   const t = st.t.sam;
   if (t?.date === today && !(acts(mode) && t.mode === "preview" && t.status === "would text")) return false;
   const told = (acts(mode) ? st.t.told : st.t.previewTold) ?? {};
-  const { items, keys } = samItems((await loadRecs(env)).map((x) => x.body), told, mode);
-  const text = samText(leadOf(env, "dunzo"), items);
+  // Only jobs still on the list (a job done or gone since is not news), and the go live time noted if not yet.
+  const ms = await loadState(env);
+  if (acts(mode) && !ms.s.liveAt) { ms.s.liveAt = new Date(now).toISOString(); await saveState(env, ms.id, ms.s); }
+  const ids = new Set(ms.s.cands.map((c) => c.id));
+  const { text, items, keys } = samPlan((await loadRecs(env)).map((x) => x.body).filter((r) => ids.has(r.jobId)), told, mode, samFirst(st.t), leadOf(env, "dunzo"));
   const rec: SamLog = { date: today, at: new Date(now).toISOString(), mode, text, jobs: items.length, status: !text ? "nothing" : acts(mode) ? "sending" : "would text" };
   const next: SamState = { ...st.t, date: today, sam: rec, log: [rec, ...(st.t.log ?? []).filter((x) => x.date !== today)].slice(0, 7) };
   // Preview: tomorrow's would-be text lists only what is new since today's.
@@ -798,6 +977,8 @@ export async function matTick(env: Env, now = Date.now(), o: { force?: boolean; 
   if (!o.force && !matSlot(new Date(now).getUTCMinutes())) return false;
   const st = await loadState(env);
   const s = st.s;
+  // The go live time, noted the first time the checklist runs in approve or live (kept if it goes back to preview).
+  if (!o.force && acts(real) && !s.liveAt) { s.liveAt = new Date(now).toISOString(); st.id = await saveState(env, st.id, s); }
   if (!o.only && (s.scan || !s.scannedAt || now - Date.parse(s.scannedAt) > HOUR)) {
     await scanStep(env, s, now);
     await saveState(env, st.id, s);
@@ -813,6 +994,7 @@ const short = <T>(f: F<T> | undefined, show: (v: T) => string = (v) => String(v)
 /** The few fields the table shows for a job. Pure. */
 export function keyFields(c: Checklist | null | undefined): string {
   if (!c) return "";
+  if (c.kind === "parts") return [`parts: ${c.partsSold.join(", ") || "?"}`, ...(c.filters.v !== null ? [`filters ${short(c.filters)}`] : [])].join(", ");
   if (c.kind === "clean") return [`guards ${short(c.guardsOn, (v) => (v ? "on" : "off"))}`, c.clean.v ?? "standard", `${short(c.stories)} stor.`, `${short(c.downspouts)} downspouts`, `filters ${short(c.filters)}`].join(", ");
   return [`${c.size.v ? c.size.v + '"' : '?"'} ${short(c.profile)}`, short(c.gutterColour), c.gutterFt.v !== null ? `${c.gutterFt.v} ft + 20${c.gutterFt.src === "estimate" ? " (est.)" : ""}` : "? ft", `${short(c.downspouts)} x ${short(c.downspoutSize)}`].join(", ");
 }
@@ -827,11 +1009,14 @@ export async function matPage(env: Env, now = Date.now()) {
     const used = l ? [...new Set((Object.values(l) as unknown[]).filter((v): v is F<unknown> => !!v && typeof v === "object" && "src" in (v as object) && (v as F<unknown>).v !== null).map((f) => SRC_WORDS[f.src]))] : [];
     return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, createdAt: c.createdAt,
       fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
-      used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null,
+      used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
       status: r ? statusOf(r, mode) : "not read yet", checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
   }).sort((a, b) => (a.dates[0] ?? "9999").localeCompare(b.dates[0] ?? "9999") || b.job - a.job);
   const told = (acts(mode) ? sam.t.told : sam.t.previewTold) ?? {};
-  const { items } = samItems(s.cands.map((c) => recs.get(c.id)).filter((x): x is MatRec => !!x), told, mode);
-  return { mode, at: matAt(env), lead: leadOf(env, "dunzo"), preview: samText(leadOf(env, "dunzo"), items), sam: sam.t.sam ?? null, samLog: sam.t.log ?? [],
+  const onList = s.cands.map((c) => recs.get(c.id)).filter((x): x is MatRec => !!x);
+  const lead = leadOf(env, "dunzo"), first = samFirst(sam.t);
+  // Before going live: what Sam's first text in approve or live would be (the backfill line when more than 5 are new).
+  const firstText = !acts(mode) && first ? samPlan(onList, {}, "approve", true, lead).text : null;
+  return { mode, at: matAt(env), lead, preview: samPlan(onList, told, mode, first, lead).text, firstText, liveAt: s.liveAt ?? null, sam: sam.t.sam ?? null, samLog: sam.t.log ?? [],
     scannedAt: s.scannedAt ?? null, scanning: !!s.scan, other: s.other ?? 0, jobs, now: new Date(now).toISOString() };
 }

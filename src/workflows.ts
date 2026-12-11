@@ -352,9 +352,9 @@ export const WORKFLOWS: Record<string, FlowStep[]> = {
     end("The check in", "Preview: shown on Schedule plan, Check ins, and not sent. Approve: waits on Approvals. Live: sends, checked again right before it goes.", ["GHL"]),
   ],
   Chalk: [
-    start("6:30am Pacific every day"),
-    s("Reads the day's stops for the Dunzo crew", "In order, with notes, phones and a Google Maps route.", ["Jobber"]),
-    end("The crew sheet", "Dunzo only. Preview: shown on Schedule plan, Crew sheet. On: texted to the crew lead. Team only.", ["You"]),
+    start("Switched off by the owner (2026-12-11)", "The crew have the Jobber app, so the crew sheet is not needed. Nothing runs and the Crew sheet tab is gone from Schedule plan."),
+    s("When it was on: read the day's stops for the Dunzo crew at 6:30am Pacific", "In order, with notes, phones and a Google Maps route.", ["Jobber"]),
+    end("The crew sheet", "Dunzo only. On: texted to the crew lead. Team only. CREW_SHEET stays off.", ["You"]),
   ],
   Honk: [
     start("The crew marks a visit done in Jobber", "Checked every two minutes in the sending window.", ["Jobber"]),

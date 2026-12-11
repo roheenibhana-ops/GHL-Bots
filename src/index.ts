@@ -60,7 +60,7 @@ export default {
         if (!L.linkAllows(view, req.method, group ?? "", name ?? "")) return json({ error: "This link cannot do that." }, 403);
         const h = await (await import("./sbd/api")).sbdHandler(group, name);
         return h ? json(await h(env, req, url)) : json({ error: "not found" }, 404);
-      } catch (e) { return json({ error: (e as Error).message }, 500); }
+      } catch (e) { return json({ error: (await import("./jobber")).errorText(e, 500) }, 500); }
     }
     // Yellow slips from the Word tracker (a Microsoft flow), with the key shown on the Share links tab.
     if (url.pathname === "/hooks/sbd/slip") {

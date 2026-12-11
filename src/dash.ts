@@ -16,7 +16,7 @@ import { AGENT_CAMPAIGNS, agentStage, botLabel, mergeThread, ourThread, type Our
 import { thread } from "./agentlive";
 import { WORKFLOWS } from "./workflows";
 import { addTags, credsFor, getContact, getPipelines, removeTags, sendSms, upsertByPhone, type GhlContactFull } from "./ghl";
-import { gql } from "./jobber";
+import { JOBBER_BUSY, errorText, gql, isThrottled } from "./jobber";
 import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { isSmsDnd, normalizePhone } from "./safety";
 import { effectiveValues, loadSettings, SETTINGS, saveSetting, validSetting } from "./settings";
@@ -27,7 +27,12 @@ type Msg = { contact_id: string; direction: "inbound" | "outbound"; status: stri
 
 type AgentRow = { id: string; status: string; instructions: string; dials: Dials | null; note: string | null; created_at: string; published_at: string | null };
 
-const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+/** A top level `error` that is Jobber's throttle error becomes the friendly line (the dashboard shows `error` as it is). Pure. */
+export const friendlyBody = (data: unknown): unknown => {
+  const o = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  return o && typeof o.error === "string" && isThrottled(o.error) ? { ...o, error: JOBBER_BUSY } : data;
+};
+const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(friendlyBody(data)), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 /** A plain label for how far a conversation has got. */
 export function stageOf(c: Pick<Conv, "status" | "facts">): string {
@@ -162,7 +167,7 @@ export const MATES = [
   { unit: "dunzo", team: "Operations", emoji: "🔩", name: "Rivet", role: "Material checklists", state: "live", mode: "MATERIALS", does: "Fills Clark's material form for every new Dunzo job: for installs, replacements, guards and repairs the work, gutter size, profile, colour and feet (shown as measured plus 20, the supplier adds the 20), tear off, end caps, miters, downspouts, stories, roof and fascia; for cleans, guards on, standard or thorough, downspouts and the filters to bring. Reads the line items, Clark's notes and instructions, the customer's texts and the photos, and marks anything read off a photo or estimated for Clark to check. Puts it at the end of the job's instructions in Jobber without touching Clark's words, asks the customer once when guards or the downspout count are missing on a clean, and at 5pm Pacific texts Sam the job numbers with a new checklist. In preview it shows all of it on Schedule plan, Materials, and writes and sends nothing." },
   { unit: "dunzo", team: "Operations", emoji: "🗺️", name: "Atlas", role: "Dunzo scheduling", state: "live", mode: "DZ_SCHEDULE", does: "Every evening from 4:05pm Pacific (DZ_SCHED_AT) gives every approved Dunzo job a day and time by route, around Clark's own visits, within 2 weeks of approval. Today is locked; until 4:30pm the app may still move its own visits for tomorrow, and at and after 4:30pm nothing for tomorrow changes (Jobber's reminders go at 5pm). A visit the app booked for today that the crew did not finish rolls over to the next open slot, pushing later app visits on, and the same visit is moved in Jobber. Big jobs, return visits and timing notes are left for Clark. In trial it only shows the plan on Schedule plan; live books the visits in Jobber." },
   { unit: "dunzo", team: "Customer care", emoji: "🪁", name: "Kip", role: "Weekly check ins", state: "live", mode: "CHECKIN", does: "Keeps in touch with Dunzo customers who are waiting for their job: once a week, starting a week after they approve, anyone whose visit is more than a week away or not booked yet gets a short friendly text naming their job, saying they are on the list, that they will hear from us the day before, and that they can reply with questions. Anyone the scheduler pushes 3 or more days later hears straight away. Never a date or a price, never twice in a week, and never to someone who opted out, a promo customer, or anyone who texted with us in the last 5 days. In preview it shows who would get one and the text on Schedule plan, Check ins, and sends nothing. Santa's Lights only when Check ins for Santa's Lights is switched on." },
-  { unit: "shared", emoji: "📋", name: "Chalk", role: "Morning crew sheet", state: "live", mode: "CREW_SHEET", does: "At 6:30am Pacific puts together the day's stops from Jobber, in order with notes, phones and a Google Maps route, for the Dunzo crew lead (Samuel). Santa's Lights no longer gets one: Tyler gets Tinsel's 5pm load text instead. In preview it shows on Schedule plan, Crew sheet and sends nothing. Team only, never customers." },
+  { unit: "shared", emoji: "📋", name: "Chalk", role: "Morning crew sheet", state: "live", mode: "CREW_SHEET", does: "Switched off by the owner (2026-12-11): the crew have the Jobber app, so the morning crew sheet is not needed and its tab is gone from Schedule plan. When it was on, at 6:30am Pacific it put together the day's stops from Jobber, in order with notes, phones and a Google Maps route, for the Dunzo crew lead (Samuel). Team only, never customers." },
   { unit: "shared", emoji: "🚐", name: "Honk", role: "On our way texts", state: "live", mode: "OTW_MODE", does: "When the crew marks a visit done in Jobber, tells the next customer of that crew that the crew is on the way (the first visit of the day: when the crew should leave the shop). Only in the sending window. In preview it writes down what it would send on Schedule plan, On our way, and sends nothing." },
   { unit: "lights", team: "Sales", emoji: "💡", name: "Pixel", role: "Permanent lighting", state: "planned", does: "Year round permanent smart lighting: scenes, the app, pricing and booking." },
   { unit: "lights", team: "Sales", emoji: "🔴", name: "Rudolph", role: "Lights Concierge", state: "live", keys: ["ag_photos", "ag_details"], does: "Greets every new Santa's Lights lead first: asks for photos of the house (and the address if it is missing), reminds them on a set schedule, thanks them when the photos arrive, and texts the quote details to a brand new lead. A lead outside the area gets a polite no that waits on your Approvals. Guided by the nose." },
@@ -440,7 +445,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/library-publish" && req.method === "POST") await L.libraryPublish(env, co, b.on !== false, b.voice);
         const { quoKey } = await import("./quo");
         return json({ connected: !!quoKey(env), ...(await L.libraryStatus(env)) });
-      } catch (e) { return json({ error: (e as Error).message }, 502); }
+      } catch (e) { return json({ error: errorText(e, 500) }, 502); }
     }
 
     // ---------- Call grades: Quo calls marked against the sales playbook ----------
@@ -467,7 +472,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const q = url.searchParams;
           return json(await (await import("./sbd/run")).sbdSync(env, { since: q.get("since") ?? undefined, until: q.get("until") ?? undefined, types: (q.get("types")?.split(",").filter(Boolean) as never) ?? undefined, write: q.get("write") === "1", maxPages: q.get("pages") ? Number(q.get("pages")) : undefined, byUpdated: q.get("by") === "updated", skipCancelledJobs: q.get("nocancelled") === "1", account: q.get("account") === "dunzo" ? "dunzo" : "lights" }));
         }
-      } catch (e) { return json({ error: (e as Error).message }, 500); }
+      } catch (e) { return json({ error: errorText(e, 500) }, 500); }
     }
     if (p === "/admin/dash/mkplan" && req.method === "GET") return json((await (await import("./mkplan")).mkGet(env)) ?? { year: 2027, promos: [], pillars: [], rhythm: [], months: [], posts: [] });
     if (p === "/admin/dash/mkplan" && req.method === "POST") { const b = (await req.json()) as { plan: Record<string, unknown> }; return json(await (await import("./mkplan")).mkSave(env, b.plan ?? {})); }
@@ -482,24 +487,24 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
     if (p === "/admin/dash/routes") {
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Dunzo Quote draft: its leads (GET), and one find plus one step in preview now, whatever the mode (POST, reads only).
     if (p === "/admin/dash/quotebot") {
       const Q = await import("./quotebot");
       try { return json({ mode: Q.qbMode(env), leads: await Q.qbLeads(env, 40) }); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     if (p === "/admin/dash/quotebot-run" && req.method === "POST") {
       const Q = await import("./quotebot");
       try { return json({ ran: await Q.qbTick(env, Date.now(), { mode: "preview", force: true }) }); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // On our way texts: today's log (what went, or would have gone in preview).
     if (p === "/admin/dash/otw") {
       const O = await import("./otw");
       try { const log = await O.otwLog(env); const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date()); return json({ mode: O.otwMode(env), log: log?.date === today ? log : { date: today, entries: [] } }); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // The morning crew sheet: built from Jobber now for today or tomorrow (reads only), and what went this morning.
     if (p === "/admin/dash/crewsheet") {
@@ -510,28 +515,28 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         const date = url.searchParams.get("day") === "tomorrow" ? new Date(Date.parse(today + "T12:00:00Z") + 86_400_000).toISOString().slice(0, 10) : today;
         const [sheet, log] = await Promise.all([C.readSheet(env, a, date), C.lastLog(env)]);
         return json({ sheet, mode: C.sheetMode(env), at: C.clock(C.sheetAt(env)), sent: log?.date === today ? log.done[a] ?? null : null });
-      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Dunzo material checklists (Rivet): each job's checklist as it would go into Jobber, and the text to Sam.
     if (p === "/admin/dash/materials") {
       const M = await import("./materials");
-      try { return json(await M.matPage(env)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      try { return json(await M.matPage(env)); } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     if (p === "/admin/dash/materials-run" && req.method === "POST") {
       const M = await import("./materials");
       try { const b = (await req.json().catch(() => ({}))) as { job?: string }; return json({ ran: await M.matTick(env, Date.now(), { force: true, only: b.job ? String(b.job).slice(0, 40) : undefined }) }); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Santa's Lights load (Tinsel): every install job with its footage, colour and extras, and tomorrow's text to Tyler.
     // run: one batch now, always in preview (writes nothing to Jobber, asks and texts nobody).
     if (p === "/admin/dash/lightsload") {
       const L = await import("./lightsload");
-      try { return json(await L.llPage(env)); } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      try { return json(await L.llPage(env)); } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     if (p === "/admin/dash/lightsload-run" && req.method === "POST") {
       const L = await import("./lightsload");
       try { const b = (await req.json().catch(() => ({}))) as { job?: string }; return json({ ran: await L.llTick(env, Date.now(), { force: true, only: b.job ? String(b.job).slice(0, 40) : undefined }) }); }
-      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Dunzo: the app's own schedule for approved jobs (Roheeni, 2026-12-11). GET reads the saved plan; run works it out again now (reads Jobber only).
     if (p === "/admin/dash/dzsched" || p === "/admin/dash/dzsched-run") {
@@ -543,7 +548,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         // Tonight's changes in Jobber, when the run that made them is the one for this plan's day.
         const log = run && plan && run.day === plan.today ? { log: run.log, runErrors: run.errors, replanned: run.replanned, booked: run.booked } : {};
         return json(plan ? { ...plan, ...log, mode: D.schedMode(env), schedAt: at } : { none: true, mode: D.schedMode(env), schedAt: at });
-      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Weekly check ins (Kip, 2026-12-11). GET reads who is waiting, who is due and what went; run reads Jobber again now (reads only, sends nothing).
     if (p === "/admin/dash/checkin" || p === "/admin/dash/checkin-run") {
@@ -551,7 +556,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try {
         if (p.endsWith("-run")) await C.ciTick(env, Date.now(), { force: true });
         return json(await C.ciPage(env));
-      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+      } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Unhappy customers from Quo and GoHighLevel, graded A to F, with how to make it right (Roheeni, 2026-12-11). Read only.
     if (p.startsWith("/admin/dash/unhappy")) {
@@ -561,7 +566,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/unhappy-start" && req.method === "POST") return json(await C.complaintsStart(env).then((s) => ({ startedAt: s.startedAt })));
         if (p === "/admin/dash/unhappy-step" && req.method === "POST") return json(await C.complaintsStep(env));
         if (p === "/admin/dash/unhappy-mark" && req.method === "POST") { const b = await req.json() as { ck?: string; field?: string; value?: boolean }; return json(await C.complaintsMark(env, b.ck ?? "", b.field ?? "", b.value === true)); }
-      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+      } catch (e) { return json({ error: errorText(e) }, 502); }
     }
     if (p.startsWith("/admin/dash/calls")) {
       const CG = await import("./callgrade");
@@ -571,7 +576,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/calls-peek") { const Q = await import("./quo"); const cs = await Q.quoCalls(env, { sinceIso: new Date(Date.now() - 6 * 3600_000).toISOString(), maxPages: 1 }); return json({ users: await Q.quoUsers(env), calls: cs.slice(0, 12).map((c) => ({ ...c, participants: (c.participants ?? []).length, summary: undefined, voicemail: c.voicemail ? { status: c.voicemail.status } : undefined })) }); }
         if (p === "/admin/dash/calls-tidy" && req.method === "POST") return json(await CG.tidyCalls(env));
         if (p === "/admin/dash/calls-playbook") return json({ cards: (await import("./callplaybook")).PLAYBOOK });
-      } catch (e) { return json({ error: (e as Error).message }, 502); }
+      } catch (e) { return json({ error: errorText(e, 500) }, 502); }
     }
 
     // ---------- Photo reports, from CompanyCam ----------
@@ -736,7 +741,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
             return json({ sent: true, text });
           }
         }
-      } catch (e) { return json({ error: (e as Error).message }, 502); }
+      } catch (e) { return json({ error: errorText(e, 500) }, 502); }
     }
 
     // ---------- The test checklist: every case for the whole app, with your ticks saved ----------
@@ -793,9 +798,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/newsletter-edit" && req.method === "POST") return json(await N.editNewsletter(env, Number(b.id), b.issue as never));
         if (p === "/admin/dash/newsletter-add-photos" && req.method === "POST") return json(await N.addPhotos(env, Number(b.id)));
         if (p === "/admin/dash/newsletter-save" && req.method === "POST") return json(await N.saveNewsletter(env, Number(b.id)));
-      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+      } catch (e) { return json({ error: errorText(e) }, 502); }
     }
-    if (p === "/admin/dash/walkthroughs") { const B = await import("./booking"); try { return json({ waiting: await B.walkthroughsWaiting(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo") }); } catch (e) { return json({ error: (e as Error).message.slice(0, 200) }, 502); } }
+    if (p === "/admin/dash/walkthroughs") { const B = await import("./booking"); try { return json({ waiting: await B.walkthroughsWaiting(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo") }); } catch (e) { return json({ error: errorText(e, 200) }, 502); } }
     if (p === "/admin/dash/agent-reports") { const A = await import("./agentlive"); return json(await A.agentReports(env, url.searchParams.get("account") === "lights" ? "lights" : "dunzo")); }
     if (p === "/admin/dash/agent-report-run" && req.method === "POST") {
       const b = (await req.json()) as { type?: string; account?: string };
@@ -806,7 +811,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     if (p === "/admin/dash/flow-runs") { const F = await import("./flowwatch"); return json({ runs: await F.flowRuns(env, url.searchParams.get("flow") ?? "", url.searchParams.get("account") ?? "") }); }
     if (p === "/admin/dash/flow-look" && req.method === "POST") {
       const F = await import("./flowwatch");
-      try { const r = await F.watchFlows(env); const checked = await F.checkFlows(env).catch(() => 0); return json({ ...r, checked }); } catch (e) { return json({ error: (e as Error).message }, 502); }
+      try { const r = await F.watchFlows(env); const checked = await F.checkFlows(env).catch(() => 0); return json({ ...r, checked }); } catch (e) { return json({ error: errorText(e, 500) }, 502); }
     }
 
     // ---------- What the AI is costing, by job ----------
@@ -895,7 +900,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         try {
           const study = await studyVoice(env, { userId: b.userId || undefined, days: Math.min(Math.max(Number(b.days ?? 120), 7), 365) });
           await saveSetting(env, S.VOICE_DRAFT_ROW, JSON.stringify(study));
-        } catch (e) { return json({ error: (e as Error).message }, 502); }
+        } catch (e) { return json({ error: errorText(e, 500) }, 502); }
       }
       if (p === "/admin/dash/voice-publish" && req.method === "POST") {
         const text = String(((await req.json()) as { text?: string }).text ?? "").trim().slice(0, 4000);
@@ -1135,7 +1140,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
 
     return json({ error: "not found" }, 404);
   } catch (e) {
-    return json({ error: (e as Error).message }, 502);
+    return json({ error: errorText(e, 500) }, 502);
   }
 }
 
