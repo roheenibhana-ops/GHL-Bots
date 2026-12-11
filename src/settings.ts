@@ -31,6 +31,8 @@ export const SETTINGS: SettingDef[] = [
   { key: "LIGHTS_LOAD", group: "Flows", label: "Santa's Lights load (Tinsel)", help: "Reads every Santa's Lights install job (the option bought, quote notes, Clark's instructions, the customer's texts, calls and CompanyCam) and works out the roofline footage, the colour (WW warm white, CC candy cane) and the extras. preview: shows it all on Schedule plan, Lights load, with what it would write, ask and text, and changes nothing. approve: adds one line starting Load (app) to each job and its open visits in Jobber (Clark's own words are never changed), texts Tyler tomorrow's load at the time below, and when a colour is not written anywhere its question to the customer waits on Approvals. live: the same, and the colour questions send by themselves, in sending hours. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
   { key: "LIGHTS_LOAD_AT", group: "Flows", label: "Lights load text to Tyler at", help: "When tomorrow's load is texted to the Santa's Lights crew lead, Pacific, as hours:minutes on a 24 hour clock, between 15:00 and 19:59 (17:00).", type: "text" },
   { key: "LIGHTS_LOAD_EXTRA", group: "Flows", label: "Lights load: extra footage (percent)", help: "Wiggle room added to each colour's roofline footage in Tyler's text, then rounded up to the next 10 ft. 0 to 50 (10).", type: "number" },
+  { key: "MATERIALS", group: "Flows", label: "Dunzo material checklists (Rivet)", help: "Fills Clark's material form for every new Dunzo job from the line items, Clark's notes and instructions, the customer's texts and the photos: installs (work, size, profile, colour, gutter feet shown as measured plus 20, tear off, end caps, miters, downspouts, stories, roof, fascia) and cleans (guards on, standard or thorough, downspouts, filters to bring). Anything read off a photo or estimated is marked for Clark to check. preview: shows it all on Schedule plan, Materials, with what it would write, ask and text, and changes nothing. approve: puts the checklist at the end of each job's and open visit's instructions in Jobber (Clark's own words are never changed), texts Sam at the time below which jobs have a new checklist, and a question to a clean's customer (guards on, or how many downspouts) waits on Approvals. live: the same, and the questions send by themselves, in sending hours. off: nothing.", type: "select", options: ["preview", "approve", "live", "off"] },
+  { key: "MATERIALS_AT", group: "Flows", label: "Material checklists text to Sam at", help: "When Sam is texted the job numbers with a new or changed material checklist, Pacific, as hours:minutes on a 24 hour clock, between 15:00 and 19:59 (17:00). No text when nothing is new.", type: "text" },
   { key: "CREW_SHEET", group: "Flows", label: "Morning crew sheet", help: "Dunzo only (Santa's Lights gets the evening load text instead, see Santa's Lights load). preview: every morning the day's stops for the crew are put together and shown on Schedule plan (Crew sheet), and nothing is sent. on: they are also texted to the crew lead at the time below. off: nothing.", type: "select", options: ["preview", "on", "off"] },
   { key: "CREW_SHEET_AT", group: "Flows", label: "Crew sheet time", help: "When the crew sheet goes, Pacific, as hours:minutes on a 24 hour clock (06:30).", type: "text" },
   { key: "CREW_LEAD_DUNZO", group: "Flows", label: "Dunzo crew lead", help: "The name in Jobber of the person who gets the Dunzo crew sheet (Samuel Wooten). Their stops are the visits they are on, and visits with nobody on them.", type: "text" },
@@ -108,7 +110,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "MATERIALS", "MATERIALS_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -273,6 +275,8 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     LIGHTS_LOAD: map.LIGHTS_LOAD ?? "preview",
     LIGHTS_LOAD_AT: map.LIGHTS_LOAD_AT ?? "17:00",
     LIGHTS_LOAD_EXTRA: map.LIGHTS_LOAD_EXTRA ?? "10",
+    MATERIALS: map.MATERIALS ?? "preview",
+    MATERIALS_AT: map.MATERIALS_AT ?? "17:00",
     CREW_SHEET_AT: map.CREW_SHEET_AT ?? "06:30",
     CREW_LEAD_DUNZO: map.CREW_LEAD_DUNZO ?? "Samuel Wooten",
     CREW_PHONE_DUNZO: map.CREW_PHONE_DUNZO ?? "",
@@ -311,6 +315,7 @@ export function validSetting(key: string, value: string): string | null {
   if (key === "QUOTE_DRAFT_EMAILS") return validEmailList(value) ? null : "Use one or more email addresses, separated by commas";
   if (key === "QUOTE_BOT_PING") return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
   // Times, day lists, names and phones for the schedule and crew settings, which the general rule below would refuse.
+  if (key === "MATERIALS_AT") return value === "" || /^(1[5-9]):[0-5]\d$/.test(value.trim()) ? null : "Use a time between 15:00 and 19:59";
   if (key === "LIGHTS_LOAD_AT") return value === "" || /^(1[5-9]):[0-5]\d$/.test(value.trim()) ? null : "Use a time between 15:00 and 19:59";
   if (key === "LIGHTS_LOAD_EXTRA") { const n = Number(value); return value.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 50 ? null : "Use a whole number from 0 to 50"; }
   if (["DZ_DAY_END", "CREW_SHEET_AT", "TAKEDOWN_ADJUST_AT"].includes(key)) return value === "" || /^([01]?\d|2[0-3]):[0-5]\d$/.test(value.trim()) ? null : "Use a time like 16:00";

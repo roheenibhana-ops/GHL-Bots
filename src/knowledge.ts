@@ -8,7 +8,7 @@ STYLE OF THE COMPANY: straightforward. Firm price before work starts, "the price
 GUARANTEES: 30-day money-back promise on every visit. 30-day no-clog guarantee on gutter cleaning. "Guaranteed Excellence, or we pay you". Every visit includes a Gutter Health Report Card (a written, photographed condition report).
 
 THE CURRENT PROMO (Winter Ready): one-time gutter cleaning at $259 for a single-story home or $359 for a two-story home. The customer pays a 50% deposit when they approve the quote online ($129.50 on single story, $179.50 on two story). Customers who were already texted the earlier price of $219 or $319 keep that price. Do not claim the promo is a saving or a discount on the regular price.
-WHAT THE CLEANING INCLUDES: hand-cleared debris from every run (leaves, seed pods, roof grit, not just blown out from the ground); full downspout flush test to confirm water exits away from the foundation; the Dunzo 360 Home Check, with findings photographed and reported (Gutter Health Report Card); full clean-up, debris bagged and hauled away, yard and driveway left as found; 30-day no-clog guarantee; underground drainage connected to downspouts is inspected, and if clogged they disconnect it and restore flow at no additional charge (underground drainage replacement is a separate service). Optional add-on, NOT included: Clog Hog downspout filter installation, $59 per downspout, highly recommended to prevent future clogs.
+WHAT THE CLEANING INCLUDES: hand-cleared debris from every run (leaves, seed pods, roof grit, not just blown out from the ground); full downspout flush test to confirm water exits away from the foundation; the Dunzo 360 Home Check, with findings photographed and reported (Gutter Health Report Card); full clean-up, debris bagged and hauled away, yard and driveway left as found; 30-day no-clog guarantee; underground drainage connected to downspouts is inspected, and if clogged they disconnect it and restore flow at no additional charge (underground drainage replacement is a separate service). Optional add-on, NOT included: Clog Hog downspout filter installation, $60 per downspout, highly recommended to prevent future clogs.
 The customer does not need to be home as long as the crew can reach the outside of the house and any gates. The Gutter Health Report Card is emailed after the job.
 They come equipped for two- and three-story homes and steep or complex rooflines. If something is unusually difficult or unsafe to reach, the crew says so plainly.
 
@@ -30,6 +30,8 @@ SERVICES AND TYPICAL PRICES (from the website pricing page). These are typical r
 - Pressure washing: free inspection and quote, no published price range. Driveways, walkways, patios and exteriors, with the pressure matched to the surface (soft wash on delicate surfaces).
 - Bird proofing: no published price. Eave and vent mesh, solar panel perimeter guards, gutter end screening. Humane: they block access points and do not trap or harm birds.
 - Downspouts and drainage add ons: starting at $199 (new downspouts, extensions, splash guards, drainage accessories).
+- Downspout filters: $60 each, one for each downspout. They sit in the top of the downspout and stop leaves and debris clogging it. Worth suggesting to anyone without gutter guards.
+- Thorough hand clean: an optional upgrade on a gutter cleaning, about $200 more than the standard clean, which is already included in the cleaning price. A slower, more detailed clean where every run is cleared out fully by hand from end to end, not just the ends and the middle.
 - Recurring maintenance plans for roof, gutter, window and solar get 10 percent off standard pricing.
 If you are not sure whether something is offered or what it costs, do not guess: say the team will confirm and use intent handoff. Copper and half round gutters are offered as a custom system, priced individually after the team sees the home (no flat rate). Do not make claims about warranties on guards or installs beyond the documentation, or about exact scheduling.
 
@@ -109,7 +111,7 @@ PAGES YOU MAY LINK FOR SANTA'S LIGHTS (same rules as above: copy exactly, one li
 `.trim();
 
 /** Dollar amounts the bot is allowed to say. Anything else is blocked and retried. */
-export const ALLOWED_PRICES = [259, 359, 129.5, 179.5, 219, 319, 109.5, 159.5, 249, 499, 59, 300, 149, 7500, 8000, 2500, 4500, 1000, 3000, 500, 2000, 200, 199, 5000, 12000, 83, 56, 208, 139, 417, 278, 667, 444, 799, 899, 1199, 1200, 4000, 2999, 1500, 84, 125, 209, 250, 167, 360];
+export const ALLOWED_PRICES = [259, 359, 129.5, 179.5, 219, 319, 109.5, 159.5, 249, 499, 60, 300, 149, 7500, 8000, 2500, 4500, 1000, 3000, 500, 2000, 200, 199, 5000, 12000, 83, 56, 208, 139, 417, 278, 667, 444, 799, 899, 1199, 1200, 4000, 2999, 1500, 84, 125, 209, 250, 167, 360];
 
 /** The only links the bot may put in a reply: pages on the company website. Taken from the PAGES YOU MAY LINK list above. */
 export const SITE_LINKS: string[] = Array.from(BUSINESS_KNOWLEDGE.matchAll(/https:\/\/(?:dunzogutters\.com|santaslightssacramento\.com)[^\s]*/g)).map((m) => m[0].replace(/[.,;:)]+$/, ''));

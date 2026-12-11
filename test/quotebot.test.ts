@@ -5,7 +5,10 @@ import {
   qbMayStep, qbAnswers, mergeInbound, leadOpp, qbSlot, holdText,
   draftEmails, emailDue, emailNames, takeoverEmail, draftEmail, leadVerdict, gradeVerdict, textCandidates, isOptOut, PLACEHOLDER_NAMES, CALL_READER, TEXT_READER, DRAFT_EMAILS_DEFAULT,
   quoteAttributes, quoteTitle, stillNeeded, teamNote, viewablePhoto, type QbFacts, type QbLead, type QbRow,
+  filtersByDefault, guardsQuestion, filterWords, staleFilterPrice, extraWords, vagueText, vagueLine, measureProblems, ownLineName, pricedLines,
 } from "../src/quotebot";
+import { PRICE_BOOK } from "../src/pricebook";
+import { ALLOWED_PRICES, BUSINESS_KNOWLEDGE } from "../src/knowledge";
 import { priceCard } from "../src/pricebook";
 import type { Env } from "../src/types";
 
@@ -118,12 +121,12 @@ describe("the 5 minute check", () => {
 });
 
 describe("what it needs", () => {
-  it("plain cleaning: no photos, asks the square footage and stories, then the nice to knows", () => {
+  it("plain cleaning: no photos, asks the square footage and stories, whether guards are on, then the nice to knows", () => {
     const n = stillNeeded({ services: ["cleaning"], street1: "1 Main St", zip: "95630" }, 0);
     expect(n.required).not.toContain("photos");
-    expect(n.required).toEqual(expect.arrayContaining(["stories", "homeSqft"]));
-    expect(n.helpful).toEqual(["guardsOn", "trees", "lastClean"]);
-    const done = stillNeeded({ services: ["cleaning"], street1: "1 Main St", zip: "95630", stories: 1, homeSqft: 1800, guardsOn: "no", trees: false, lastClean: "last fall" }, 0);
+    expect(n.required).toEqual(["stories", "homeSqft", "guardsOn", "downspouts"]);
+    expect(n.helpful).toEqual(["trees", "lastClean"]);
+    const done = stillNeeded({ services: ["cleaning"], street1: "1 Main St", zip: "95630", stories: 1, homeSqft: 1800, guardsOn: "no", downspouts: 5, trees: false, lastClean: "last fall" }, 0);
     expect(done.required).toEqual([]);
     expect(done.helpful).toEqual([]);
   });
@@ -261,7 +264,7 @@ describe("pricing from the price book", () => {
     expect(priced.needs).toEqual([]);
     const d = buildDraft(f, PRODUCTS, { pastJobs: 0, photos: 0 });
     expect(d.total).toBe(priced.total);
-    expect(d.title).toBe("Gutter cleaning two story");
+    expect(d.title).toBe("Gutter cleaning");
     expect(d.lines[0].name).toBe("Gutter Cleaning - One time");
     expect(d.lines[0].recommended).toBe(true);
     expect(d.lines.every((l) => l.optional)).toBe(true);
@@ -274,7 +277,8 @@ describe("pricing from the price book", () => {
     expect(plan!.recommended).toBe(false);
     const { card, facts } = cardFromFacts(f);
     expect(plan!.unitPrice).toBe(priceCard(card, { ...facts, recurring: true }).total);
-    expect(d.options).toBe(plan!.unitPrice);
+    // Options: the plan and the thorough hand clean (+$200).
+    expect(d.options).toBe(plan!.unitPrice + 200);
   });
   it("downspout filters are an option when trees came up and the downspouts are counted", () => {
     const f: QbFacts = { services: ["cleaning"], stories: 1, homeSqft: 1600, trees: true, downspouts: 4 };
@@ -333,7 +337,8 @@ describe("pricing from the price book", () => {
     expect(notes.join(" ")).toMatch(/Clark/);
   });
   it("titles in Clark's style", () => {
-    expect(quoteTitle({ services: ["cleaning"], stories: 1 })).toBe("Gutter cleaning single story");
+    expect(quoteTitle({ services: ["cleaning"], stories: 1 })).toBe("Gutter cleaning");
+    expect(quoteTitle({ services: ["cleaning"], stories: 2 })).toBe("Gutter cleaning");
     expect(quoteTitle({ services: ["install"] })).toBe("Gutter installation");
     expect(quoteTitle({ services: ["repair", "cleaning"] })).toBe("Gutter repair");
   });
@@ -439,7 +444,7 @@ describe("reading", () => {
   it("the minute slots never take the runs further down the chain", () => {
     for (let m = 0; m < 60; m++) {
       const s = qbSlot(m);
-      if (m % 5 === 1 || m % 15 === 10 || m % 10 === 8) expect(s).toBeNull();
+      if (m % 5 === 1 || m % 15 === 10 || m % 10 === 8 || m % 10 === 9) expect(s).toBeNull();
       if (s === "find") expect(m % 2).toBe(0);
       if (s === "step") expect(m % 2).toBe(1);
     }
@@ -761,5 +766,198 @@ describe("the take over email in a step", () => {
     expect(up[0].body).toMatchObject({ source: "Quo Text" });
     expect(up[0].body).not.toHaveProperty("firstName");
     expect(up[0].body).not.toHaveProperty("lastName");
+  });
+});
+
+describe("guards, filters and the thorough clean (owner, 2026-12-11)", () => {
+  const base: QbFacts = { services: ["cleaning"], street1: "1 Main St", zip: "95630", stories: 1, homeSqft: 1800 };
+  it("whether guards are on is a must have on any clean, and with none on so is the downspout count", () => {
+    expect(guardsQuestion(base)).toBe(true);
+    expect(stillNeeded(base, 0).required).toEqual(["guardsOn", "downspouts"]);
+    expect(stillNeeded({ ...base, guardsOn: "no" }, 0).required).toEqual(["downspouts"]);
+    expect(stillNeeded({ ...base, guardsOn: "yes" }, 0).required).toEqual([]);
+    expect(stillNeeded({ ...base, guardsOn: "no", downspouts: 6 }, 0).required).toEqual([]);
+    // Buying guards or new gutters: not asked.
+    expect(guardsQuestion({ ...base, services: ["cleaning", "guards"] })).toBe(false);
+    expect(stillNeeded({ ...base, services: ["solar"], panels: 10 }, 0).required).not.toContain("guardsOn");
+  });
+  it("the must haves are asked before the nice to knows, within the 5 asks", () => {
+    const n = stillNeeded({ services: ["cleaning"] }, 0);
+    expect(n.required.slice(-2)).toEqual(["guardsOn", "downspouts"]);
+    expect(n.helpful).not.toContain("guardsOn");
+    // Required ones are asked two at a time; nice to knows only once nothing is required.
+    expect(nextAsk({ required: ["guardsOn", "downspouts"], helpful: ["trees", "lastClean"] })).toEqual(["guardsOn", "downspouts"]);
+    expect(decideNext({ required: ["guardsOn"], helpful: [], asks: 4, wantsCall: false, wantsInPerson: false, upset: false, notInterested: false, outside: false, videoOffered: false })).toBe("ask");
+    expect(decideNext({ required: ["guardsOn"], helpful: [], asks: 5, wantsCall: false, wantsInPerson: false, upset: false, notInterested: false, outside: false, videoOffered: false })).toBe("draft");
+  });
+  it("no guards: one filter per downspout, ticked, whatever was said about trees", () => {
+    const f: QbFacts = { ...base, guardsOn: "no", downspouts: 5, trees: false };
+    expect(filtersByDefault(f)).toBe(true);
+    expect(filterCount(f)).toBe(5);
+    const d = buildDraft(f, PRODUCTS, { pastJobs: 0, photos: 0 });
+    const fl = d.lines.find((l) => l.name === "Downspout Filter")!;
+    expect(fl.recommended).toBe(true);
+    expect(fl.quantity * fl.unitPrice).toBe(5 * 60);
+    expect(d.clark.join(" ")).toMatch(/one per downspout/);
+  });
+  it("guards on: today's rule, filters only as an unticked option when trees or clogging came up", () => {
+    expect(filterCount({ ...base, guardsOn: "yes", downspouts: 5 })).toBe(0);
+    expect(filterCount({ ...base, guardsOn: "yes", downspouts: 5, trees: true })).toBe(5);
+    const d = buildDraft({ ...base, guardsOn: "yes", downspouts: 5, trees: true }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    expect(d.lines.find((l) => l.name === "Downspout Filter")!.recommended).toBe(false);
+  });
+  it("no guards and the count never came: the filter goes on at $0 and Clark is told", () => {
+    const d = buildDraft({ ...base, guardsOn: "no" }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    const fl = d.lines.find((l) => l.name === "Downspout Filter")!;
+    expect(fl.unitPrice).toBe(0);
+    expect(fl.recommended).toBe(true);
+    expect(fl.description).not.toMatch(/clark|not known/i);
+    expect(d.clark.join(" ")).toMatch(/number of downspouts is not known/);
+  });
+  it("the cleaning product's own filter words show $60, and no optional add on when filters are ticked", () => {
+    const desc = "One time gutter cleaning.\n\nAsk about our Downspout filters!\n- Optional add-on: Downspout filter installation. ($70 per downspout)\n\nImportant note:\n- Underground drainage checked.";
+    const prods = PRODUCTS.map((p) => (p.name === "Gutter Cleaning - One time" ? { ...p, description: desc } : p.name === "Downspout Filter" ? { ...p, defaultUnitCost: 70 } : p));
+    const d = buildDraft({ ...base, guardsOn: "no", downspouts: 6 }, prods, { pastJobs: 0, photos: 0 });
+    const cl = d.lines.find((l) => /cleaning/i.test(l.name))!;
+    expect(cl.recommended).toBe(true);
+    expect(cl.description).not.toMatch(/\$70|optional add|ask about our downspout/i);
+    expect(cl.description).toMatch(/Underground drainage/);
+    expect(d.clark.join(" ")).toMatch(/Jobber products list: the filter price there is not \$60/);
+    // Guards on: the cleaning line stays ticked (its description mentions filters) and the price reads $60.
+    const g = buildDraft({ ...base, guardsOn: "yes", downspouts: 6 }, prods, { pastJobs: 0, photos: 0 });
+    const gl = g.lines.find((l) => /cleaning/i.test(l.name))!;
+    expect(gl.recommended).toBe(true);
+    expect(gl.description).not.toMatch(/\$70/);
+    expect(filterWords("($70 per downspout)", false)).toBe("($60 per downspout)");
+    expect(staleFilterPrice("($70 per downspout)")).toBe(true);
+    expect(staleFilterPrice("($60 per downspout)")).toBe(false);
+  });
+  it("nothing they asked for is dropped: own $0 lines, or named for Clark", () => {
+    const d = buildDraft({ ...base, guardsOn: "no", downspouts: 6, extras: ["roof wash", "tree trim", "downspout extension", "vent cleaning", "bird proofing on 3 vents"] }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    const all = [...d.lines.map((l) => l.name), ...d.clark].join(" | ").toLowerCase();
+    for (const w of ["roof wash", "tree trim", "downspout extension", "vent", "bird proofing"]) expect(all).toContain(w);
+    expect(d.lines.some((l) => /extension/i.test(l.name))).toBe(true);
+    expect(extraWords("vent cleaning")).toEqual(["vent"]);
+  });
+  it("a must have the customer does not know is asked twice at most, then left for Clark", () => {
+    const f: QbFacts = { ...base, guardsOn: "no" };
+    expect(stillNeeded(f, 0).required).toContain("downspouts");
+    expect(stillNeeded({ ...f, askedRequired: { downspouts: 1 } }, 0).required).toContain("downspouts");
+    const n = stillNeeded({ ...f, askedRequired: { downspouts: 2 } }, 0);
+    expect(n.required).not.toContain("downspouts");
+    expect(n.clark.join(" ")).toMatch(/Number of downspouts: asked twice/);
+    // The $0 filter line still goes on for Clark to set.
+    const d = buildDraft({ ...f, askedRequired: { downspouts: 2 } }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    expect(d.lines.find((l) => l.name === "Downspout Filter")!.unitPrice).toBe(0);
+    const g = stillNeeded({ ...base, askedRequired: { guardsOn: 2, downspouts: 2 } }, 0);
+    expect(g.required).not.toContain("guardsOn");
+    expect(g.clark.join(" ")).toMatch(/Whether guards are on now: asked twice/);
+  });
+  it("filters are $60 each, everywhere", () => {
+    expect(PRICE_BOOK.filter).toBe(60);
+    expect(ALLOWED_PRICES).toContain(60);
+    expect(ALLOWED_PRICES).not.toContain(59);
+    expect(BUSINESS_KNOWLEDGE).toMatch(/Downspout filters: \$60 each/);
+    expect(BUSINESS_KNOWLEDGE).not.toMatch(/\$59\b/);
+  });
+  it("a clean gets the thorough hand clean as an unticked option at $200, ticked when they asked", () => {
+    const d = buildDraft({ ...base, guardsOn: "yes" }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    const t = d.lines.find((l) => l.name === "Thorough hand clean")!;
+    expect(t.unitPrice).toBe(200);
+    expect(t.recommended).toBe(false);
+    expect(t.description).toMatch(/by hand/);
+    expect(t.description).not.toMatch(/[\u2013\u2014-]/);
+    expect(PRICE_BOOK.thoroughClean).toBe(200);
+    expect(ALLOWED_PRICES).toContain(200);
+    expect(BUSINESS_KNOWLEDGE).toMatch(/Thorough hand clean/);
+    const asked = buildDraft({ ...base, guardsOn: "yes", thorough: true }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    expect(asked.lines.find((l) => l.name === "Thorough hand clean")!.recommended).toBe(true);
+    expect(asked.total).toBe(d.total + 200);
+    // No clean charged (guards include it, or solar only): no thorough line.
+    expect(buildDraft({ services: ["solar"], stories: 1, panels: 10 }, PRODUCTS, { pastJobs: 0, photos: 0 }).lines.some((l) => /thorough/i.test(l.name))).toBe(false);
+    expect(mergeFacts({}, { thorough: true }).thorough).toBe(true);
+    expect(mergeFacts({}, { thorough: "yes" }).thorough).toBeUndefined();
+  });
+});
+
+describe("vague quotes (owner, 2026-12-11)", () => {
+  it("vagueText takes the measurements out and keeps the words", () => {
+    expect(vagueText("Gutter cleaning, 1 story")).toBe("Gutter cleaning");
+    expect(vagueText("LeafBlaster Pro Micro Mesh, 2 story, normal cleaning and prep included")).toBe("LeafBlaster Pro Micro Mesh, normal cleaning and prep included");
+    expect(vagueText("Quantity 150.\nPrice includes the guard minimum.")).toBe("Price includes the guard minimum.");
+    expect(vagueText("1800 sq ft.")).toBe("");
+    expect(vagueText("Cleaning for a 2,400 sq ft two story home")).toBe("Cleaning for a");
+    expect(vagueText("About 140 ft + 20 of gutter")).toBe("of gutter");
+    expect(vagueText("Clean 20 panels")).toBe("Clean");
+    expect(vagueText("Add 6 downspouts and 6 filters")).toBe("Add and");
+    expect(vagueText("Clog Hog downspout filter, 1 free (buy 10 get 1 free)")).toBe("Clog Hog downspout filter");
+    // The product they buy is not a measurement of their home.
+    expect(vagueText('7" Seamless Gutter Replacement')).toBe('7" Seamless Gutter Replacement');
+    expect(vagueText("2x3 Square Downspout")).toBe("2x3 Square Downspout");
+    expect(vagueText("Gutter Cleaning - One time")).toBe("Gutter Cleaning - One time");
+  });
+  it("a per foot line becomes one price; filters and downspouts keep the quantity that makes the price", () => {
+    const l = vagueLine({ name: "Gutter Guard - LeafBlaster Pro Micro-Mesh", description: "150 LF.", quantity: 150, unitPrice: 13, saveToProductsAndServices: false, optional: true, recommended: true, productOrServiceId: "p1" });
+    expect(l.quantity).toBe(1);
+    expect(l.unitPrice).toBe(1950);
+    expect(l.description).toBe("");
+    const fl = vagueLine({ name: "Downspout Filter", description: "", quantity: 5, unitPrice: 60, saveToProductsAndServices: false, optional: true, recommended: true, productOrServiceId: "p7" });
+    expect(fl.quantity).toBe(5);
+  });
+  it("nothing the customer reads on any draft holds a measurement, and the numbers stay with the team", () => {
+    const cases: QbFacts[] = [
+      { services: ["cleaning"], stories: 2, homeSqft: 2400, guardsOn: "no", downspouts: 7 },
+      { services: ["guards"], stories: 2, lf: 160 },
+      { services: ["install"], stories: 1, lf: 140, gutterSize: 7 },
+      { services: ["solar"], stories: 1, panels: 24 },
+      { services: ["solar"], stories: 1, panels: 24, nests: true },
+      { services: ["roof"], stories: 1, roofSqft: 2200, condition: "moss on the north side" },
+      { services: ["downspouts"], stories: 2, downspoutJob: { kind: "replace", count: 3 }, downspoutSize: "3x4" },
+      { services: ["cleaning"], stories: 3, homeSqft: 3200, guardsOn: "no", downspouts: 12, trees: true },
+      { services: ["guards"], stories: 1 },
+    ];
+    for (const f of cases) {
+      const d = buildDraft(f, PRODUCTS, { pastJobs: 0, photos: 1 });
+      const said = [d.title, ...d.lines.flatMap((l) => [l.name, l.description])].join("\n");
+      expect(measureProblems(said), JSON.stringify(f) + "\n" + said).toEqual([]);
+      for (const l of d.lines) if (!/filter|downspout/i.test(l.name)) expect(l.quantity).toBe(1);
+      // The numbers are kept for the team (a guard job with no length has nothing priced yet).
+      if (f.lf || f.homeSqft || f.panels || f.roofSqft || f.downspoutJob) expect(d.priced.length).toBeGreaterThan(0);
+    }
+    const f: QbFacts = { services: ["guards"], stories: 2, lf: 160 };
+    const d = buildDraft(f, PRODUCTS, { pastJobs: 0, photos: 1 });
+    expect(d.priced.join(" ")).toMatch(/160 LF/);
+    const note = teamNote(lead({ facts: f }), d, []);
+    expect(note).toMatch(/160 LF/);
+    expect(note).toMatch(/Gutters: 160 ft/);
+    const mail = draftEmail("Ann Lee", { quoteNumber: "9", total: d.total, options: d.options, link: null }, d);
+    expect(mail.lines.join("\n")).toMatch(/160 LF/);
+    expect(pricedLines({ groups: [], total: 0, needs: [], management: [], notes: [] })).toEqual([]);
+  });
+});
+
+describe("work nothing covers (owner, 2026-12-11)", () => {
+  it("our own short vague line at $0, flagged for Clark", () => {
+    const d = buildDraft({ services: ["cleaning"], stories: 1, homeSqft: 1500, guardsOn: "yes", extras: ["bird proofing on 3 vents", "patio cover clean"] }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    const b = d.lines.find((l) => /bird proofing/i.test(l.name))!;
+    expect(b.name).toBe("Bird proofing on vents");
+    expect(b.unitPrice).toBe(0);
+    expect(b.recommended).toBe(true);
+    expect(b.description).toBe("");
+    expect(d.lines.some((l) => l.name === "Patio cover clean")).toBe(true);
+    expect(d.clark.join(" ")).toMatch(/Bird proofing on vents: they asked for it.*Clark to price/);
+    expect(d.clark.join(" ")).toMatch(/bird proofing on 3 vents/);
+  });
+  it("an extra the draft already covers is not doubled", () => {
+    const d = buildDraft({ services: ["cleaning"], stories: 1, homeSqft: 1500, guardsOn: "no", downspouts: 4, extras: ["downspout filters", "deep clean"] }, PRODUCTS, { pastJobs: 0, photos: 0 });
+    expect(d.lines.filter((l) => /filter/i.test(l.name))).toHaveLength(1);
+    expect(d.lines.find((l) => l.name === "Thorough hand clean")!.recommended).toBe(true);
+    expect(ownLineName("  re-hang the sagging run, 20 ft. ")).toBe("Re hang the sagging run");
+  });
+  it("a $0 line for something nobody knew carries no internal words", () => {
+    const d = buildDraft({ services: ["guards"], stories: 1 }, PRODUCTS, { pastJobs: 0, photos: 2 });
+    for (const l of d.lines) expect(l.description).not.toMatch(/clark|not known|was not/i);
+    const n = buildDraft({ services: ["solar"], stories: 1, panels: 20, nests: true }, PRODUCTS, { pastJobs: 0, photos: 0 }).lines.find((l) => /nest/i.test(l.name))!;
+    expect(n.description).not.toMatch(/clark/i);
   });
 });

@@ -180,10 +180,12 @@ export function appLineOf(text: string | null | undefined): string | null {
  * Has someone (Clark) changed or removed a line the app wrote? `past` is every line the app has put on this job. A line
  * in Jobber that is not one of them was edited by a person; then the app leaves that job alone. Pure.
  */
-export function appLineEdited(past: string[] | null | undefined, jobText: string | null | undefined, visitTexts: (string | null | undefined)[]): string | null {
+export function appLineEdited(past: string[] | null | undefined, jobText: string | null | undefined, visitTexts: (string | null | undefined)[], everWritten = true): string | null {
   const mine = new Set((past ?? []).map((x) => x.trim()));
   if (!mine.size) return null;
   const j = appLineOf(jobText);
+  // No write has gone through yet: a missing line is a write that failed, not Clark taking it off.
+  if (j === null && !everWritten) return null;
   if (j === null) return "the app's line was taken off the job";
   if (!mine.has(j)) return `the app's line was changed on the job to: ${j.slice(0, 160)}`;
   for (const v of visitTexts) { const x = appLineOf(v); if (x !== null && !mine.has(x)) return `the app's line was changed on a visit to: ${x.slice(0, 160)}`; }
@@ -486,7 +488,7 @@ async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: 
   if (r.phone !== row?.body.phone) r.contactId = undefined;
   const did: string[] = [];
   // Clark changed or took off the line the app wrote: from then on it is his, and the app never writes that job again.
-  if (!r.handsOff) { const why = appLineEdited(r.past ?? (r.written ? [r.written.line] : []), j.instructions, open.map((v) => v.instructions)); if (why) { r.handsOff = { at: nowIso, why }; did.push("left for Clark"); } }
+  if (!r.handsOff) { const why = appLineEdited(r.past ?? (r.written ? [r.written.line] : []), j.instructions, open.map((v) => v.instructions), !!r.written); if (why) { r.handsOff = { at: nowIso, why }; did.push("left for Clark"); } }
   // The customer's texts: their GoHighLevel conversation in Santa's Lights.
   let thread: string[] = [];
   try { r.contactId = await contactFor(env, r); if (r.contactId) thread = await threadLines(env, r.contactId); } catch (e) { err(r, `GoHighLevel: ${(e as Error).message}`, now); }
@@ -533,12 +535,14 @@ async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: 
       } catch (e) { err(r, `Writing to Jobber: ${(e as Error).message}`, now); }
     }
   }
-  // A question asked earlier: did it actually go? One that was skipped or failed may be asked once more.
-  if (r.askedAt && r.askStatus !== "sent" && r.contactId && write && acts(mode)) {
+  // A question asked earlier: did it actually go? One that was skipped or failed may be asked once more; one rejected never is.
+  if (r.askedAt && r.askStatus !== "sent" && r.askStatus !== "rejected" && r.contactId && write && acts(mode)) {
     const seg = r.askSeg ?? `ll:ask:${j.jobNumber}`;
     const [m] = await sb<{ status: string }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(r.contactId)}&segment=eq.${encodeURIComponent(seg)}&select=status&order=created_at.desc&limit=1`).catch(() => [] as { status: string }[]);
     if (m) r.askStatus = m.status;
-    if (m && (m.status === "skipped" || m.status === "failed" || m.status === "rejected")) {
+    // Rejected on Approvals is the team's decision: final, never asked again (askedAt stays).
+    if (m && m.status === "rejected") r.askBlocked = { at: nowIso, why: "rejected on Approvals" };
+    else if (m && (m.status === "skipped" || m.status === "failed")) {
       r.askBlocked = { at: nowIso, why: `the question was not sent (${m.status})` };
       if ((r.askTries ?? 1) < 2) { r.askedAt = undefined; r.asked = undefined; r.askSeg = undefined; r.askStatus = undefined; }
     }

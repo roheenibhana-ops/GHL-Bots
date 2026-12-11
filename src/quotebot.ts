@@ -23,7 +23,7 @@ import type { JClient } from "./check";
 import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { livePlaybook, salesInsights } from "./library";
 import { HOUSE_VOICE } from "./playbook";
-import { priceCard, type PricedCard, type QuoteFacts } from "./pricebook";
+import { PRICE_BOOK, priceCard, type PricedCard, type QuoteFacts } from "./pricebook";
 import { productLines, spreadExtras, type QuoteLineIn } from "./cardquote";
 import type { CardData, Recommendation } from "./reportcard";
 import { normalizePhone } from "./safety";
@@ -72,6 +72,8 @@ export interface QbFacts {
   trees?: boolean | null;
   clogging?: boolean | null;
   lastClean?: string | null;
+  /** They asked for a thorough (deep, everything by hand) clean. Then the thorough line goes on ticked. */
+  thorough?: boolean;
   extras?: string[];
   panels?: number | null;
   nests?: boolean;
@@ -82,6 +84,9 @@ export interface QbFacts {
   notes?: string | null;
   /** The keys of the nice to know questions already asked, so none is asked twice. */
   askedKeys?: string[];
+  /** How many times each must have (guards on, downspout count) has been asked, so one the customer does not know is
+   * asked once more at most and then left for Clark. */
+  askedRequired?: Record<string, number>;
 }
 
 export interface QbLog { at: string; what: string }
@@ -284,9 +289,24 @@ export function cardFromFacts(f: QbFacts): { card: CardData; facts: QuoteFacts; 
   const card: CardData = { date: null, tech: null, servicedToday: [], bucketsRemoved: null, grades: {}, nextVisit: null, recommendations: recs, photoOfBothSidesTaken: null, unclear: [], home: { stories, homeSqft: f.homeSqft ?? null, roofSqft } };
   return { card, facts: { stories, homeSqft: f.homeSqft ?? null, roofSqft, walkable: null, complexAccess, recurring: false }, notes };
 }
-/** How many downspout filters to offer: one per downspout, when trees or clogging came up. 0 for none. Pure. */
+/**
+ * No gutter guards on the house now and none being fitted: downspout filters go on every quote by default, one per
+ * downspout (owner, 2026-12-11: "$60 a pop", sell as many as possible). Pure.
+ */
+export function filtersByDefault(f: QbFacts): boolean {
+  const s = f.services ?? [];
+  return f.guardsOn === "no" && s.includes("cleaning") && !s.includes("guards");
+}
+/** Is whether guards are on a must have? Any cleaning lead, unless they are buying guards or new gutters. Pure. */
+export const guardsQuestion = (f: QbFacts): boolean => { const s = f.services ?? []; return s.includes("cleaning") && !s.includes("guards") && !s.includes("install"); };
+/**
+ * How many downspout filters to offer, 0 for none. No guards on: one per downspout, whatever was said about trees.
+ * Otherwise (guards on, or not known): one per downspout only when trees or clogging came up. Pure.
+ */
 export function filterCount(f: QbFacts): number {
-  if (!(f.trees || f.clogging) || !f.downspouts || f.downspouts < 1 || f.downspouts > 40) return 0;
+  if (!f.downspouts || f.downspouts < 1 || f.downspouts > 40) return 0;
+  if (filtersByDefault(f)) return f.downspouts;
+  if (!(f.trees || f.clogging)) return 0;
   return (f.services ?? []).some((x) => x === "cleaning" || x === "guards" || x === "install") ? f.downspouts : 0;
 }
 
@@ -322,7 +342,9 @@ export function needKey(need: string): NeedKey | null {
   return null;
 }
 
-export interface Needed { required: NeedKey[]; helpful: NeedKey[]; clark: string[]; priced: PricedCard | null }
+export interface Needed { required: NeedKey[]; helpful: NeedKey[]; clark: string[]; priced: PricedCard | null; gaveUp?: NeedKey[] }
+/** The must haves on a clean that are asked twice at most (the first ask and one more), then left for Clark. */
+export const ASK_TWICE: NeedKey[] = ["guardsOn", "downspouts"];
 /**
  * What is still needed before the quote can be priced: the price book's needs (priceCard), plus the service, the address,
  * and photos only for repairs, replacements, installs, guards, damage and roofs. Then the nice to know questions Clark asks
@@ -343,15 +365,28 @@ export function stillNeeded(f: QbFacts, photos: number): Needed {
     if (k && !required.includes(k)) required.push(k);
   }
   if (s.includes("install") && !f.gutterSize && !required.includes("gutterSize")) required.push("gutterSize");
+  // Must haves on a clean (owner, 2026-12-11): whether guards are on, and with none on, the downspout count, because a
+  // filter goes on for each downspout. Asked together (guards first) while it is not known whether guards are on, so
+  // one ask covers both; a "yes, guards" drops the count again.
+  if (guardsQuestion(f)) {
+    if (f.guardsOn == null && !required.includes("guardsOn")) required.push("guardsOn");
+    if (f.guardsOn !== "yes" && !f.downspouts && !required.includes("downspouts")) required.push("downspouts");
+  }
+  // Asked twice and still not known (many people do not know their downspout count): left for Clark, never asked again.
+  const gaveUp = ASK_TWICE.filter((k) => required.includes(k) && (f.askedRequired?.[k] ?? 0) >= 2);
+  for (const k of gaveUp) {
+    required.splice(required.indexOf(k), 1);
+    clark.push(k === "guardsOn" ? `Whether guards are on now: asked twice, they did not say. Check the photos; with none on, one $${PRICE_BOOK.filter} filter per downspout goes on.` : "Number of downspouts: asked twice, they did not say. Count them from the photos or on site for the filters.");
+  }
   for (const m of priced.management) clark.push(m + " Clark to price.");
   const asked = new Set(f.askedKeys ?? []);
   if (s.includes("cleaning")) {
-    if (f.guardsOn == null && !asked.has("guardsOn")) helpful.push("guardsOn");
+    if (f.guardsOn == null && !guardsQuestion(f) && !asked.has("guardsOn")) helpful.push("guardsOn");
     if (f.trees == null && !asked.has("trees")) helpful.push("trees");
     if (!f.lastClean && !asked.has("lastClean")) helpful.push("lastClean");
     if ((f.trees || f.clogging) && !f.downspouts && !asked.has("downspouts") && !required.includes("downspouts")) helpful.push("downspouts");
   }
-  return { required, helpful, clark, priced };
+  return { required, helpful, clark, priced, gaveUp };
 }
 
 export type Next = "ask" | "video" | "draft" | "handoff" | "wait";
@@ -385,14 +420,16 @@ export function nextAsk(n: { required: NeedKey[]; helpful: NeedKey[] }): NeedKey
 }
 
 // ---------- The draft ----------
-/** The title, in Clark's style ("Gutter cleaning single story"). Pure. */
+/**
+ * The title, short and vague in Clark's style ("Gutter cleaning"). The customer reads it, so no stories, sizes or other
+ * measurements (owner, 2026-12-11: "as vague as possible"). Pure.
+ */
 export function quoteTitle(f: QbFacts): string {
   const s = f.services ?? [];
-  const st = f.stories === 1 ? " single story" : f.stories === 2 ? " two story" : f.stories === 3 ? " three story" : "";
   if (s.includes("install")) return "Gutter installation";
   if (s.includes("guards")) return "Gutter guards";
   if (s.includes("repair")) return "Gutter repair";
-  if (s.includes("cleaning")) return "Gutter cleaning" + st;
+  if (s.includes("cleaning")) return "Gutter cleaning";
   if (s.includes("roof")) return "Roof soft wash";
   if (s.includes("solar")) return "Solar panel cleaning";
   if (s.includes("downspouts")) return "Downspout work";
@@ -404,53 +441,178 @@ export function quoteTitle(f: QbFacts): string {
 export const depositRate = (pastJobs: number): number => (pastJobs > 0 ? 0 : 50);
 
 const tidy = (s: string) => s.replace(/\s*[\u2013\u2014]\s*/g, ", ").replace(/(\w)-(\w)/g, "$1 $2").replace(/\s+/g, " ").trim();
+/** tidy for a description: the same, but the line breaks are kept. */
+const tidyLines = (s: string) => s.split("\n").map(tidy).filter(Boolean).join("\n");
+
+// ---------- Vague quotes (owner, 2026-12-11) ----------
+// "You do not put the square footage in, you do not put how many solar panels ... We need to be as vague as possible ...
+// just put the price ... otherwise they go and compare quotes." Every number stays internal (the pinned note, Kristina's
+// email, the Clark list). The product size the customer buys (5" or 7" gutters, a 2x3 downspout) is the product, not a
+// measurement of their home, so it stays.
+const MEASURE: RegExp[] = [
+  // A line that is only a quantity: "Quantity 150.", "150 LF.", "1800 sq ft.", "20 panel.", "6 each."
+  /^\s*quantity\s*[\d.,]+\.?\s*$/gim,
+  /^\s*[\d.,]+\s*(lf|ft|feet|sq\.?\s*ft|panels?|each)\.?\s*$/gim,
+  // Feet and square feet, with "about", "approx" or a "+ 20" in front or after.
+  /,?\s*\b(about|approx(imately)?|around|roughly|~)?\s*\d[\d,]*(\.\d+)?\s*(\+\s*\d+\s*)?(linear\s+)?(lf|l\.f\.|ft|feet|foot|sq\.?\s*ft\.?|sqft|square\s+f(ee|oo)t)\b\.?(\s*\+\s*\d+\b)?/gi,
+  // Stories: "1 story", "two story home", "single story".
+  /,?\s*\b(\d+|one|two|three|single|double)[\s]*(story|stories|storey|storeys)\b(\s+(home|house))?/gi,
+  // Counts of panels, downspouts, filters and parts.
+  /,?\s*\b\d+\s*(solar\s+)?(panels?|downspouts?|filters?|elbows?|miters?|mitres?|end\s*caps?|hangers?|outlets?|gutters?)\b/gi,
+  // "x5" on its own, and "3 free (buy 10 get 1 free)".
+  /(^|\s)x\s?\d+\b/gi,
+  /,?\s*\d+\s+free(\s*\(buy 10 get 1 free\))?/gi,
+];
+/** Takes every measurement out of words the customer reads (title, line names, descriptions). Pure. */
+export function vagueText(text: string): string {
+  let t = text ?? "";
+  for (const re of MEASURE) t = t.replace(re, (m, a) => (typeof a === "string" && /^\s$/.test(a) ? " " : ""));
+  return t.split("\n").map((x) => x.replace(/\s+,/g, ",").replace(/,\s*,+/g, ",").replace(/^[\s,.;:]+/, "").replace(/[\s,;:]+$/, "").replace(/\s{2,}/g, " ").replace(/\(\s*\)/g, "").trim()).filter((x) => x && x !== ".").join("\n");
+}
+/** Words the customer reads that still hold a measurement, for the tests and a last check. Pure. */
+export function measureProblems(text: string): string[] {
+  const t = text ?? "";
+  const out: string[] = [];
+  if (/\d[\d,]*\s*(lf|ft|feet|foot|sq\.?\s*ft|sqft|square\s+feet)\b/i.test(t)) out.push("feet or square feet");
+  if (/\b(\d+|one|two|three|single)\s*(story|stories|storey)\b/i.test(t)) out.push("stories");
+  if (/\b\d+\s*(solar\s+)?(panels?|downspouts?|filters?)\b/i.test(t)) out.push("a count");
+  if (/^\s*quantity\s*\d/im.test(t)) out.push("a quantity");
+  return out;
+}
+/** Lines whose quantity is the price (filters, downspouts: "x 5" at the unit price). Everything else is one price. */
+const KEEP_QTY = /filter|downspout/i;
+/**
+ * Makes a draft line safe for the customer: no measurements in the words, and a per foot, per square foot or per panel
+ * line becomes one price (a quantity of 150 at $13 tells them the footage). Pure.
+ */
+export function vagueLine(l: QuoteLineIn): QuoteLineIn {
+  const one = l.quantity !== 1 && !KEEP_QTY.test(l.name);
+  return {
+    ...l,
+    name: l.productOrServiceId ? vagueText(l.name) || l.name : tidy(vagueText(l.name)) || tidy(l.name),
+    description: tidyLines(vagueText(l.description)),
+    ...(one ? { quantity: 1, unitPrice: cents(l.quantity * l.unitPrice) } : {}),
+  };
+}
+/** A short, vague line name for work the price book and the Jobber list do not cover, in Clark's style ("Bird proofing"). Pure. */
+export function ownLineName(what: string): string {
+  // Our own words, so no number of any kind stays in them ("bird proofing on 3 vents" is "Bird proofing on vents").
+  const t = tidy(vagueText(what).replace(/\b\d[\d,.]*\b\s*/g, "")).replace(/[.!?,;:]+$/, "").slice(0, 40).trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
 const cents = (n: number) => Math.round(n * 100) / 100;
 const MAINT = ["Gutter cleaning", "Roof care", "Solar panels"];
 /** The product to use for a $0 "Clark to price" line, for a need the customer could not answer. */
 const CLARK_PRODUCT: Partial<Record<NeedKey, (f: QbFacts) => string | null>> = {
+  downspouts: (f) => (filtersByDefault(f) ? "Downspout Filter" : null),
   lf: (f) => (f.services ?? []).includes("install") ? (f.gutterSize === 7 ? '7" Seamless Gutter Replacement' : '5" Seamless Gutter Replacement') : (f.services ?? []).includes("guards") ? (f.lockOn ? "Gutter Guard - Heavy-Duty Lock-On" : "Gutter Guard - LeafBlaster Pro Micro-Mesh") : null,
   downspoutReplace: (f) => (f.downspoutSize === "3x4" ? "3x4 Square Downspout" : "2x3 Square Downspout"),
 };
 
-export interface DraftPlan { title: string; lines: QuoteLineIn[]; total: number; options: number; deposit: number; clark: string[]; notes: string[]; missing: string[] }
+export interface DraftPlan { title: string; lines: QuoteLineIn[]; total: number; options: number; deposit: number; clark: string[]; notes: string[]; missing: string[]; priced: string[] }
+/** How the price book priced it, with every number, for the team only (the pinned note and Kristina's email). Pure. */
+export function pricedLines(p: PricedCard): string[] {
+  const m = (n: number) => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return p.groups.flatMap((g) => g.lines.map((l) => `${g.group}: ${l.item}${l.unit ? `, ${l.qty} ${l.unit} at ${m(l.rate)}` : ""} = ${m(l.amount)}`));
+}
 /**
  * The draft quote: priced from the price book through priceCard, mapped onto the Jobber products exactly as the report card
- * drafts are. Every line optional, the work they asked for ticked as recommended, add ons (downspout filters, the
- * maintenance plan) as options. What the price book cannot price goes on at $0 for Clark. Pure.
+ * drafts are. Every line optional, the work they asked for ticked as recommended. Downspout filters: ticked, one per
+ * downspout, whenever there are no guards on (owner, 2026-12-11); otherwise an unticked option when trees or clogging came
+ * up. A cleaning gets the thorough hand clean as an unticked option at +$200 (ticked only when they asked for it). What the
+ * price book cannot price goes on at $0 for Clark, in short vague words. Nothing the customer reads holds a measurement
+ * (vagueLine); the numbers are in priced and the team note. Pure.
  */
+/** "$70 per downspout" and the like in a product's words. */
+const FILTER_PRICE = /\$\s?(\d+)(?:\.\d{2})?\s*(?:per|a|each|\/)\s*downspout/gi;
+/** Does a product's own description show a filter price other than the price book's? Pure. */
+export const staleFilterPrice = (d: string | null | undefined) => [...(d ?? "").matchAll(FILTER_PRICE)].some((m) => Number(m[1]) !== PRICE_BOOK.filter);
+const EXTRA_STOP = ["gutter", "clean", "cleaning", "please", "also", "with", "from", "that", "this", "want", "need", "some", "their", "they", "have", "would", "like", "just", "were", "there"];
+/** The main words of something asked for or a line's name: four letters or more, plurals made single. Pure. */
+export const extraWords = (x: string) => x.toLowerCase().split(/[^a-z]+/).map((w) => (w.length > 4 ? w.replace(/s$/, "") : w)).filter((w) => w.length >= 4 && !EXTRA_STOP.includes(w));
+/**
+ * A line's words with the filter price set to the price book's ($60, owner 2026-12-11), and, when the filters are ticked
+ * on the quote, the lines selling them as an optional add on taken out. Pure.
+ */
+export function filterWords(desc: string, filterTicked: boolean): string {
+  let t = (desc ?? "").replace(FILTER_PRICE, `$${PRICE_BOOK.filter} per downspout`);
+  if (filterTicked) t = t.split("\n").filter((x) => !/ask about our downspout filters|optional add.?on[^\n]*filter/i.test(x)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return t;
+}
 export function buildDraft(f: QbFacts, products: { id: string; name: string; description: string | null }[], o: { pastJobs: number; photos: number }): DraftPlan {
   const { card, facts, notes } = cardFromFacts(f);
   const priced = priceCard(card, facts);
   const built = productLines(priced, card, products);
   const asked = new Set(f.services ?? []);
-  const isFilter = (l: QuoteLineIn) => /filter/i.test(l.name) || /filter/i.test(l.description);
-  let lines = spreadExtras(built.lines, priced).map((l) => ({ ...l, recommended: !(isFilter(l) && !asked.has("downspouts")) }));
+  // By the line's name only: the cleaning product's own description talks about filters too.
+  const isFilter = (l: QuoteLineIn) => /filter/i.test(l.name);
+  const noGuards = filtersByDefault(f);
+  let lines = spreadExtras(built.lines, priced).map((l) => ({ ...l, recommended: !(isFilter(l) && !asked.has("downspouts") && !noGuards) }));
   const need = stillNeeded(f, o.photos);
   const clark = [...need.clark];
   // Anything the customer could not tell us that has a product: on at $0 for Clark to price, named in the note.
   const find = (n: string) => products.find((p) => p.name.trim().toLowerCase() === n.trim().toLowerCase());
   // Every price book need counts, also one handed to Clark (a length they do not know, measured from the photos), so the
   // work they asked for is always on the draft.
-  const keys = [...new Set([...need.required, ...priced.needs.map(needKey).filter((k): k is NeedKey => !!k)])];
+  const keys = [...new Set([...need.required, ...(need.gaveUp ?? []), ...priced.needs.map(needKey).filter((k): k is NeedKey => !!k)])];
   for (const k of keys) {
     const pn = CLARK_PRODUCT[k]?.(f);
     const p = pn ? find(pn) : undefined;
     if (p && !lines.some((l) => l.productOrServiceId === p.id)) {
-      lines.push({ name: p.name, description: tidy(`Clark to price: ${QUESTION[k].split(" (")[0]} was not known.`), quantity: 1, unitPrice: 0, saveToProductsAndServices: false, optional: true, recommended: true, productOrServiceId: p.id });
-      if (need.required.includes(k)) clark.push(`${p.name}: on at $0, ${QUESTION[k].split(" (")[0]} not known.`);
+      // The customer reads the line, so it carries the product's own words only; why it is $0 goes to Clark.
+      lines.push({ name: p.name, description: p.description ?? "", quantity: 1, unitPrice: 0, saveToProductsAndServices: false, optional: true, recommended: true, productOrServiceId: p.id });
+      if (k === "downspouts") clark.push(`Downspout Filter: on at $0. No guards on, so one filter per downspout at $${PRICE_BOOK.filter} each, but the number of downspouts is not known. Set the quantity and price.`);
+      else if (need.required.includes(k)) clark.push(`${p.name}: on at $0, ${QUESTION[k].split(" (")[0]} not known.`);
     }
   }
   // Work the price book does not cover and the Jobber list has no product for (solar nests): a plain $0 line.
-  if (priced.management.some((m) => /nest/i.test(m)) && !lines.some((l) => /nest/i.test(l.name))) lines.push({ name: "Solar nest removal", description: "Clark to price.", quantity: 1, unitPrice: 0, saveToProductsAndServices: false, optional: true, recommended: true });
+  if (priced.management.some((m) => /nest/i.test(m)) && !lines.some((l) => /nest/i.test(l.name))) lines.push({ name: "Solar nest removal", description: "Nests cleared out from under the solar panels.", quantity: 1, unitPrice: 0, saveToProductsAndServices: false, optional: true, recommended: true });
+  // Thorough hand clean (owner, 2026-12-11): the standard clean is in the cleaning price; thorough is about $200 more.
+  const cleaned = priced.groups.some((g) => g.group === "Gutter cleaning" && g.subtotal > 0);
+  const wantsThorough = !!f.thorough || (f.extras ?? []).some((e) => /thorough|deep\s*clean|by hand/i.test(e));
+  if (cleaned) lines.push({ name: "Thorough hand clean", description: "An upgrade on the standard clean, which is already in the cleaning price. A slower, more detailed clean with every run cleared out fully by hand from end to end, not just the ends and the middle.", quantity: 1, unitPrice: PRICE_BOOK.thoroughClean, saveToProductsAndServices: false, optional: true, recommended: wantsThorough });
+  // Repairs or anything else they asked for that nothing above covers: our own short, vague line at $0 for Clark to price.
+  // Covered only when one line's NAME holds every main word of what they asked for (never its description, and never
+  // with no words left), so "downspout extension" is not taken for the "Downspout Filter" line and "roof wash" is not lost.
+  const covered = (e: string) => {
+    if (/thorough|deep\s*clean|by hand/i.test(e)) return true;
+    if (/filter/i.test(e) && lines.some(isFilter)) return true;
+    const w = extraWords(e);
+    return w.length > 0 && lines.some((l) => { const have = new Set(extraWords(l.name)); return w.every((x) => have.has(x)); });
+  };
+  for (const e of f.extras ?? []) {
+    const name = ownLineName(e);
+    if (!name) { clark.push(`They also asked for: ${e}. Not on the quote, Clark to check.`); continue; }
+    if (covered(e) || lines.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+      // Nothing they asked for is lost: a match is named for Clark too.
+      if (!/thorough|deep\s*clean|by hand/i.test(e)) clark.push(`They also asked for: ${e} (taken as covered by a line on the quote, Clark to check).`);
+      continue;
+    }
+    lines.push({ name, description: "", quantity: 1, unitPrice: 0, saveToProductsAndServices: false, optional: true, recommended: true });
+    clark.push(`${name}: they asked for it and the price book does not cover it, on at $0 (they said "${e}"). Clark to price.`);
+  }
+  if (cleaned && wantsThorough) clark.push(`Thorough hand clean: they asked for it, ticked at $${PRICE_BOOK.thoroughClean} on top of the standard clean.`);
+  if (noGuards && f.downspouts) clark.push(`Downspout filters: no guards on, so ${filterCount(f)} (one per downspout) are on the quote, ticked.`);
   // The maintenance plan, priced by the price book (recurring), as an option in place of the one time visit.
   const plan = priceCard(card, { ...facts, recurring: true });
   const oneTime = priced.groups.filter((g) => MAINT.includes(g.group)).reduce((t, g) => t + g.subtotal, 0);
   const planned = plan.groups.filter((g) => MAINT.includes(g.group)).reduce((t, g) => t + g.subtotal, 0);
   if (oneTime > 0 && planned > 0 && planned < oneTime) lines.push({ name: "Maintenance plan", description: tidy(`The same ${MAINT.filter((g) => plan.groups.some((x) => x.group === g)).map((g) => g.toLowerCase()).join(" and ")} on a yearly maintenance plan, 10% off each visit. Pick this in place of the one time visit.`), quantity: 1, unitPrice: cents(planned), saveToProductsAndServices: false, optional: true, recommended: false });
-  lines = lines.map((l) => ({ ...l, name: l.productOrServiceId ? l.name : tidy(l.name), description: tidy(l.description) }));
+  // The filter price the customer reads is the price book's, and a ticked filter line is not "optional" in another line's words.
+  const filterTicked = lines.some((l) => isFilter(l) && l.recommended);
+  lines = lines.map((l) => ({ ...l, description: filterWords(l.description, filterTicked) }));
+  const used = new Set(lines.map((l) => l.productOrServiceId).filter(Boolean));
+  const stale = products.filter((p) => used.has(p.id) && staleFilterPrice(p.description));
+  const filterCost = (products.find((p) => p.name.trim().toLowerCase() === "downspout filter") as { defaultUnitCost?: number } | undefined)?.defaultUnitCost;
+  const badCost = filterCost != null && filterCost !== PRICE_BOOK.filter && lines.some(isFilter);
+  if (stale.length || badCost) {
+    const where = [...stale.map((p) => `the "${p.name}" description`), ...(badCost ? [`the Downspout Filter default of $${filterCost}`] : [])].join(", ");
+    clark.push(`Jobber products list: the filter price there is not $${PRICE_BOOK.filter} (${where}). This quote shows $${PRICE_BOOK.filter}; please update the products in Jobber.`);
+  }
+  lines = lines.map((l) => vagueLine({ ...l, name: l.productOrServiceId ? l.name : tidy(l.name), description: tidyLines(l.description) }));
   const sum = (ls: QuoteLineIn[]) => cents(ls.reduce((t, l) => t + l.quantity * l.unitPrice, 0));
   const missing = need.required.map((k) => QUESTION[k].split(" (")[0]);
-  return { title: quoteTitle(f), lines, total: sum(lines.filter((l) => l.recommended)), options: sum(lines.filter((l) => !l.recommended)), deposit: depositRate(o.pastJobs), clark: [...clark, ...built.unmatched.map((u) => "Not on the Jobber list: " + u), ...priced.notes], notes, missing };
+  return { title: vagueText(quoteTitle(f)) || "Quote", lines, total: sum(lines.filter((l) => l.recommended)), options: sum(lines.filter((l) => !l.recommended)), deposit: depositRate(o.pastJobs), clark: [...clark, ...built.unmatched.map((u) => "Not on the Jobber list: " + u), ...priced.notes], notes, missing, priced: pricedLines(priced) };
 }
 /** The attributes for Jobber's quoteCreate. Always a draft: nothing here ever marks it sent. Pure. */
 export function quoteAttributes(clientId: string, propertyId: string, d: DraftPlan, note: string, photos: string[]): Record<string, unknown> {
@@ -478,6 +640,7 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
     facts.length ? "Facts:\n" + facts.map((x) => "- " + x).join("\n") : "",
     d.missing.length ? "Still missing (not answered):\n" + d.missing.map((x) => "- " + x).join("\n") : "Everything the price book needs was answered.",
     d.clark.length || d.notes.length ? "Clark to check or price:\n" + [...d.notes, ...d.clark].map((x) => "- " + x).join("\n") : "",
+    d.priced?.length ? "How the price book priced it (the quote shows one price per line, no measurements):\n" + d.priced.map((x) => "- " + x).join("\n") : "",
     `Photos: ${l.photos.length}${l.otherPhotos ? `, plus ${l.otherPhotos} the app could not open (see the conversation)` : ""}.`,
   ].filter(Boolean).join("\n\n").slice(0, 9000);
 }
@@ -524,7 +687,7 @@ export function takeoverEmail(l: Pick<QbLead, "name" | "source" | "phone" | "cal
   };
 }
 /** The email when the Jobber draft is made: the number, the total, the link, and what Clark still has to check or price. Internal. Pure. */
-export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[] }): { subject: string; lines: string[] } {
+export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[]; priced?: string[] }): { subject: string; lines: string[] } {
   const subject = `Draft quote #${q.quoteNumber} ready for ${name}, ${money(q.total)}: check and send from Jobber`;
   const check = [...d.notes, ...d.clark, ...d.missing.map((m) => `Not answered by the customer: ${m}`)];
   return {
@@ -534,6 +697,7 @@ export function draftEmail(name: string, q: { quoteNumber: string; total: number
       q.link ? `Open it in Jobber: ${q.link}` : "Jobber link: added once the draft is really made in Jobber (approve or live).",
       ...(q.options ? [`Options on top: ${money(q.options)}.`] : []),
       ...(check.length ? ["What Clark still needs to check or price:", ...check.map((x) => "- " + x)] : ["Nothing left for Clark to price: everything the price book needs was answered."]),
+      ...(d.priced?.length ? ["How it was priced (kept off the quote, which shows one price per line):", ...d.priced.map((x) => "- " + x)] : []),
       "Nothing has been sent to the customer.",
     ],
   };
@@ -591,6 +755,7 @@ export function mergeFacts(old: QbFacts, x: Record<string, unknown>): QbFacts {
   if (x.downspoutSize === "2x3" || x.downspoutSize === "3x4") f.downspoutSize = x.downspoutSize;
   if (typeof x.trees === "boolean") f.trees = x.trees;
   if (typeof x.clogging === "boolean") f.clogging = x.clogging;
+  if (x.thorough === true) f.thorough = true;
   set("lastClean", str(x.lastClean, 80));
   const ex = (Array.isArray(x.extras) ? x.extras : []).map((e) => str(e, 60)).filter((e): e is string => !!e);
   if (ex.length) f.extras = [...new Set([...(old.extras ?? []), ...ex])].slice(0, 8);
@@ -926,8 +1091,8 @@ Rules:
 - From photos you may read: how many stories, whether guards are on, trees over the roof, and damage. Say what you read from photos in fromPhotos.
 - services: what they want done now, from this list only: cleaning, solar, guards (new guards), install (new or replacement gutters), repair, downspouts, roof, fascia, pressure.
 OUTPUT one JSON object and nothing else:
-{"services": [], "street1": null, "city": null, "zip": null, "stories": null, "homeSqft": null, "roofSqft": null, "footprintSqft": null, "lf": null, "lfUnknown": false, "gutterSize": null, "lockOn": false, "guardsOn": null, "downspouts": null, "downspoutJob": null, "downspoutSize": null, "trees": null, "clogging": null, "lastClean": null, "extras": [], "panels": null, "nests": false, "pressureAreas": [], "condition": null, "fromPhotos": null, "wantsCall": false, "wantsInPerson": false, "upset": false, "notInterested": false}
-Where: stories 1, 2 or 3; gutterSize 5 or 7; guardsOn "yes" or "no"; downspoutJob {"kind": "replace|add|repair", "count": number or null}; downspoutSize "2x3" or "3x4"; lfUnknown true only when they said they do not know the length; wantsCall true when they ask to talk to Clark or for a call or walkthrough; wantsInPerson true only when they insist someone comes out in person; notInterested true when they said no, not now, or went with someone else.`;
+{"services": [], "street1": null, "city": null, "zip": null, "stories": null, "homeSqft": null, "roofSqft": null, "footprintSqft": null, "lf": null, "lfUnknown": false, "gutterSize": null, "lockOn": false, "guardsOn": null, "downspouts": null, "downspoutJob": null, "downspoutSize": null, "trees": null, "clogging": null, "lastClean": null, "thorough": false, "extras": [], "panels": null, "nests": false, "pressureAreas": [], "condition": null, "fromPhotos": null, "wantsCall": false, "wantsInPerson": false, "upset": false, "notInterested": false}
+Where: stories 1, 2 or 3; gutterSize 5 or 7; guardsOn "yes" or "no"; downspoutJob {"kind": "replace|add|repair", "count": number or null}; downspoutSize "2x3" or "3x4"; lfUnknown true only when they said they do not know the length; thorough true only when they asked for a thorough, deep or everything by hand clean; extras: other work they asked for that is not on the services list, in two to four plain words each (for example "bird proofing", "patio cover clean"); wantsCall true when they ask to talk to Clark or for a call or walkthrough; wantsInPerson true only when they insist someone comes out in person; notInterested true when they said no, not now, or went with someone else.`;
 
 type Flags = { wantsCall: boolean; wantsInPerson: boolean; upset: boolean; notInterested: boolean };
 async function extract(env: Env, l: QbLead, x: Ctx): Promise<{ facts: QbFacts; flags: Flags }> {
@@ -1245,6 +1410,7 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
       l.asks++;
       l.lastAskAt = nowIso(now);
       l.facts.askedKeys = [...new Set([...(l.facts.askedKeys ?? []), ...ask.filter((k) => need.helpful.includes(k))])];
+      for (const k of ask.filter((k) => need.required.includes(k) && ASK_TWICE.includes(k))) l.facts.askedRequired = { ...(l.facts.askedRequired ?? {}), [k]: (l.facts.askedRequired?.[k] ?? 0) + 1 };
       l.status = nextStatus(l.status, "asked");
       return save(`${next === "video" ? "Offered a video call with Clark" : `Asked about ${ask.join(" and ") || "the next step"}`} (ask ${l.asks} of ${MAX_ASKS}): ${r}.`);
     }
@@ -1293,10 +1459,10 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
 /**
  * Which job this minute has: finding leads on even minutes (the Quo and GoHighLevel reads), a step on odd ones. Minutes
  * that belong to runs further down the minute chain are left to them: the call marker (:x1, :x6), Dunzo's scoreboard
- * (:10, :25, :40, :55) and the booking calendars (:x8). Pure.
+ * (:10, :25, :40, :55), the booking calendars (:x8) and the material checklists (:x9, Rivet's only minute). Pure.
  */
 export function qbSlot(minute: number): "find" | "step" | null {
-  if (minute % 5 === 1 || minute % 15 === 10 || minute % 10 === 8) return null;
+  if (minute % 5 === 1 || minute % 15 === 10 || minute % 10 === 8 || minute % 10 === 9) return null;
   if (minute % 2 === 0) return "find";
   return minute % 2 === 1 ? "step" : null;
 }

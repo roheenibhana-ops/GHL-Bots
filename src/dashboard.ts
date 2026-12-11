@@ -862,7 +862,7 @@ var RPTAB='td',RPTABZ='auto';
 function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
- if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
+ if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['mat','Materials'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='mat'){vMaterials(p);return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
  if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['load','Lights load'],['wait','Jobs waiting'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='load'){vLightsLoad(p);return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
@@ -933,7 +933,7 @@ function vQuoteBot(p){
    if(l.errors&&l.errors.length){box.appendChild(el('div','sub','Problems: '+l.errors.map(function(x){return x.what+(x.n>1?' (x'+x.n+')':'')}).join('; ')))}
   })
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
-function llSeg(sg){sg=String(sg||'');return sg.indexOf('ll:ask:')===0?'Asking which light colour they want (Lights load, job '+sg.slice(7)+')':''}
+function llSeg(sg){sg=String(sg||'');return sg.indexOf('ll:ask:')===0?'Asking which light colour they want (Lights load, job '+sg.slice(7)+')':sg.indexOf('mat:ask:')===0?'Asking about guards or downspouts for the crew (Materials, job '+sg.slice(8)+')':''}
 function llDay(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})}
 function vLightsLoad(p){
  var c=el('div','card ops td');p.appendChild(c);
@@ -970,6 +970,43 @@ function vLightsLoad(p){
    if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
    tr.appendChild(st);
    var w=el('td','sub',j.sources||'');w.style.minWidth='160px';if(j.changed){w.appendChild(el('div',null,'Changed: '+j.changed))}if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
+   t.appendChild(tr)})
+ }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function vMaterials(p){
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ var hx=el('div',null,null,[el('h2',null,'Dunzo Gutters: material checklists'),el('div','sub','Clark’s material form, filled for every Dunzo job still to do: installs, replacements, guards and repairs (work, size, profile, colour, gutter feet as measured plus 20 for the supplier, tear off, end caps, miters, downspouts, stories, roof, fascia) and cleans (guards on, standard or thorough, downspouts, filters to bring). Read from the line items, Clark’s notes and instructions, the customer’s texts and the photos. Anything read off a photo says check, and any estimate says Clark to check. The block starting Materials (app) goes at the end of the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Sam gets the job numbers with a new checklist.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
+ var tag=el('span','td-draft','...');hd.appendChild(tag);
+ var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
+ var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
+ run.onclick=function(){run.disabled=true;run.textContent='Reading...';api('/admin/dash/materials-run',{}).then(function(r){var x=r.ran||{};toast(x.scanned?x.scanned:(x.jobs&&x.jobs.length?x.jobs.map(function(j){return 'job '+j.job+': '+j.did}).join('; '):'Nothing due'));render()}).catch(function(e){toast(e.message);run.disabled=false;run.textContent='Refresh now (preview)'})};
+ api('/admin/dash/materials').then(function(r){mo.textContent='';
+  if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  var at=dzClock(r.at);
+  tag.textContent=r.mode==='live'?'Live · writes Jobber, texts Sam at '+at+', asks customers':r.mode==='approve'?'Approve · writes Jobber, texts Sam at '+at+', questions wait on Approvals':r.mode==='off'?'Switched off':'Preview · writes, asks and texts nothing';
+  bar.appendChild(el('span','sub','  '+(r.scanning?'Reading the job list now. ':'')+(r.scannedAt?'Job list read '+ago(r.scannedAt)+'. ':'')+(r.other?r.other+' other jobs (roof, solar, windows) have nothing to bring.':'')));
+  var tb=el('div','card');tb.style.margin='10px 0';tb.style.padding='12px 14px';mo.appendChild(tb);
+  tb.appendChild(el('b',null,(r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific'));
+  var pv=el('div','cs-b');pv.style.marginTop='6px';pv.textContent=r.preview||'No new or changed checklists since the last text, so nothing would be sent.';tb.appendChild(pv);
+  (r.samLog||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'nothing new, nothing sent':t.status+(t.error?' ('+t.error+')':''))+(t.text?' · '+t.text:'');tb.appendChild(d)});
+  var js=r.jobs||[];
+  if(!js.length){mo.appendChild(el('div','empty',r.scannedAt?'No Dunzo jobs still to do from the last 60 days.':'The job list has not been read yet. Press Refresh now, or wait for the next run.'));return}
+  var tw=el('div');tw.style.overflowX='auto';mo.appendChild(tw);var t=el('table','uh-t ll-t');tw.appendChild(t);
+  var h=el('tr');['Client','Kind','Visit','Key fields','Status','Where found'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
+  js.forEach(function(j){var tr=el('tr');
+   tr.appendChild(el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job #'+j.job)]));
+   tr.appendChild(el('td',null,j.kind==='install'?'Install':'Clean'));
+   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):'Not scheduled'));
+   tr.appendChild(el('td','sub',j.fields||'?'));
+   var st=el('td',null,j.status);st.style.minWidth='220px';
+   if(j.block){var det=el('details');var sm=el('summary','sub',(j.written&&j.written.block===j.block&&!j.wouldWrite?'Written in Jobber':'Would write')+' (show)');det.appendChild(sm);var pre=el('div','cs-b');pre.style.whiteSpace='pre-wrap';pre.style.marginTop='4px';pre.textContent=j.block;det.appendChild(pre);st.appendChild(det)}
+   if(j.handsOff){st.appendChild(el('div','sub','Left for Clark: '+j.handsOff.why))}
+   if(j.asked){st.appendChild(el('div','sub','Asked '+ago(j.asked.at)+': '+j.asked.text))}else if(j.wouldAsk){st.appendChild(el('div','sub','Would ask: '+j.wouldAsk))}
+   if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
+   if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
+   tr.appendChild(st);
+   var w=el('td','sub',(j.used&&j.used.length?'From: '+j.used.join(', ')+'. ':'')+(j.photos?j.photos+' photo'+(j.photos>1?'s':'')+' looked at. ':'No photos. ')+(j.sources||''));w.style.minWidth='160px';if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
    t.appendChild(tr)})
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 var CSDAY='today';
@@ -1380,6 +1417,7 @@ var SPEC={
  Stormy:{skin:SK.grey,front:['cloud']},
  Beacon:{skin:SK.deep,back:['beam'],front:['hardhat']},
  Shutter:{skin:SK.tan,front:['beret:#3b6fd1','camera']},
+ Rivet:{skin:SK.tan,front:['hardhat']},
  Tinsel:{skin:SK.fair,front:['tinsel','star']},
  Pixel:{skin:SK.tan,front:['bulb']},
  Frosty:{skin:SK.ice,back:['snow'],front:['beanie:#6aa9ff']},

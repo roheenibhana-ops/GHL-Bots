@@ -20,7 +20,9 @@ export const PRICE_BOOK = {
   roofTreatment: { 1: 0.4, 2: 0.5 } as Record<1 | 2, number>,
   mossWalkable: 0.5, mossNonWalkable: 0.75, roofMin: 500,
   solarPerPanel: 12, solarStandaloneMin: 200,
-  filter: 60, splashGuard: 75, extension: 150,
+  filter: 60, splashGuard: 75,
+  /** Thorough hand clean, on top of the standard clean (owner, 2026-12-11: "about $200 more"). An option, never in the standard price. */
+  thoroughClean: 200, extension: 150,
   complexAccess: 0.3, recurring: 0.1,
 };
 
