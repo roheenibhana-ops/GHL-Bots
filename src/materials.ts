@@ -1352,11 +1352,19 @@ export async function matPage(env: Env, now = Date.now()) {
   const [{ s }, rows, sam] = await Promise.all([loadState(env), loadRecs(env), loadSam(env)]);
   const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
   const links = new Map(await Promise.all(s.cands.map(async (c) => [c.id, await cardUrl(env, c.n).catch(() => null)] as const)));
+  // The day the scheduler (src/dzsched.ts) has planned for a job not booked in Jobber yet, or held for Clark.
+  const plan = await (await import("./dzsched")).loadPlan(env).catch(() => null);
+  const planned = new Map<string, string>();
+  for (const d of plan?.days ?? []) for (const st of d.stops ?? []) if (st.jobId) planned.set(st.jobId, `Planned ${d.date}${st.late ? " (late)" : ""}`);
+  for (const h of plan?.held ?? []) for (const c of s.cands) if (String(c.n) === String(h.jobNumber)) planned.set(c.id, "Held for Clark");
   const jobs = s.cands.map((c) => {
-    const r = recs.get(c.id);
+    const r0 = recs.get(c.id);
+    // The go live rule is applied as the page is shown too, so a record read before the rule (or before going live) never
+    // shows a question that would not be sent.
+    const r = r0 && r0.wouldAsk && !r0.askedAt && bookedBeforeLive(c.createdAt ?? r0.createdAt, s.liveAt) ? { ...r0, wouldAsk: null, noAsk: r0.noAsk ?? "booked before go live" } : r0;
     const l = r?.list ?? null;
     const used = l ? [...new Set((Object.values(l) as unknown[]).filter((v): v is F<unknown> => !!v && typeof v === "object" && "src" in (v as object) && (v as F<unknown>).v !== null).map((f) => SRC_WORDS[f.src]))] : [];
-    return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, createdAt: c.createdAt,
+    return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, planned: c.dates.length ? null : planned.get(c.id) ?? null, createdAt: c.createdAt,
       fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
       used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
       status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
