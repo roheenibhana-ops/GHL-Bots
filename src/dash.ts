@@ -537,6 +537,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         msgParticipant: await count("/messages", { participant: phone }),
         msgLineParticipant: await count("/messages", { phoneNumberId: line, participant: phone }),
         msgLineParticipants: await count("/messages", { phoneNumberId: line, participants: phone }),
+        ...(await (async () => {
+          try {
+            const cv = await Q.quoGet<{ data: { id: string; phoneNumberId?: string; participants?: unknown[] }[] }>(env, "/conversations", { participant: phone, limit: 20 }, undefined, 0);
+            const all = cv.data ?? [];
+            const mine = all.filter((c) => JSON.stringify(c.participants ?? []).replace(/\D/g, "").includes(ten));
+            const first = mine[0];
+            return { convs: { n: all.length, theirs: mine.length, keys: Object.keys(all[0] ?? {}).slice(0, 20) }, convMsgs: first ? await count("/messages", { conversationId: first.id }) : null };
+          } catch (e) { return { convs: { error: String((e as Error).message).slice(0, 240) } }; }
+        })()),
       });
     }
     if (p === "/admin/dash/materials-run" && req.method === "POST") {
