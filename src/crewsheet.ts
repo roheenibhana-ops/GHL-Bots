@@ -80,28 +80,37 @@ export const forLead = (v: Pick<SVisit, "assignedUsers">, lead: string) => { con
 
 /** The sheet for one company on one day. Pure. */
 export function buildSheet(a: Account, date: string, lead: string, visits: SVisit[], notesBy: Record<string, string[]>): Sheet {
-  const mine = visits.filter((v) => v.startAt && !v.isComplete && pDate(new Date(v.startAt)) === date && forLead(v, lead));
-  const other = visits.filter((v) => v.startAt && !v.isComplete && pDate(new Date(v.startAt)) === date).length - mine.length;
+  // A visit is on the day when it starts that day, or started earlier and runs into it (a job over several days).
+  const onDay = (v: SVisit) => !!v.startAt && !v.isComplete && pDate(new Date(v.startAt)) <= date && pDate(new Date(v.endAt ?? v.startAt)) >= date;
+  const mine = visits.filter((v) => onDay(v) && forLead(v, lead));
+  const other = visits.filter(onDay).length - mine.length;
   const stops: SStop[] = mine.map((v) => {
-    const s = v.allDay ? 0 : pMin(v.startAt!);
+    const cont = pDate(new Date(v.startAt!)) < date;
+    const s = v.allDay || cont ? 0 : pMin(v.startAt!);
     const ad = v.property?.address;
     const items = v.lineItems.nodes.map((x) => clean(x.name)).filter((x) => x && !MARKETING.test(x));
     const work = clean(v.job?.title) || items.slice(0, 2).join(", ") || clean(v.title);
     const ph = v.client?.phones.find((p) => p.primary)?.number ?? v.client?.phones[0]?.number ?? "";
     // A visit over several days has no sensible length for one day, so none is shown.
     const len = v.endAt && !v.allDay ? Math.round((Date.parse(v.endAt) - Date.parse(v.startAt!)) / 60000) : 0;
-    return { time: v.allDay ? "All day" : clock(s), startMin: s, min: len > 0 && len <= 600 ? len : 0,
+    return { time: cont ? "Carries on" : v.allDay ? "All day" : clock(s), startMin: s, min: len > 0 && len <= 600 ? len : 0,
       client: clean(v.client?.name) || "Customer", address: addressOf(ad?.street1 ?? "", ad?.city ?? "", ad?.postalCode ?? ""), work, job: v.job?.jobNumber ?? null,
       notes: crewNotes(v, notesBy[v.client?.id ?? ""] ?? []), phone: ph ? nicePhone(ph) : "", crew: v.assignedUsers.nodes.map((x) => clean(x.name.full)) };
   }).sort((x, y) => x.startMin - y.startMin);
   const maps = mapsLinks(stops.map((s) => s.address).filter(Boolean));
   const first = lead.split(" ")[0];
-  const head = stops.length
-    ? `Morning ${first}, ${NAME[a]} for ${dayName(date)}: ${stops.length} stop${stops.length > 1 ? "s" : ""}, first at ${stops[0].time}.\nRoute: ${maps.join("\nThen: ")}`
-    : "";
+  const head = `Morning ${first}, ${NAME[a]} for ${dayName(date)}: ${stops.length} stop${stops.length > 1 ? "s" : ""}, first at ${stops[0]?.time ?? ""}.`;
+  const route = maps.map((m, k) => `${k ? "Route, part " + (k + 1) : "Route"}: ${m}`);
   const blocks = stops.map((s, i) => [`${i + 1}. ${s.time} ${s.client}${s.min ? ` (${s.min} min)` : ""}`, s.address, `${s.work}${s.job ? `, job ${s.job}` : ""}`,
     ...(s.notes.length ? [`Notes: ${s.notes.join("; ")}`] : []), ...(s.phone ? [`Phone: ${s.phone}`] : [])].join("\n"));
-  return { account: a, date, lead, stops, maps, other, text: stops.length ? chunk([head, ...blocks]) : [] };
+  return { account: a, date, lead, stops, maps, other, text: stops.length ? capTexts(chunk([head, ...route, ...blocks]), stops.length) : [] };
+}
+/** At most 6 texts: past that, the rest are on the dashboard. Pure. */
+export function capTexts(texts: string[], stops: number, max = 6): string[] {
+  if (texts.length <= max) return texts;
+  const kept = texts.slice(0, max - 1);
+  const shown = kept.join("\n\n").match(/^\d+\. /gm)?.length ?? 0;
+  return [...kept, `And ${stops - shown} more stops: see Schedule plan, Crew sheet.`];
 }
 /** Splits the sheet into texts of at most 1200 characters, never in the middle of a stop. Pure. */
 export function chunk(parts: string[], max = 1200): string[] {
@@ -125,7 +134,7 @@ export async function readSheet(env: Env, a: Account, date: string): Promise<She
   for (let i = 0; i < 3; i++) {
     const d: { visits: { nodes: SVisit[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(env, a,
       `query($a: ISO8601DateTime!, $b: ISO8601DateTime!, $c: String) { visits(first: 40, after: $c, filter: { startAt: { after: $a, before: $b } }) { nodes { ${VBITS} } pageInfo { hasNextPage endCursor } } }`,
-      { a: `${date}T00:00:00${off}`, b: `${next}T00:00:00${pacOffset(next)}`, c: after });
+      { a: `${new Date(Date.parse(date + "T12:00:00Z") - 3 * 86_400_000).toISOString().slice(0, 10)}T00:00:00${off}`, b: `${next}T00:00:00${pacOffset(next)}`, c: after });
     visits.push(...d.visits.nodes);
     if (!d.visits.pageInfo.hasNextPage) break;
     after = d.visits.pageInfo.endCursor;
@@ -153,30 +162,33 @@ async function leadPhone(env: Env, a: Account): Promise<string | null> {
 }
 
 // ---------- The morning run ----------
-type Log = { date: string; done: Partial<Record<Account, { at: string; sent: number; stops: number; to?: string; error?: string }>>; sheets?: Partial<Record<Account, Sheet>> };
+type Done = { at: string; sent: number; stops: number; to?: string; error?: string; mode?: string; sending?: boolean };
+type Log = { date: string; done: Partial<Record<Account, Done>>; sheets?: Partial<Record<Account, Sheet>> };
 async function loadLog(env: Env) {
   const [row] = await sb<{ id: number; body: Log }[]>(env, "GET", "library?kind=eq.crewsheet&company=eq.all&select=id,body&order=id.desc&limit=1");
   return row ?? null;
 }
-async function saveLog(env: Env, id: number | null, body: Log) {
-  if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body }, "return=minimal");
-  else await sb(env, "POST", "library", { kind: "crewsheet", company: "all", body }, "return=minimal");
+async function saveLog(env: Env, id: number | null, body: Log): Promise<number | null> {
+  if (id) { await sb(env, "PATCH", `library?id=eq.${id}`, { body }, "return=minimal"); return id; }
+  return (await sb<{ id: number }[]>(env, "POST", "library", { kind: "crewsheet", company: "all", body }, "return=representation"))[0]?.id ?? null;
 }
 export async function lastLog(env: Env): Promise<Log | null> { return (await loadLog(env))?.body ?? null; }
 
 /** Sends one sheet to the lead. The lead's contact is tagged so no bot ever answers them. */
-export async function sendSheet(env: Env, s: Sheet): Promise<{ sent: number; to: string }> {
+export async function sendSheet(env: Env, s: Sheet): Promise<{ sent: number; to: string; error?: string }> {
   const to = await leadPhone(env, s.account);
   if (!to) throw new Error(`no phone for ${s.lead}: add it in Settings`);
   const c = credsFor(env, s.account);
   const { contact } = await upsertByPhone(c, to);
   await addTags(c, contact.id, ["team", "bot-paused"]).catch(() => undefined);
   let sent = 0;
-  for (const t of s.text) { await sendSms(c, contact.id, t); sent++; }
+  try { for (const t of s.text) { await sendSms(c, contact.id, t); sent++; } }
+  catch (e) { return { sent, to: to.slice(-4), error: `${sent} of ${s.text.length} texts went, then: ${(e as Error).message.slice(0, 120)}` }; }
   return { sent, to: to.slice(-4) };
 }
 
-/** One company a minute from 6:30am Pacific, once a day. True when it did something. */
+/** One company a minute from 6:30am Pacific, once a day. True when it did something.
+ *  The day is claimed in the log before anything is texted, so a run cut short never sends the sheet twice. */
 export async function sheetTick(env: Env, now = Date.now()): Promise<boolean> {
   const mode = sheetMode(env);
   if (mode === "off") return false;
@@ -186,17 +198,26 @@ export async function sheetTick(env: Env, now = Date.now()): Promise<boolean> {
   if (min < sheetAt(env) || min >= 11 * 60) return false;
   const row = await loadLog(env);
   const log: Log = row?.body.date === date ? row.body : { date, done: {}, sheets: {} };
-  const a = (["dunzo", "lights"] as Account[]).find((x) => !log.done[x]);
+  // Done for the day, unless it was only a preview and the sheet has since been switched on.
+  const a = (["dunzo", "lights"] as Account[]).find((x) => !log.done[x] || (mode === "on" && log.done[x]!.mode === "preview" && !log.done[x]!.error));
   if (!a) return false;
+  const at = new Date(now).toISOString();
+  let id: number | null = row?.id ?? null;
   try {
     const s = await readSheet(env, a, date);
     log.sheets = { ...(log.sheets ?? {}), [a]: s };
-    if (mode === "on" && s.text.length) { const r = await sendSheet(env, s); log.done[a] = { at: new Date(now).toISOString(), sent: r.sent, stops: s.stops.length, to: r.to }; }
-    else log.done[a] = { at: new Date(now).toISOString(), sent: 0, stops: s.stops.length };
+    if (mode === "on" && s.text.length) {
+      log.done[a] = { at, sent: 0, stops: s.stops.length, mode, sending: true };
+      id = await saveLog(env, id, log);
+      const r = await sendSheet(env, s);
+      log.done[a] = { at, sent: r.sent, stops: s.stops.length, to: r.to, mode, ...(r.error ? { error: r.error } : {}) };
+      if (r.error) { const { alertTeam } = await import("./convo"); await alertTeam(env, `Crew sheet for ${NAME[a]}: ${r.error}`).catch(() => undefined); }
+    } else log.done[a] = { at, sent: 0, stops: s.stops.length, mode };
   } catch (e) {
-    log.done[a] = { at: new Date(now).toISOString(), sent: 0, stops: 0, error: (e as Error).message.slice(0, 200) };
+    const was = log.done[a];
+    log.done[a] = { at, sent: was?.sent ?? 0, stops: was?.stops ?? 0, mode, error: (e as Error).message.slice(0, 200) };
     if (mode === "on") { const { alertTeam } = await import("./convo"); await alertTeam(env, `Crew sheet for ${NAME[a]} did not go: ${(e as Error).message.slice(0, 120)}`).catch(() => undefined); }
   }
-  await saveLog(env, row?.id ?? null, log);
+  await saveLog(env, id, log);
   return true;
 }

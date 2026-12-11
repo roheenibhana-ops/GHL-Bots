@@ -73,3 +73,18 @@ describe("crew sheet tidy", () => {
     expect(s.stops[0].min).toBe(0);
   });
 });
+
+describe("crew sheet review fixes", () => {
+  it("a visit that started yesterday and runs into today is on today's sheet", () => {
+    const s = buildSheet("lights", "2026-12-15", "Samuel Wooten", [{ ...v({ at: "2026-12-14T16:00:00Z" }), endAt: "2026-12-16T00:00:00Z" }], {});
+    expect(s.stops).toHaveLength(1);
+    expect(s.stops[0].time).toBe("Carries on");
+  });
+  it("never more than 6 texts, and the route link is never cut", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...v({ at: new Date(Date.parse("2026-12-14T16:00:00Z") + i * 60000).toISOString(), id: "c" + i, name: "Customer " + i }), property: { address: { street1: `${100 + i} Long Street Name Avenue`, city: "Sacramento", postalCode: "95819" } } }));
+    const s = buildSheet("dunzo", "2026-12-14", "Samuel Wooten", many, {});
+    expect(s.text.length).toBeLessThanOrEqual(6);
+    expect(s.text[s.text.length - 1]).toMatch(/^And \d+ more stops/);
+    for (const m of s.maps) expect(s.text.join("\n")).toContain(m);
+  });
+});
