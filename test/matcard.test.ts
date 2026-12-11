@@ -40,7 +40,9 @@ describe("the install card (owner: like the report card, not a form)", () => {
   });
   it("is not a form: no inputs, buttons, checkboxes or blank rows", () => {
     const html = matCardHtml(rec(install({ endCapsLeft: f(null, "unknown") })));
-    expect(html).not.toMatch(/<input|<button|<form|<textarea|<select|class="box"|class="blank|class="opt/);
+    // The one input is the dark mode switch: nothing to fill in (owner, 2026-12-12).
+    expect(html.match(/<input[^>]*>/g)).toEqual(['<input type="checkbox" id="dk" class="dk" aria-label="Switch dark mode">']);
+    expect(html.replace(/<input type="checkbox" id="dk"[^>]*>/, "")).not.toMatch(/<input|<button|<form|<textarea|<select|class="box"|class="blank|class="opt/);
     expect(html).toContain("Type or say it in a note on the job in Jobber, or snap a photo of the paper or the house onto a note.");
   });
   it("lists what is not known under Still to check on site, and tags only where it matters", () => {
@@ -84,7 +86,7 @@ describe("clean and parts cards", () => {
     expect(html).toContain("patio cover");
     expect(html).toContain("<li>Gate code 1234</li>");
     expect(html).not.toContain("Gutter feet");
-    expect(html).not.toMatch(/<input|class="box"/);
+    expect(html.replace(/<input type="checkbox" id="dk"[^>]*>/, "")).not.toMatch(/<input|class="box"/);
   });
   it("a clean with nothing to bring says so, and an unknown guard state is to check", () => {
     const c = parseChecklist(JSON.stringify({ guardsOn: f(true), stories: f(1) }), "clean")!;

@@ -1347,8 +1347,22 @@ export function keyFields(c: Checklist | null | undefined): string {
   return [`${c.size.v ? c.size.v + '"' : '?"'} ${short(c.profile)}`, short(c.gutterColour), c.gutterFt.v !== null ? `${c.gutterFt.v} ft + 20${c.gutterFt.src === "estimate" ? " (est.)" : ""}` : "? ft", `${short(c.downspouts)} x ${short(c.downspoutSize)}`].join(", ");
 }
 
+/**
+ * The day a job is next going to be done, for putting the list in order (owner, 2026-12-12): its next booked visit from
+ * today, else the day the scheduler has planned, else unknown. A job whose only open visits are in the past (a visit
+ * never closed in Jobber) goes after those. Pure.
+ */
+export function workDay(j: { dates: string[]; planned: string | null }, today: string): string {
+  const next = j.dates.find((d) => d >= today);
+  if (next) return next;
+  const p = j.planned?.match(/^Planned (\d{4}-\d{2}-\d{2})/);
+  if (p) return p[1];
+  return j.dates.length ? "9998-" + j.dates[0] : "9999";
+}
+
 export async function matPage(env: Env, now = Date.now()) {
   const mode = matMode(env);
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const [{ s }, rows, sam] = await Promise.all([loadState(env), loadRecs(env), loadSam(env)]);
   const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
   const links = new Map(await Promise.all(s.cands.map(async (c) => [c.id, await cardUrl(env, c.n).catch(() => null)] as const)));
@@ -1368,7 +1382,7 @@ export async function matPage(env: Env, now = Date.now()) {
       fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
       used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
       status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
-  }).sort((a, b) => (a.dates[0] ?? "9999").localeCompare(b.dates[0] ?? "9999") || b.job - a.job);
+  }).map((j) => ({ ...j, stale: j.dates.length > 0 && j.dates.every((d) => d < today) })).sort((a, b) => workDay(a, today).localeCompare(workDay(b, today)) || b.job - a.job);
   const told = (acts(mode) ? sam.t.told : sam.t.previewTold) ?? {};
   const onList = s.cands.map((c) => recs.get(c.id)).filter((x): x is MatRec => !!x);
   const lead = leadOf(env, "dunzo"), first = samFirst(sam.t);

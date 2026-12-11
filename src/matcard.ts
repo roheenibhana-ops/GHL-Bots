@@ -137,10 +137,16 @@ function partsParts(c: Checklist): Parts {
 }
 
 const CSS = `
-:root{--bg:#f4f7fb;--card:#fff;--ink:#0f172a;--mute:#475569;--soft:#64748b;--line:#e2e8f0;--navy:#1e3a5f;--brand:#0b7a4b;--brandsoft:#dcfce7;--chip:#e0f2fe;--chipink:#075985;
---amber:#a16207;--ambersoft:#fef9c3;--orange:#c2410c;--orangesoft:#ffedd5;--teamink:#1d4ed8;--teamsoft:#dbeafe;--grey:#475569;--greysoft:#f1f5f9;--check:#fff7ed;--checkline:#fdba74}
-@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#131c2e;--ink:#e5ecf6;--mute:#a7b4c7;--soft:#8a98ad;--line:#243049;--navy:#bcd4f5;--brand:#4ade80;--brandsoft:#12301f;--chip:#10304a;--chipink:#9fd6ff;
---amber:#fcd34d;--ambersoft:#3a2f0b;--orange:#fdba74;--orangesoft:#3b1f0e;--teamink:#a5c4ff;--teamsoft:#172a52;--grey:#cbd5e1;--greysoft:#1c2638;--check:#2a1c10;--checkline:#9a5a22}}
+:root{--bg:#fff;--card:#fff;--ink:#0f172a;--mute:#475569;--soft:#64748b;--line:#e2e8f0;--navy:#0f172a;--brand:#0b7a4b;--brandsoft:#dcfce7;--chip:#f1f5f9;--chipink:#0f172a;--amber:#a16207;--ambersoft:#fef9c3;--orange:#c2410c;--orangesoft:#ffedd5;--teamink:#1d4ed8;--teamsoft:#dbeafe;--grey:#475569;--greysoft:#f1f5f9;--check:#fff7ed;--checkline:#fdba74;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not(:has(#dk:checked)){--bg:#0b1220;--card:#131c2e;--ink:#e5ecf6;--mute:#a7b4c7;--soft:#8a98ad;--line:#243049;--navy:#bcd4f5;--brand:#4ade80;--brandsoft:#12301f;--chip:#10304a;--chipink:#9fd6ff;
+--amber:#fcd34d;--ambersoft:#3a2f0b;--orange:#fdba74;--orangesoft:#3b1f0e;--teamink:#a5c4ff;--teamsoft:#172a52;--grey:#cbd5e1;--greysoft:#1c2638;--check:#2a1c10;--checkline:#9a5a22;color-scheme:dark}}
+:root:has(#dk:checked){--bg:#0b1220;--card:#131c2e;--ink:#e5ecf6;--mute:#a7b4c7;--soft:#8a98ad;--line:#243049;--navy:#bcd4f5;--brand:#4ade80;--brandsoft:#12301f;--chip:#10304a;--chipink:#9fd6ff;
+--amber:#fcd34d;--ambersoft:#3a2f0b;--orange:#fdba74;--orangesoft:#3b1f0e;--teamink:#a5c4ff;--teamsoft:#172a52;--grey:#cbd5e1;--greysoft:#1c2638;--check:#2a1c10;--checkline:#9a5a22;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:has(#dk:checked){--bg:#fff;--card:#fff;--ink:#0f172a;--mute:#475569;--soft:#64748b;--line:#e2e8f0;--navy:#0f172a;--brand:#0b7a4b;--brandsoft:#dcfce7;--chip:#f1f5f9;--chipink:#0f172a;--amber:#a16207;--ambersoft:#fef9c3;--orange:#c2410c;--orangesoft:#ffedd5;--teamink:#1d4ed8;--teamsoft:#dbeafe;--grey:#475569;--greysoft:#f1f5f9;--check:#fff7ed;--checkline:#fdba74;color-scheme:light}}
+.dk{position:absolute;opacity:0;pointer-events:none}.dkb{display:block;width:max-content;margin:0 0 10px auto;font:800 13px/1 inherit;color:var(--soft);border:2px solid var(--line);border-radius:99px;padding:7px 12px;cursor:pointer;background:var(--card)}
+.dkb::after{content:"Dark mode"}@media (prefers-color-scheme:dark){.dkb::after{content:"Light mode"}}:root:has(#dk:checked) .dkb::after{content:"Light mode"}@media (prefers-color-scheme:dark){:root:has(#dk:checked) .dkb::after{content:"Dark mode"}}
+@media print{.dkb{display:none}}
+
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,"Avenir Next","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1.45}
 .wrap{max-width:720px;margin:0 auto;padding:20px 16px 40px}
@@ -157,7 +163,7 @@ h1{font-size:30px;line-height:1.12;margin:12px 0 2px;font-weight:900;color:var(-
 .note.team{background:var(--teamsoft);border-left-color:var(--teamink)}
 .note.warn{background:var(--orangesoft);border-left-color:var(--orange)}
 h2{font-size:21px;font-weight:900;margin:26px 4px 10px;color:var(--navy)}
-.bring{background:var(--card);border-radius:24px;padding:8px 20px;border-left:10px solid var(--brand);box-shadow:0 2px 0 var(--line)}
+.bring{background:var(--card);border:3px solid var(--line);border-radius:24px;padding:8px 20px;border-left:10px solid var(--brand)}
 .bring ul{list-style:none;margin:0;padding:0}
 .it{display:grid;grid-template-columns:132px 1fr;gap:2px 14px;align-items:baseline;padding:14px 0;border-top:2px solid var(--line)}
 .it:first-child{border-top:0}
@@ -173,7 +179,7 @@ h2{font-size:21px;font-weight:900;margin:26px 4px 10px;color:var(--navy)}
 .tile .tl{font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
 .tile b{font-size:22px;font-weight:900;line-height:1.2}.tile .tt{font-size:12px;font-weight:800;color:var(--amber)}
 .tile.no b{color:var(--soft)}.tile.no .tt{color:var(--orange)}
-.panel{background:var(--card);border-radius:24px;padding:14px 20px}
+.panel{background:var(--card);border:3px solid var(--line);border-radius:24px;padding:14px 20px}
 .panel ul{margin:0;padding-left:20px}.panel li{margin:6px 0;font-weight:700}
 .access{margin-top:12px}.access b{display:block;font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:0 4px 6px}
 .check{background:var(--check);border:2px dashed var(--checkline);border-radius:24px;padding:14px 20px}
@@ -244,7 +250,7 @@ export function matCardHtml(r: MatRec, now = Date.now()): string {
 <section><div class="house">${houseTiles}</div>${access.length ? `<div class="access"><b>Getting in</b><div class="panel"><ul>${access.join("")}</ul></div></div>` : ""}</section>
 ${notes.length ? `<h2>Notes for the crew</h2><section class="panel"><ul>${notes.join("")}</ul></section>` : ""}
 ${check.length ? `<h2>Still to check on site</h2><section class="check"><ul>${check.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Job #${esc(r.jobNumber)} crew card</title><style>${CSS}</style></head><body><main class="wrap">
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Job #${esc(r.jobNumber)} crew card</title><style>${CSS}</style></head><body><input type="checkbox" id="dk" class="dk" aria-label="Switch dark mode"><main class="wrap"><label for="dk" class="dkb"></label>
 <header class="top"><div class="brand">${MARK}<span class="co">Dunzo Gutters</span><span class="crew">Crew card</span></div>
 <h1>${esc(r.client || "Customer")}</h1><p class="addr">${esc(r.address || r.street || (r.form?.values.address ?? "") || "Address not on the job")}</p>
 <div class="chips">${chip(esc(title), "k")}${chip(`Job #${esc(r.jobNumber)}`)}${chip(esc(visits))}</div>

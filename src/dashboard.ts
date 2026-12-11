@@ -1034,7 +1034,7 @@ function vMaterials(p){
    if(j.card){var oc=el('a','sub','Open card');oc.href=j.card;oc.target='_blank';oc.rel='noopener noreferrer';oc.title='The crew card for this job (team only)';var od=el('div');od.appendChild(oc);cc.appendChild(od)}
    tr.appendChild(cc);
    tr.appendChild(el('td',null,j.kind==='install'?'Install':j.kind==='parts'?'Parts':'Clean'));
-   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):(j.planned?(j.planned.indexOf('Planned ')===0?'Not booked yet. Planned '+llDay(j.planned.slice(8,18))+j.planned.slice(18):j.planned):'Not scheduled')));
+   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', ')+(j.stale?' (visit not closed in Jobber)':''):(j.planned?(j.planned.indexOf('Planned ')===0?'Not booked yet. Planned '+llDay(j.planned.slice(8,18))+j.planned.slice(18):j.planned):'Not scheduled')));
    tr.appendChild(el('td','sub',j.fields||'?'));
    var st=el('td',null,j.status);st.style.minWidth='220px';
    if(j.block){var det=el('details');var sm=el('summary','sub',(j.written&&j.written.block===j.block&&!j.wouldWrite?'Written in Jobber':'Would write')+' (show)');det.appendChild(sm);var pre=el('div','cs-b');pre.style.whiteSpace='pre-wrap';pre.style.marginTop='4px';pre.textContent=j.block;det.appendChild(pre);st.appendChild(det)}
