@@ -643,19 +643,25 @@ export async function sendNotesNext(env: Env, dryRun = false, only?: string): Pr
   const now = Date.now();
   const { id: wid, w } = await getWatch(env);
   type Row = { id: string; project_id: string; project_name: string | null; created_at: string; quote: { id: string; clientId?: string; quoteNumber: string } | null };
-  const rows = await sb<Row[]>(env, "GET", `report_cards?id=like.*-notes&sent=is.null&shared=eq.false&quote=not.is.null&status=eq.checked&created_at=gte.${new Date(now - 5 * 86400_000).toISOString()}&select=id,project_id,project_name,created_at,quote&order=created_at.asc&limit=40`);
+  const rows = await sb<Row[]>(env, "GET", `report_cards?id=like.*-notes&sent=is.null&shared=eq.false&status=eq.checked&created_at=gte.${new Date(now - 5 * 86400_000).toISOString()}&select=id,project_id,project_name,created_at,quote&order=created_at.asc&limit=40`);
   const pick = only ?? nextNotes(rows, w.notesOk ?? [], w.notesTried ?? {}, now);
   const rc = rows.find((r) => r.id === pick);
-  if (!rc) return only ? { card: only, skipped: "not waiting: already sent, shared, or has no quote" } : null;
+  if (!rc) return only ? { card: only, skipped: "not waiting: already sent or shared" } : null;
   const job = rc.project_name ?? "a job";
   const tried = Object.fromEntries(Object.entries({ ...(w.notesTried ?? {}), [rc.id]: now }).filter(([, at]) => now - at < 6 * 86400_000));
   if (!dryRun) await putWatch(env, wid, { ...w, notesTried: tried }); // written first, so one card never takes every run
-  if (!rc.quote?.clientId) return { job, skipped: "no Jobber client on its quote" };
+  // A card with nothing to quote (all good, or no number to price by) has no quote, and still goes: its customer is found
+  // from the card the way the quote would find them (Paul Reynoso and Patrick Daniel, 2026-12-11, never sent before this).
+  const clientId = rc.quote?.clientId ?? (await (await import("./cardquote")).cardQuote(env, rc.id, false, ORIGIN(env), { partial: true }).catch(() => null))?.plan.client?.id;
+  if (!clientId) return { job, skipped: rc.quote ? "no Jobber client on its quote" : "no quote, and the Jobber client cannot be found for this card" };
   const real = await sb<{ id: string; created_at: string }[]>(env, "GET", `report_cards?project_id=eq.${encodeURIComponent(rc.project_id)}&id=neq.${encodeURIComponent(rc.id)}&select=id,created_at&order=created_at.desc&limit=1`);
   // A paper card from this visit is handled the usual way. One from an earlier visit means they already had their report.
   if (real.length) return { job, skipped: Date.parse(real[0].created_at) > Date.parse(rc.created_at) - 18 * 3600_000 ? "the paper card has come in" : "this job already had its report card on an earlier visit" };
   const { gql } = await import("./jobber");
-  const d = await gql<{ quote: { quoteStatus: string } | null; client: { jobs: { nodes: ClientJob[] } } | null }>(env, "dunzo", `query($q: EncodedId!, $c: EncodedId!) { quote(id: $q) { quoteStatus } client(id: $c) { jobs(first: 25) { nodes { jobStatus startAt completedAt } } } }`, { q: rc.quote.id, c: rc.quote.clientId });
+  const jobsQ = "client(id: $c) { jobs(first: 25) { nodes { jobStatus startAt completedAt } } }";
+  const d = rc.quote
+    ? await gql<{ quote: { quoteStatus: string } | null; client: { jobs: { nodes: ClientJob[] } } | null }>(env, "dunzo", `query($q: EncodedId!, $c: EncodedId!) { quote(id: $q) { quoteStatus } ${jobsQ} }`, { q: rc.quote.id, c: clientId })
+    : { quote: null, ...(await gql<{ client: { jobs: { nodes: ClientJob[] } } | null }>(env, "dunzo", `query($c: EncodedId!) { ${jobsQ} }`, { c: clientId })) };
   const status = (d.quote?.quoteStatus ?? "").toLowerCase();
   if (/approved|converted/.test(status)) {
     // The customer has already said yes to the quote, so the report is no use to them now. Written down so it is not looked at again.
@@ -663,9 +669,9 @@ export async function sendNotesNext(env: Env, dryRun = false, only?: string): Pr
     return { job, skipped: "the quote was already approved" };
   }
   if (!notesDue(d.client?.jobs.nodes ?? [], now)) return { job, waiting: "for the job to be closed in Jobber for an hour" };
-  if (dryRun) return { job, would: "send", quote: rc.quote.quoteNumber, quoteStatus: status };
+  if (dryRun) return { job, would: "send", quote: rc.quote?.quoteNumber ?? "none (nothing to quote)", quoteStatus: status };
   await (await import("./cardquote")).shareCard(env, rc.id, true);
-  return { why: "no paper card an hour after the job was closed", ...(await sendToCustomer(env, rc.id, rc.quote.clientId)) };
+  return { why: "no paper card an hour after the job was closed", ...(await sendToCustomer(env, rc.id, clientId)) };
 }
 
 /**
