@@ -57,7 +57,7 @@ export const MODELS: Record<string, { id: string; label: string; inPerM: number;
   sonnet: { id: "claude-sonnet-5-5", label: "Balanced (Sonnet)", inPerM: 2, outPerM: 10 },
   opus: { id: "claude-opus-5-5", label: "Smartest (Opus)", inPerM: 4, outPerM: 20 },
 };
-const TASK_OF: Record<string, Task> = { sales: "conversations", dash: "followups", report: "reports", library: "reading", voice: "reading", playbook: "playbook", coach: "advice", director: "advice", studio: "advice" };
+const TASK_OF: Record<string, Task> = { sales: "conversations", dash: "followups", report: "reports", library: "reading", voice: "reading", playbook: "playbook", coach: "advice", complaints: "advice", director: "advice", studio: "advice" };
 export const taskOf = (agentName: string): Task => TASK_OF[agentName] ?? "writers";
 export const settingKey = (t: Task) => "MODEL_" + t.toUpperCase();
 

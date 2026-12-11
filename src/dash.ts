@@ -361,6 +361,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
     }
+    // Unhappy customers from Quo and GoHighLevel, graded A to F, with how to make it right (Roheeni, 2026-12-11). Read only.
+    if (p.startsWith("/admin/dash/unhappy")) {
+      const C = await import("./complaints");
+      try {
+        if (p === "/admin/dash/unhappy") return json(await C.complaintsList(env, url.searchParams.get("co") ?? "all"));
+        if (p === "/admin/dash/unhappy-start" && req.method === "POST") return json(await C.complaintsStart(env).then((s) => ({ startedAt: s.startedAt })));
+        if (p === "/admin/dash/unhappy-step" && req.method === "POST") return json(await C.complaintsStep(env));
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
+    }
     if (p.startsWith("/admin/dash/calls")) {
       const CG = await import("./callgrade");
       try {
