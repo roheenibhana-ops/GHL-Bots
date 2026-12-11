@@ -506,7 +506,7 @@ const err = (r: MatRec, what: string, now: number) => { r.errors = [...(r.errors
 /** What the page shows for a job. Pure. */
 export function statusOf(r: MatRec, mode: MatMode): string {
   const s: string[] = [];
-  if (r.open === false && !r.list) s.push("gone or archived in Jobber");
+  if (r.open === false) s.push(r.list ? "left out: not gutter work, or gone or archived in Jobber" : "gone or archived in Jobber");
   else if (!r.list) s.push(r.errors?.length ? "problem" : "not read yet");
   else if (r.handsOff) s.push("left for Clark (he changed the app's checklist)");
   else if (r.block && r.written?.block === r.block && !r.wouldWrite) s.push("written");
@@ -877,7 +877,7 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
     const leftOut = !!j && kindOf(j.lineItems.nodes.map((l) => l.name), j.title) === null;
     if (!j || j.jobStatus === "archived" || leftOut) {
       // Always saved, even with no record yet, so the job is not picked again on every slot until the next scan.
-      const gone: MatRec = row ? { ...row.body, open: false, checkedAt: new Date(now).toISOString() }
+      const gone: MatRec = row ? { ...row.body, open: false, wouldWrite: null, wouldAsk: null, checkedAt: new Date(now).toISOString() }
         : { jobId: c.id, jobNumber: c.n, client: c.client, last: "", first: "", phone: null, title: c.title, kind: c.kind, dates: c.dates, open: false, checkedAt: new Date(now).toISOString() };
       await saveRec(env, row?.id ?? null, gone);
       recs.set(c.id, gone);
