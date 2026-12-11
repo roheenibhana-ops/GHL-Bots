@@ -400,8 +400,10 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   // The stand in already went to the customer: the real card takes over the same link, and nothing is sent twice (Clark, 2026-12-07).
   const tookLink = notes ? false : await takeOverLink(env, rc.project_id, id).catch(() => false);
   if (was?.kept) {
-    const sent = await emailTeam(env, `The paper report card for ${job} has come in, after its quote was sent`, [`Quote #${was.number} was made from the crew's photo notes and is no longer a draft in Jobber, so the app has not changed it and has not made a second quote.`, "Check that quote against the real card.", see], to);
-    return { job, quoted: false, why: ["quote from photo notes already sent"], email: sent };
+    const head = was.edited ? `The paper report card for ${job} has come in, after its draft was edited` : `The paper report card for ${job} has come in, after its quote was sent`;
+    const what = was.edited ? `Quote #${was.number} was made from the crew's photo notes and someone has already edited the draft in Jobber, so the app has left it exactly as it is and has not made a second quote.` : `Quote #${was.number} was made from the crew's photo notes and is no longer a draft in Jobber, so the app has not changed it and has not made a second quote.`;
+    const sent = await emailTeam(env, head, [what, "Check that quote against the real card.", see], to);
+    return { job, quoted: false, why: [was.edited ? "draft from photo notes already edited by a person" : "quote from photo notes already sent"], email: sent };
   }
   const handPick = pick;
   if (was?.pick && !pick) pick = was.pick;
@@ -627,14 +629,27 @@ export function crewNotes(card: unknown): string[] {
  * When the real card comes in for a job already quoted from photo notes. While that quote is still a draft in Jobber, the
  * real card's quote is written into it (same quote number). Once a person has sent it, it is left alone (kept).
  */
-export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ number: string; kept?: boolean; into?: { id: string; quoteNumber: string; jobberWebUri: string }; pick?: { clientId: string; propertyId: string } } | null> {
-  const [old] = await sb<{ quote: { id: string; quoteNumber: string; jobberWebUri: string } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(projectId + "-notes")}&select=quote&limit=1`);
+/**
+ * Whether a person has changed a draft the app made: a line added, taken off, renamed, or a quantity or price changed.
+ * With no record of what the app wrote, it counts as changed, so the app keeps out of it (owner, 2026-12-12). Pure.
+ */
+export function draftEdited(made: { name: string; quantity: number; unitPrice: number }[] | undefined, now: { name: string; quantity: number; unitPrice: number }[]): boolean {
+  if (!made) return true;
+  const key = (l: { name: string; quantity: number; unitPrice: number }) => `${l.name.trim().toLowerCase()}|${Number(l.quantity)}|${Math.round(Number(l.unitPrice) * 100)}`;
+  const a = made.map(key).sort(), b = now.map(key).sort();
+  return a.length !== b.length || a.some((x, i) => x !== b[i]);
+}
+
+export async function replaceNotesQuote(env: Env, projectId: string): Promise<{ number: string; kept?: boolean; edited?: boolean; into?: { id: string; quoteNumber: string; jobberWebUri: string }; pick?: { clientId: string; propertyId: string } } | null> {
+  const [old] = await sb<{ quote: { id: string; quoteNumber: string; jobberWebUri: string; draft?: { name: string; quantity: number; unitPrice: number }[] } | null }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(projectId + "-notes")}&select=quote&limit=1`);
   if (!old?.quote) return null;
   const { gql } = await import("./jobber");
-  const q = (await gql<{ quote: { quoteStatus: string; client: { id: string } | null; property: { id: string } | null } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteStatus client { id } property { id } } }`, { id: old.quote.id })).quote;
+  const q = (await gql<{ quote: { quoteStatus: string; client: { id: string } | null; property: { id: string } | null; lineItems: { nodes: { name: string; quantity: number; unitPrice: number }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { quote(id: $id) { quoteStatus client { id } property { id } lineItems(first: 60) { nodes { name quantity unitPrice } } } }`, { id: old.quote.id })).quote;
   const pick = q?.client && q.property ? { clientId: q.client.id, propertyId: q.property.id } : undefined;
   if (!q || q.quoteStatus === "archived") return { number: old.quote.quoteNumber, pick }; // gone or archived: a new quote is made
   if (q.quoteStatus !== "draft") return { number: old.quote.quoteNumber, kept: true };
+  // Kristina has started on the draft: the app does not get involved. The team is told what the paper card says instead.
+  if (draftEdited(old.quote.draft, q.lineItems.nodes)) return { number: old.quote.quoteNumber, kept: true, edited: true };
   return { number: old.quote.quoteNumber, pick, into: { id: old.quote.id, quoteNumber: old.quote.quoteNumber, jobberWebUri: old.quote.jobberWebUri } };
 }
 
