@@ -17,6 +17,7 @@ import type { Env } from "./types";
 
 export interface QuoteLineIn { name: string; description: string; quantity: number; unitPrice: number; saveToProductsAndServices: false; optional: true; recommended: boolean; productOrServiceId?: string }
 
+const AREA_KEY: Record<string, string> = { Gutters: "gutters", Downspouts: "downspouts", "Roof Cleaning": "roofCleaning", "Wood Fascia": "woodFascia", "Solar Panels": "solarPanels", "Pressure Washing": "pressureWashing" };
 const GROUP_AREA: Record<string, string> = { "Gutter cleaning": "gutters", "Gutter guards": "gutters", "New seamless gutters": "gutters", "Gutter repair": "gutters", Downspouts: "downspouts", "Roof care": "roofCleaning", "Solar panels": "solarPanels" };
 /** Customer facing text in Jobber: no dashes or hyphens. */
 const clean = (s: string) => s.replace(/\s*[‒-―]\s*/g, ", ").replace(/(\w)-(\w)/g, "$1 $2");
@@ -118,6 +119,28 @@ export function productLines(priced: PricedCard, card: Pick<CardData, "recommend
       out.push(line(p, 1, 0, ""));
       areas.push(r.area === "Pressure Washing" ? "pressureWashing" : r.area === "Wood Fascia" ? "woodFascia" : null);
       unpriced.push(p.name);
+    }
+  }
+  // Recommended work the price book could not price because a number is missing (gutter feet, stories) still goes on the
+  // draft at $0 for Clark to price, so every card with work on it gets its draft quote in Jobber (owner, 2026-12-12; Armando
+  // Barrazo Jr and Patrick Daniel had guards recommended and got no quote at all).
+  const AT_ZERO: Record<string, Record<string, string>> = {
+    Gutters: { Guards: "Gutter Guard - LeafBlaster Pro Micro-Mesh", Replace: '5" Seamless Gutter Replacement', Clean: "Gutter Cleaning - One time", Repair: "Gutter Repair" },
+    Downspouts: { Filters: "Downspout Filter", Replace: "2x3 Square Downspout", "Add new": "2x3 Square Downspout", Repair: "Downspout Repair" },
+    "Roof Cleaning": { "Full roof": "Roof Soft Wash Cleaning", "Half roof": "Roof Soft Wash Cleaning", "Spot treatment": "Roof Soft Wash Cleaning" },
+    "Solar Panels": { Clean: "One-Time Solar Panel Cleaning" },
+  };
+  for (const r of card.recommendations) {
+    const area = AREA_KEY[r.area];
+    if (!AT_ZERO[r.area] || !area || areas.includes(area)) continue; // already priced for that part of the home
+    for (const a of r.actions) {
+      const name = AT_ZERO[r.area][a];
+      if (!name) continue;
+      const p = find(name);
+      if (p && out.some((l) => l.productOrServiceId === p.id)) continue;
+      out.push(p ? line(p, 1, 0, "") : { name: clean(`${r.area}, ${a.toLowerCase()}`), description: "", quantity: 1, unitPrice: 0, saveToProductsAndServices: false as const, optional: true as const, recommended: false });
+      areas.push(area);
+      unpriced.push(p ? p.name : `${r.area}, ${a.toLowerCase()}`);
     }
   }
   // Broken roof tiles the crew wrote about go on at $0 for a person to price, one per tile counted (Kozue Shimabukuro, 2026-12-04).

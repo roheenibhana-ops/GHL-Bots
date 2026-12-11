@@ -94,8 +94,9 @@ it("takes the person's name from a job title that also says the work", async () 
 it("puts broken roof tiles on the quote at $0, one per tile", () => {
   const products: ProductIn[] = [{ id: "t1", name: "Roof tile replacement", description: null }];
   const r = productLines({ groups: [], total: 0, needs: [], management: [], notes: [] } as never, { recommendations: [{ area: "Roof Cleaning", actions: [], count: 7, why: "There was 7 tiles broken that I temporarily sealed and need replaced" }, { area: "Roof Cleaning", actions: ["Half roof"], why: "Moss build up" }] }, products);
-  expect(r.lines.map((l) => [l.name, l.quantity, l.unitPrice])).toEqual([["Roof tile replacement", 7, 0]]);
-  expect(r.unpriced).toEqual(["Roof tile replacement"]);
+  // The moss work the price book could not price goes on at $0 too, named plainly (owner, 2026-12-12).
+  expect(r.lines.map((l) => [l.name, l.quantity, l.unitPrice])).toEqual([["Roof Cleaning, half roof", 1, 0], ["Roof tile replacement", 7, 0]]);
+  expect(r.unpriced).toEqual(["Roof Cleaning, half roof", "Roof tile replacement"]);
 });
 
 it("uses Clark's own Jobber item for a gutter repair once it is on the list", () => {
