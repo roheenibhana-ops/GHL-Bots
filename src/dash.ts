@@ -361,6 +361,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
     }
+    // Dunzo: the app's own schedule for approved jobs (Roheeni, 2026-12-11). GET reads the saved plan; run works it out again now (reads Jobber only).
+    if (p === "/admin/dash/dzsched" || p === "/admin/dash/dzsched-run") {
+      const D = await import("./dzsched");
+      try {
+        if (p.endsWith("-run")) { const { plan } = await D.workOut(env); await D.savePlan(env, plan); return json(plan); }
+        const plan = await D.loadPlan(env);
+        return json(plan ? { ...plan, mode: D.schedMode(env) } : { none: true, mode: D.schedMode(env) });
+      } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+    }
     // Unhappy customers from Quo and GoHighLevel, graded A to F, with how to make it right (Roheeni, 2026-12-11). Read only.
     if (p.startsWith("/admin/dash/unhappy")) {
       const C = await import("./complaints");

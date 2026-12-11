@@ -1228,6 +1228,8 @@ export default {
       // The crew closes takedown jobs themselves, as at Dunzo (Clark, 2026-12-10): the app never closes them.
       // From 4:40pm Pacific (before Jobber's 5pm reminders): what closed and what is still open, and the rest of the takedown schedule moved to match (one step a minute).
       if (await (await import("./tdadjust")).adjustTick(env, event.scheduledTime).catch(() => false)) return;
+      // Dunzo: from 4:40pm Pacific every approved job gets a day and time by route (Roheeni, 2026-12-11). Plan mode shows it only; live books it in Jobber.
+      if (await (await import("./dzsched")).schedTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

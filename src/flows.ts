@@ -144,7 +144,8 @@ export const AGENT_TEXT = {
     photoRequest: "Thanks for requesting a quote. Could you please send through a few pictures so we can give you an accurate price?",
     photoThanks: "Awesome, thank you so much for sending those photos over! We got them, and our team will take a look so we can get your quote sorted. We really appreciate it!",
     outOfArea: "Thanks for reaching out. We only serve in and around Sacramento, so unfortunately we would not be able to help with this address.",
-    approved: (first: string) => `Hi${first ? " " + first : ""}, thank you for approving your quote! We're already working on getting your job scheduled and will be in touch soon with the next steps.`,
+    // Roheeni, 2026-12-11: say we are booked out about 2 weeks, go by route and text the day before (Jobber's reminder).
+    approved: (first: string) => `Hi${first ? " " + first : ""}, thank you for approving your quote! We're booked out about 2 weeks at the moment and we go by route, so we'll text you the day before we come out. You don't need to be home as long as the crew can get to the outside of the house and any gates.`,
   },
   lights: {
     photoRequest: "Thanks for requesting a quote. Could you please send through a few pictures so we can prepare it accurately? Photos of the front, left side, right side and back of the house are helpful. If you only need work on a specific part of the house, just send clear photos of that area.",

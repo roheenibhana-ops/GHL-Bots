@@ -27,6 +27,10 @@ export const SETTINGS: SettingDef[] = [
   { key: "TAKEDOWN_DAYS_OFF", group: "Flows", label: "Takedown days off", help: "Days the crew cannot do takedowns (rain, sickness), as year, month, day, comma separated (2027-01-12, 2027-01-13). That evening the rest of the schedule is moved back. Sundays are always off.", type: "text" },
   { key: "TAKEDOWN_ADJUST", group: "Flows", label: "Takedown evening recut", help: "on: every evening from 4:40pm Pacific (before Jobber's 5pm reminders) the takedown schedule is moved to match what the crew closed, and new installs are added. off: the schedule is left alone.", type: "select", options: ["on", "off"] },
   { key: "TAKEDOWN_ADJUST_AT", group: "Flows", label: "Takedown recut time", help: "When the evening takedown check starts, Pacific, as hours:minutes on a 24 hour clock (16:40). It takes about 5 to 10 minutes and moves tomorrow's visits first, so start it at least 15 minutes before Jobber's reminders go out (5pm).", type: "text" },
+  { key: "DZ_SCHEDULE", group: "Flows", label: "Dunzo scheduling", help: "plan: every evening from 4:40pm Pacific the app works out a day and time for every approved Dunzo job and shows it on Schedule plan, without changing Jobber. live: it also books those visits in Jobber and puts the usual crew on them (Jobber's reminder the day before is then the customer's text). off: nothing.", type: "select", options: ["plan", "live", "off"] },
+  { key: "DZ_DAYS_OFF", group: "Flows", label: "Dunzo days off", help: "Days the Dunzo crew is not working (rain, holidays), as year, month, day, comma separated (2026-12-24, 2026-12-25). The days off in No sending on these dates count too.", type: "text" },
+  { key: "DZ_DAY_END", group: "Flows", label: "Dunzo last job done by", help: "The time the last job of a day should be finished, Pacific, as hours:minutes on a 24 hour clock (16:30). The day starts at 8:00 with half an hour for lunch.", type: "text" },
+  { key: "DZ_MAX_MIN", group: "Flows", label: "Dunzo biggest job the app books", help: "Jobs longer than this many minutes (240) are left for Clark to schedule.", type: "text" },
   { key: "TAKEDOWN_FROM", group: "Flows", label: "First takedown day", help: "The first day lights are taken down, as year, month, day (2027-01-02). Takedowns closed before this day are ignored.", type: "text" },
   { key: "TAKEDOWN_WORDS", group: "Flows", label: "Words that mean a takedown", help: "Separated by commas. A Jobber task or visit in Santa's Lights with one of these in its title counts as a takedown. Leave empty for: take down, takedown, removal.", type: "text" },
   { key: "FLOWS_WATCH", group: "Flows", label: "Watch the flows", help: "On: every few minutes the app looks at what just happened in Jobber, GoHighLevel and Quo and writes down what each flow would have done. It only reads. Nothing is changed in any system, and no Zap is affected.", type: "select", options: ["on", "off"] },
@@ -91,7 +95,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -247,6 +251,10 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     TAKEDOWN_DAYS_OFF: map.TAKEDOWN_DAYS_OFF ?? "",
     TAKEDOWN_ADJUST: map.TAKEDOWN_ADJUST ?? "on",
     TAKEDOWN_ADJUST_AT: map.TAKEDOWN_ADJUST_AT ?? "16:40",
+    DZ_SCHEDULE: map.DZ_SCHEDULE ?? "plan",
+    DZ_DAYS_OFF: map.DZ_DAYS_OFF ?? "",
+    DZ_DAY_END: map.DZ_DAY_END ?? "16:30",
+    DZ_MAX_MIN: map.DZ_MAX_MIN ?? "240",
     WINDOW_START: map.WINDOW_START ?? e.BOT_START_HOUR ?? "8",
     WINDOW_END: map.WINDOW_END ?? e.BOT_END_HOUR ?? "20",
     WINDOW_END_SUMMER: map.WINDOW_END_SUMMER ?? "21",

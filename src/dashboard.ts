@@ -851,10 +851,11 @@ function cgRow(c,box){var b=c.body||{};var dots=el('div','cg-dots');(b.steps||[]
  var row=el('div','row cg-row',null,[cgBox(c),el('div','grow',null,[el('div','nm',cgName(c)+(b.cardTitle?' · '+b.cardTitle:'')),el('div','sub',cgMeta(c)),dots]),el('div','ctags',null,[b.outcome?el('span','tag '+(won?'g':b.outcome==='Not interested'||b.outcome==='No clear next step'?'r':'o'),b.outcome):null])]);
  box.appendChild(row);var open=CGOPEN===c.id;var d=open?cgDetail(c):null;if(d)box.appendChild(d);
  row.onclick=function(){if(d){box.removeChild(d);d=null;CGOPEN=null}else{d=cgDetail(c);box.insertBefore(d,row.nextSibling);CGOPEN=c.id}}}
-var RPTAB='td';
+var RPTAB='td',RPTABZ='auto';
 function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
+ if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}}
  if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['wait','Jobs waiting']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
@@ -864,6 +865,33 @@ function vRoutes(p){
  api('/admin/dash/routes?co='+co).then(function(r){mo.textContent='';if(r.error){mo.appendChild(el('div','empty',r.error));return}
   var d=tdFromRoutes(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
   tdRender(mo,d,{key:'r'+co,unit:'jobs',kpis:tdKpisR})}).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function dzFrom(r){var K={'new':'New: books this day','move':'Moves here','stay':'Stays where it is','locked':'Today or tomorrow: locked'};
+ function cities(st){var c={};st.forEach(function(s){if(s.city&&!s.fixed)c[s.city]=(c[s.city]||0)+1});return Object.keys(c).sort(function(a,b){return c[b]-c[a]}).slice(0,3).join(', ')}
+ var days=r.days.map(function(x){var st=x.stops.map(function(s){var w=K[s.kind]+(s.was?' (was '+s.was+')':'')+(s.late?'. Past 2 weeks: due '+s.by:'. Due by '+s.by)+'. '+s.why;
+   return {client:s.client,street:s.street,city:s.city,zip:'',lat:s.lat,lng:s.lng,start:dzClock(s.startMin),startMin:s.startMin,min:s.min,drive:s.driveMin,why:w,jobs:[s.jobNumber],total:0,quirks:[],kind:s.kind,late:s.late}});
+  (x.fixed||[]).forEach(function(f){st.push({client:f.client||'Booked visit',street:'',city:'',zip:'',lat:f.lat,lng:f.lng,start:f.start,startMin:f.startMin,min:f.min,drive:0,why:'Clark’s visit, never moved',jobs:f.jobNumber?[f.jobNumber]:[],fixed:true,total:0,quirks:[]})});
+  st.sort(function(a,b){return a.startMin-b.startMin});
+  var work=0;st.forEach(function(s){work+=s.min});
+  return {date:x.date,crew:1,area:cities(st)||'Clark’s visits',work:work,drive:x.driveMin,stops:st}});
+ return {shop:{lat:38.59792,lng:-121.26121,address:'11440 Sunrise Gold Cir #20, Rancho Cordova'},notes:r.rules,unplaced:(r.held||[]).concat(r.unplaced||[]),days:days}}
+function dzClock(m){var h=Math.floor(m/60),mm=m%60;return (((h+11)%12)+1)+':'+(mm<10?'0':'')+mm+(h<12?'am':'pm')}
+function dzKpis(r){return function(){var c=r.counts||{};return [[String((c['new']||0)+(c.move||0)),(c['new']||0)+' to book, '+(c.move||0)+' to move'],[String(c.stay||0)+' + '+String(c.locked||0),'staying put + locked (today, tomorrow)'],[String(c.late||0),'past 2 weeks from approval'],[String((r.held||[]).length+(r.unplaced||[]).length),'left for Clark or no room']]}}
+function vDzAuto(p){
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ hd.appendChild(el('div',null,null,[el('h2',null,'Dunzo Gutters: the app’s schedule'),el('div','sub','Every approved job given a day and time by route, around Clark’s own visits. Worked out every evening from 4:40pm Pacific, before Jobber’s 5pm reminders.')]));
+ var tag=el('span','td-draft','...');hd.appendChild(tag);
+ var bar=el('div');bar.style.margin='10px 0';c.appendChild(bar);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading the saved plan...'));
+ function show(r){mo.textContent='';bar.textContent='';
+  tag.textContent=r.mode==='live'?'Live · books visits in Jobber':r.mode==='off'?'Switched off':'Trial · works it out, books nothing';
+  var b=el('button','btn sm','Work it out again now');b.onclick=function(){b.disabled=true;b.textContent='Reading Jobber...';api('/admin/dash/dzsched-run',{}).then(function(x){x.mode=r.mode;show(x)}).catch(function(e){b.disabled=false;b.textContent='Work it out again now';alert(e.message)})};bar.appendChild(b);
+  if(r.at)bar.appendChild(el('span','sub','  Worked out '+new Date(r.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' Pacific'+(r.crew&&r.crew.length?' · crew: '+r.crew.join(', '):'')));
+  if(r.none){mo.appendChild(el('div','empty','Not worked out yet. It runs at 4:40pm Pacific, or press Work it out again now.'));return}
+  if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  var d=dzFrom(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
+  tdRender(mo,d,{key:'dz',unit:'jobs',kpis:dzKpis(r)})}
+ api('/admin/dash/dzsched').then(show).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 var TDS={},TDVIEW='map',LFQ=[],TDC=['#c8102e','#0b7a4b','#1d5fd1','#b45309'];
 function lfx(cb){if(window.L&&window.L.map)return cb();LFQ.push(cb);if(LFQ.length>1)return;var k=document.createElement('link');k.rel='stylesheet';k.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(k);var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=function(){var q=LFQ;LFQ=[];q.forEach(function(f){f()})};s.onerror=function(){var q=LFQ;LFQ=[];q.forEach(function(f){f(new Error('map'))})};document.head.appendChild(s)}
 function tdDark(){var t=document.documentElement.getAttribute('data-theme');return t==='dark'||(t!=='light'&&!!window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)}

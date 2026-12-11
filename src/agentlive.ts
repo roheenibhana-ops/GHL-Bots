@@ -46,7 +46,7 @@ export const agentMode = (env: Env, key: string): AgentMode => agentModes((env a
 
 const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
 const FACTS: Record<Account, string> = {
-  dunzo: "FACTS YOU MAY USE, and no others: quotes and inspections are free, the price is firm before any work begins, the team is licensed and insured, and the work has a 30 day guarantee.",
+  dunzo: "FACTS YOU MAY USE, and no others: quotes and inspections are free, the price is firm before any work begins, the team is licensed and insured, the work has a 30 day guarantee, and the team is booked out about 2 weeks and goes by route, texting the day before they come (the customer does not need to be home if the crew can reach the outside and any gates). Never give a date.",
   lights: "State no facts about price, timing, availability or guarantees. If they need one, say the team will come back to them. The one exception is Clark's open times for a walkthrough, when they are given under CLARK'S CALENDAR.",
 };
 const DAY = 86_400_000, HOUR = 3_600_000;

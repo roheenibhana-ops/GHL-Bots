@@ -7,7 +7,7 @@ import { gql } from "./jobber";
 import type { Account, Env } from "./types";
 
 export type RJob = { id: string; jobNumber: string; client: string; street: string; city: string; lat: number | null; lng: number | null; total: number; items: string[]; createdAt: string };
-export type RVisit = { start: string; end: string | null; minutes: number | null; allDay: boolean; lat: number | null; lng: number | null; total: number; items: string[]; crew: string[]; client?: string; city?: string; jobNumber?: string };
+export type RVisit = { start: string; end: string | null; minutes: number | null; allDay: boolean; lat: number | null; lng: number | null; total: number; items: string[]; crew: string[]; client?: string; city?: string; jobNumber?: string; id?: string; jobId?: string; crewIds?: string[]; done?: boolean };
 export type Stop = { jobNumber: string; client: string; city: string; street: string; minutes: number; driveMin: number; start: string; startMin?: number; why: string; fixed?: boolean; total: number; lat?: number | null; lng?: number | null };
 /** out and back are the drives from and to the shop; leave and home are the clock times at the shop (days with nothing booked already). */
 export type Day = { date: string; crew: number; stops: Stop[]; workMin: number; driveMin: number; spreadKm: number; out?: number; back?: number; leave?: string; home?: string };
@@ -188,11 +188,11 @@ function finish(date: string, crew: number, stops: Stop[], startMin: number): Da
 }
 
 // ---------- Reading Jobber (read only) ----------
-type GV = { startAt: string | null; endAt: string | null; duration: number | null; allDay: boolean; assignedUsers: { nodes: { name: { full: string } }[] }; client: { name: string } | null; property: { address: { city: string | null; coordinates: { latitude: number; longitude: number } | null } } | null; job: { jobNumber: number; total: number } | null; lineItems: { nodes: { name: string }[] } };
-const VISIT_BITS = "startAt endAt duration allDay assignedUsers(first: 4) { nodes { name { full } } } client { name } property { address { city coordinates { latitude longitude } } } job { jobNumber total } lineItems(first: 3) { nodes { name } }";
-const toVisit = (v: GV): RVisit => ({ start: v.startAt!, end: v.endAt, minutes: v.duration, allDay: v.allDay, lat: v.property?.address.coordinates?.latitude ?? null, lng: v.property?.address.coordinates?.longitude ?? null, total: v.job?.total ?? 0, items: v.lineItems.nodes.map((x) => x.name), crew: v.assignedUsers.nodes.map((x) => x.name.full.trim()), client: v.client?.name, city: v.property?.address.city ?? "", jobNumber: v.job ? String(v.job.jobNumber) : "" });
+type GV = { id?: string; isComplete?: boolean; startAt: string | null; endAt: string | null; duration: number | null; allDay: boolean; assignedUsers: { nodes: { id?: string; name: { full: string } }[] }; client: { name: string } | null; property: { address: { city: string | null; coordinates: { latitude: number; longitude: number } | null } } | null; job: { id?: string; jobNumber: number; total: number } | null; lineItems: { nodes: { name: string }[] } };
+const VISIT_BITS = "id isComplete startAt endAt duration allDay assignedUsers(first: 4) { nodes { id name { full } } } client { name } property { address { city coordinates { latitude longitude } } } job { id jobNumber total } lineItems(first: 3) { nodes { name } }";
+const toVisit = (v: GV): RVisit => ({ start: v.startAt!, end: v.endAt, minutes: v.duration, allDay: v.allDay, lat: v.property?.address.coordinates?.latitude ?? null, lng: v.property?.address.coordinates?.longitude ?? null, total: v.job?.total ?? 0, items: v.lineItems.nodes.map((x) => x.name), crew: v.assignedUsers.nodes.map((x) => x.name.full.trim()), client: v.client?.name, city: v.property?.address.city ?? "", jobNumber: v.job ? String(v.job.jobNumber) : "", id: v.id, jobId: v.job?.id, crewIds: v.assignedUsers.nodes.map((x) => x.id ?? "").filter(Boolean), done: !!v.isComplete });
 
-async function visitsBetween(env: Env, a: Account, from: string, to: string, pages: number): Promise<RVisit[]> {
+export async function visitsBetween(env: Env, a: Account, from: string, to: string, pages: number): Promise<RVisit[]> {
   const out: RVisit[] = [];
   let after: string | null = null;
   for (let i = 0; i < pages; i++) {
