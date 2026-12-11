@@ -314,11 +314,11 @@ export async function saveNewsletter(env: Env, id: number, ownTemplate = false):
   // ownTemplate: a second issue written ahead gets its own template, so the one still waiting to be sent is not written over.
   let templateId = row.body.templateId ?? (ownTemplate ? "" : (await rows(env, row.company, 12)).map((r) => r.body.templateId).find(Boolean) ?? "");
   if (!templateId) {
-    const made = await ghlRaw<Record<string, unknown>>(c, "POST", "/emails/builder", { locationId: c.locationId, title: name, type: "html", updatedBy: "The Partridge Standard" });
+    const made = await ghlRaw<Record<string, unknown>>(c, "POST", "/emails/builder", { locationId: c.locationId, title: name, type: "html", updatedBy: "The Nest" });
     templateId = String(made.redirect ?? made.id ?? made._id ?? (made.template as { id?: string } | undefined)?.id ?? "");
     if (!templateId) throw new Error("GoHighLevel did not return the new email: " + JSON.stringify(made).slice(0, 160));
   }
-  await ghlRaw(c, "POST", "/emails/builder/data", { locationId: c.locationId, templateId, updatedBy: "The Partridge Standard", editorType: "html", html: row.body.html, previewText: row.body.issue.preview, dnd: { elements: [], attrs: {}, templateSettings: {} } });
+  await ghlRaw(c, "POST", "/emails/builder/data", { locationId: c.locationId, templateId, updatedBy: "The Nest", editorType: "html", html: row.body.html, previewText: row.body.issue.preview, dnd: { elements: [], attrs: {}, templateSettings: {} } });
   // The name says which send it is for, and the subject and preview lines are filled in. Not worth failing the save over.
   await ghlRaw(c, "PATCH", `/emails/builder/${templateId}`, { locationId: c.locationId, name, subjectLine: row.body.issue.subject, previewText: row.body.issue.preview }).catch(() => undefined);
   await sb(env, "PATCH", `library?id=eq.${id}`, { body: { ...row.body, status: "saved", templateId, savedAt: new Date().toISOString() } }, "return=minimal");

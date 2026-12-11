@@ -275,7 +275,7 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (await had(env, ct.id, "requote", 200)) throw skip("their repeat quote has already gone");
     const q = await T.makeRequote(env, o.clientId, plan.propertyId, plan.job, plan.lines, o.season, true);
     if (!q.clientHubUri) {
-      await alertTeam(env, `From The Partridge Standard app: repeat quote #${q.quoteNumber} for ${r.subject} was made, but Jobber gave no customer link, so nothing was sent to them. Send it from Jobber.`).catch(() => undefined);
+      await alertTeam(env, `From The Nest app: repeat quote #${q.quoteNumber} for ${r.subject} was made, but Jobber gave no customer link, so nothing was sent to them. Send it from Jobber.`).catch(() => undefined);
       return `Repeat quote #${q.quoteNumber} made (${money}), but Jobber gave no customer link. The team was told to send it from Jobber`;
     }
     const first = ct.firstName?.trim() || person.firstName || "";

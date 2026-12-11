@@ -100,7 +100,7 @@ export async function runDailyBatch(env: Env): Promise<Record<string, unknown>> 
       await saveSetting(env, "PROMO_REST_DAY", today);
       await saveSetting(env, "BRAKE_FROM", now.toISOString());
       const { alertTeam } = await import("./convo");
-      await alertTeam(env, `From The Partridge Standard app: promo texts have stopped for today and start again tomorrow morning. ${stops} of the last ${ids.length} people replied STOP (${Math.round((stops / ids.length) * 100)}%). The app does this to stay under GoHighLevel's opt out limit. Nothing to do: Roheeni has been told.`).catch(() => undefined);
+      await alertTeam(env, `From The Nest app: promo texts have stopped for today and start again tomorrow morning. ${stops} of the last ${ids.length} people replied STOP (${Math.round((stops / ids.length) * 100)}%). The app does this to stay under GoHighLevel's opt out limit. Nothing to do: Roheeni has been told.`).catch(() => undefined);
       return { skipped: `opt out brake: ${stops} of ${ids.length} opted out` };
     }
   }

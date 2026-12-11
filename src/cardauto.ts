@@ -256,7 +256,7 @@ export async function cardReminder(env: Env, today: string): Promise<string> {
   const stuck = cards.filter((c) => Date.now() - Date.parse(c.updated_at ?? c.created_at) > 20 * 3_600_000).map((c) => nextStep(c).step).filter(Boolean);
   await putWatch(env, id, { ...w, reminded: today });
   if (!stuck.length) return "nothing waiting";
-  await alertTeam(env, `From The Partridge Standard app: ${stuck.length} report card${stuck.length === 1 ? " is" : "s are"} waiting on someone: ${waitingLine(stuck)}. Open Job reports in the app.`);
+  await alertTeam(env, `From The Nest app: ${stuck.length} report card${stuck.length === 1 ? " is" : "s are"} waiting on someone: ${waitingLine(stuck)}. Open Job reports in the app.`);
   return `reminded: ${stuck.length} waiting`;
 }
 
@@ -318,7 +318,7 @@ const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** The body of a team email: one paragraph a line, with web addresses made into links. Pure. */
 export function teamEmailHtml(lines: string[]): string {
   const body = lines.filter(Boolean).map((l) => `<p style="margin:0 0 10px">${esc(l).replace(/(https?:\/\/\S+)/g, '<a href="$1">$1</a>')}</p>`).join("");
-  return `<div style="font:15px/1.5 Arial,Helvetica,sans-serif;color:#111">${body}<p style="margin:16px 0 0;color:#666;font-size:13px">Sent by The Partridge Standard app.</p></div>`;
+  return `<div style="font:15px/1.5 Arial,Helvetica,sans-serif;color:#111">${body}<p style="margin:16px 0 0;color:#666;font-size:13px">Sent by The Nest app.</p></div>`;
 }
 
 /** Emails the team through GoHighLevel. Internal only: these addresses are staff. Falls back to the alert text if every email fails. */
@@ -335,7 +335,7 @@ export async function emailTeam(env: Env, subject: string, lines: string[], to =
       out.push(`${email}: sent`);
     } catch (e) { out.push(`${email}: failed (${(e as Error).message.slice(0, 80)})`); }
   }
-  if (out.every((x) => !x.endsWith("sent"))) await alertTeam(env, `From The Partridge Standard app: ${subject}. (The email could not be sent, so this is a text.)`).catch(() => undefined);
+  if (out.every((x) => !x.endsWith("sent"))) await alertTeam(env, `From The Nest app: ${subject}. (The email could not be sent, so this is a text.)`).catch(() => undefined);
   return out;
 }
 
