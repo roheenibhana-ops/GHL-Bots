@@ -27,6 +27,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "TAKEDOWN_DAYS_OFF", group: "Flows", label: "Takedown days off", help: "Days the crew cannot do takedowns (rain, sickness), as year, month, day, comma separated (2027-01-12, 2027-01-13). That evening the rest of the schedule is moved back. Sundays are always off.", type: "text" },
   { key: "TAKEDOWN_ADJUST", group: "Flows", label: "Takedown evening recut", help: "on: every evening from 4:40pm Pacific (before Jobber's 5pm reminders) the takedown schedule is moved to match what the crew closed, and new installs are added. off: the schedule is left alone.", type: "select", options: ["on", "off"] },
   { key: "TAKEDOWN_ADJUST_AT", group: "Flows", label: "Takedown recut time", help: "When the evening takedown check starts, Pacific, as hours:minutes on a 24 hour clock (16:40). It takes about 5 to 10 minutes and moves tomorrow's visits first, so start it at least 15 minutes before Jobber's reminders go out (5pm).", type: "text" },
+  { key: "OTW_MODE", group: "Flows", label: "On our way texts", help: "preview: when the crew marks a visit done in Jobber, the app writes down the on our way text it would send to the next customer, and sends nothing (see Schedule plan, On our way). on: the text goes to the customer. off: nothing. Only between 8am and the evening cut off.", type: "select", options: ["preview", "on", "off"] },
   { key: "CREW_SHEET", group: "Flows", label: "Morning crew sheet", help: "preview: every morning the day's stops for each crew are put together and shown on Schedule plan (Crew sheet), and nothing is sent. on: they are also texted to the crew lead at the time below. off: nothing.", type: "select", options: ["preview", "on", "off"] },
   { key: "CREW_SHEET_AT", group: "Flows", label: "Crew sheet time", help: "When the crew sheet goes, Pacific, as hours:minutes on a 24 hour clock (06:30).", type: "text" },
   { key: "CREW_LEAD_DUNZO", group: "Flows", label: "Dunzo crew lead", help: "The name in Jobber of the person who gets the Dunzo crew sheet (Samuel Wooten). Their stops are the visits they are on, and visits with nobody on them.", type: "text" },
@@ -101,7 +102,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "CREW_SHEET", "CREW_SHEET_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "CREW_SHEET", "CREW_SHEET_AT", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -258,6 +259,7 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     TAKEDOWN_ADJUST: map.TAKEDOWN_ADJUST ?? "on",
     TAKEDOWN_ADJUST_AT: map.TAKEDOWN_ADJUST_AT ?? "16:40",
     DZ_SCHEDULE: map.DZ_SCHEDULE ?? "plan",
+    OTW_MODE: map.OTW_MODE ?? "preview",
     CREW_SHEET: map.CREW_SHEET ?? "preview",
     CREW_SHEET_AT: map.CREW_SHEET_AT ?? "06:30",
     CREW_LEAD_DUNZO: map.CREW_LEAD_DUNZO ?? "Samuel Wooten",

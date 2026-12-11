@@ -75,7 +75,7 @@ const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-30)
 const ABOUT_PHOTOS = /photo|picture|\bpics?\b/i;
 
 /** Why this person must not be texted, or null when it is fine. */
-async function unsafe(env: Env, ct: GhlContactFull): Promise<string | null> {
+export async function unsafe(env: Env, ct: GhlContactFull): Promise<string | null> {
   if (!normalizePhone(ct.phone)) return "they have no mobile number";
   if (isSmsDnd(ct)) return "they are on do not disturb";
   if (NEVER.some((t) => lc(ct.tags).includes(t))) return "they are marked do not text";

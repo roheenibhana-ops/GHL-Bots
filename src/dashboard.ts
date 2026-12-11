@@ -856,8 +856,8 @@ var RPTAB='td',RPTABZ='auto';
 function vRoutes(p){
  p.classList.add('wide');
  var co=ACC==='lights'?'lights':'dunzo';
- if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['sheet','Crew sheet']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}}
- if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['wait','Jobs waiting'],['sheet','Crew sheet']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='sheet'){vCrewSheet(p,'lights');return}}
+ if(co==='dunzo'){var tz=el('div','cg-nav');p.appendChild(tz);[['auto','The app’s schedule'],['wait','Jobs waiting'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTABZ===x[0]?' on':''),x[1]);if(RPTABZ===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTABZ=x[0];render()};tz.appendChild(b)});tz.style.marginBottom='10px';if(RPTABZ==='auto'){vDzAuto(p);return}if(RPTABZ==='sheet'){vCrewSheet(p,'dunzo');return}if(RPTABZ==='otw'){vOtw(p,'dunzo');return}}
+ if(co==='lights'){var tb=el('div','cg-nav');p.appendChild(tb);[['td','Takedowns from Jan 2'],['wait','Jobs waiting'],['sheet','Crew sheet'],['otw','On our way']].forEach(function(x){var b=el('button','btn sm'+(RPTAB===x[0]?' on':''),x[1]);if(RPTAB===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){RPTAB=x[0];render()};tb.appendChild(b)});tb.style.marginBottom='10px';if(RPTAB==='td'){vTakedowns(p);return}if(RPTAB==='sheet'){vCrewSheet(p,'lights');return}if(RPTAB==='otw'){vOtw(p,'lights');return}}
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
  hd.appendChild(el('div',null,null,[el('h2',null,co==='lights'?'Santa’s Lights: jobs waiting':'Dunzo Gutters: jobs waiting'),el('div','sub',(ACC==='all'?'Showing Dunzo. Pick Lights at the top for Santa’s Lights. ':'')+'Every job waiting to be scheduled in Jobber, put into days around what is already booked.')]));
@@ -866,6 +866,24 @@ function vRoutes(p){
  api('/admin/dash/routes?co='+co).then(function(r){mo.textContent='';if(r.error){mo.appendChild(el('div','empty',r.error));return}
   var d=tdFromRoutes(r);if(!d.days.length){mo.appendChild(el('div','empty','Nothing is waiting to be scheduled.'));tdUnplaced(mo,d);return}
   tdRender(mo,d,{key:'r'+co,unit:'jobs',kpis:tdKpisR})}).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+function vOtw(p,co){
+ var c=el('div','card ops td');p.appendChild(c);
+ var hd=el('div','td-hd');c.appendChild(hd);
+ hd.appendChild(el('div',null,null,[el('h2',null,(co==='lights'?'Santa’s Lights':'Dunzo Gutters')+': on our way texts'),el('div','sub','When the crew marks a visit done in Jobber, the next customer is told the crew is on the way. Today’s, newest first.')]));
+ var tag=el('span','td-draft','...');hd.appendChild(tag);
+ var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
+ api('/admin/dash/otw').then(function(r){mo.textContent='';
+  if(r.error){mo.appendChild(el('div','empty',r.error));return}
+  tag.textContent=r.mode==='on'?'On · texts customers':r.mode==='off'?'Switched off':'Preview · writes down what it would send, sends nothing';
+  var es=(r.log.entries||[]).filter(function(e){return e.account===co}).reverse();
+  if(!es.length){mo.appendChild(el('div','empty','Nothing yet today. A text is due when the crew marks a visit done, or when they should leave the shop for the first visit (from 8am).'));return}
+  var t=el('table','uh-t');mo.appendChild(t);
+  var h=el('tr');['Time','Customer','Why now','Text','Status'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
+  es.forEach(function(e){var tr=el('tr');
+   tr.appendChild(el('td',null,new Date(e.at).toLocaleTimeString('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'})));
+   tr.appendChild(el('td',null,e.client));tr.appendChild(el('td','sub',e.why));tr.appendChild(el('td',null,e.text));
+   tr.appendChild(el('td',null,e.status+(e.note?' ('+e.note+')':'')));t.appendChild(tr)})
+ }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 var CSDAY='today';
 function vCrewSheet(p,co){
  var c=el('div','card ops td');p.appendChild(c);

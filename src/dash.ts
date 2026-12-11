@@ -361,6 +361,12 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json(await (await import("./routeplan")).routePlanCached(env, url.searchParams.get("co") === "lights" ? "lights" : "dunzo", url.searchParams.get("fresh") === "1")); }
       catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
     }
+    // On our way texts: today's log (what went, or would have gone in preview).
+    if (p === "/admin/dash/otw") {
+      const O = await import("./otw");
+      try { const log = await O.otwLog(env); const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date()); return json({ mode: O.otwMode(env), log: log?.date === today ? log : { date: today, entries: [] } }); }
+      catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 500); }
+    }
     // The morning crew sheet: built from Jobber now for today or tomorrow (reads only), and what went this morning.
     if (p === "/admin/dash/crewsheet") {
       const C = await import("./crewsheet");

@@ -1225,6 +1225,8 @@ export default {
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0 && (await (await import("./cardauto")).sendNotesNext(env).catch(() => null))) return;
       // Santa's Lights takedowns closed in Jobber, read on a run of their own (nothing is read before the first takedown day).
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 6) { const t = await (await import("./takedown")).watchTakedowns(env).catch(() => null); if (t?.seen) return; }
+      // On our way texts: every two minutes in the day, the next customer after a visit is marked done (Roheeni, 2026-12-11). Preview writes it down only.
+      if (await (await import("./otw")).otwTick(env, event.scheduledTime).catch(() => false)) return;
       // The crew closes takedown jobs themselves, as at Dunzo (Clark, 2026-12-10): the app never closes them.
       // From 4:40pm Pacific (before Jobber's 5pm reminders): what closed and what is still open, and the rest of the takedown schedule moved to match (one step a minute).
       if (await (await import("./tdadjust")).adjustTick(env, event.scheduledTime).catch(() => false)) return;
