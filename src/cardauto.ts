@@ -197,7 +197,9 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
     }
   }
   // Jobs on the list from before the job was looked up get it once, on the day their photos came in (last 7 days).
-  const old = Object.values(jobs).find((j) => j.scheduled && j.job === undefined && now - j.at < 7 * 86400_000);
+  const need = Object.values(jobs).filter((j) => j.scheduled && j.job === undefined && now - j.at < 7 * 86400_000);
+  // Only jobs still with no card: one that got its card needs no lookup.
+  const old = need.length ? stillNoCard(need, await sb<{ project_id: string; created_at: string }[]>(env, "GET", "report_cards?select=project_id,created_at&order=created_at.desc&limit=100"))[0] : undefined;
   if (old && rows[0]) {
     const m = await scheduleMatch(env, old.name, old.address.split(",")[0] ?? "", old.at);
     if (m !== null) {
