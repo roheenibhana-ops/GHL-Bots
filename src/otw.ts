@@ -25,7 +25,7 @@ export const otwMode = (env: Env): "off" | "preview" | "on" => { const m = (E(en
 export type OVisit = { id: string; startAt: string | null; endAt: string | null; allDay: boolean; isComplete: boolean; completedAt: string | null;
   assignedUsers: { nodes: { id: string }[] }; client: { id: string; firstName: string | null; name: string; phones: { number: string; primary: boolean }[] } | null;
   property: { address: { street1: string | null; coordinates: { latitude: number; longitude: number } | null } } | null };
-export type Due = { visitId: string; client: string; first: string; phone: string | null; eta: number | null; why: string; crew: string };
+export type Due = { visitId: string; clientId: string; client: string; first: string; phone: string | null; eta: number | null; why: string; crew: string };
 
 // ---------- Pure ----------
 const pDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
@@ -40,38 +40,46 @@ export function etaMin(from: LL | null, to: LL | null): number | null {
 }
 
 /**
- * Which customers should be told now. Visits are grouped by the crew on them (the same people) and taken in time order
- * for today. The next visit is due when the one before it was marked done in the last hour; the first one is due from
- * when the crew should leave the shop for it until an hour after its start. Done, all day and already told visits are
- * skipped. Pure.
+ * Which customers should be told now. Each person's visits today are taken in time order; a visit follows, for every
+ * person on it, the visit they each had before it (or the shop, if it is their first). A customer is due when
+ *  - everyone on the visit has finished their visit before (marked done in Jobber), and
+ *  - either that was marked done in the last hour and the visit starts within the hour and is not long past,
+ *  - or it is about time to leave for it: from the drive time before its start until 5 minutes before it.
+ * Never when the crew's visit before was at the same customer (they are already there), never twice for a customer
+ * in a day, and never for all day visits, done visits or visits with nobody on them. Pure.
  */
 export function dueNow(visits: OVisit[], today: string, now: number, told: Set<string>): Due[] {
   const day = visits.filter((v) => v.startAt && !v.allDay && pDate(new Date(v.startAt)) === today && (!v.endAt || pDate(new Date(v.endAt)) === today))
     .sort((a, b) => Date.parse(a.startAt!) - Date.parse(b.startAt!));
-  const crews = new Map<string, OVisit[]>();
-  for (const v of day) { const k = v.assignedUsers.nodes.map((u) => u.id).sort().join("+") || "nobody"; crews.set(k, [...(crews.get(k) ?? []), v]); }
+  const byPerson = new Map<string, OVisit[]>();
+  for (const v of day) for (const u of v.assignedUsers.nodes) byPerson.set(u.id, [...(byPerson.get(u.id) ?? []), v]);
   const out: Due[] = [];
-  for (const [crew, vs] of crews) {
-    if (crew === "nobody") continue; // no crew on it: nobody to follow
-    vs.forEach((v, i) => {
-      if (v.isComplete || told.has(v.id) || !v.client) return;
-      const start = Date.parse(v.startAt!);
-      const base = { visitId: v.id, client: v.client.name.trim(), first: (v.client.firstName ?? "").trim() || v.client.name.trim().split(/\s+/)[0], phone: v.client.phones.find((p) => p.primary)?.number ?? v.client.phones[0]?.number ?? null, crew };
-      if (i === 0) {
-        const eta = etaMin(SHOP, ll(v));
-        const leave = start - (eta ?? 20) * 60_000;
-        if (now >= leave && now <= start + 60 * 60_000) out.push({ ...base, eta, why: "first visit of the day: the crew is leaving the shop" });
-        return;
-      }
-      const prev = vs[i - 1];
-      if (!prev.isComplete || !prev.completedAt) return;
-      const doneAt = Date.parse(prev.completedAt);
-      // Only a visit done this morning or afternoon counts, and only the next one after it.
-      if (now - doneAt > STALE_MIN * 60_000 || now < doneAt) return;
-      out.push({ ...base, eta: etaMin(ll(prev), ll(v)), why: `the crew marked ${prev.client?.name.trim() ?? "the visit before"} done at ${new Date(doneAt).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" })}` });
-    });
+  const MIN = 60_000;
+  for (const v of day) {
+    const users = v.assignedUsers.nodes.map((u) => u.id);
+    if (!users.length || v.isComplete || !v.client || told.has(v.id) || told.has("c:" + v.client.id)) continue;
+    const prevs = users.map((u) => { const l = byPerson.get(u)!; return l[l.indexOf(v) - 1] ?? null; }).filter((x): x is OVisit => !!x);
+    if (prevs.some((p) => p.client?.id === v.client!.id)) continue; // already there
+    if (prevs.some((p) => !p.isComplete)) continue; // someone is still on the visit before
+    const start = Date.parse(v.startAt!);
+    const from = prevs.length ? ll(prevs.reduce((a, b) => (Date.parse(a.startAt!) > Date.parse(b.startAt!) ? a : b))) : SHOP;
+    const eta = etaMin(from, ll(v));
+    const doneAt = prevs.length ? Math.max(...prevs.map((p) => Date.parse(p.completedAt ?? "") || 0)) : 0;
+    const base = { visitId: v.id, clientId: v.client.id, client: v.client.name.trim(), first: firstName(v.client.firstName, v.client.name),
+      phone: v.client.phones.find((p) => p.primary)?.number ?? v.client.phones[0]?.number ?? null, crew: users.slice().sort().join("+") };
+    const justDone = doneAt > 0 && now >= doneAt && now - doneAt <= 60 * MIN && start - now <= 60 * MIN && now - start <= 45 * MIN;
+    const leaving = now >= start - (eta ?? 20) * MIN && now <= start - 5 * MIN;
+    if (justDone) out.push({ ...base, eta, why: `the crew marked ${prevs.length > 1 ? "their visits before" : prevs[0].client?.name.trim() ?? "the visit before"} done at ${new Date(doneAt).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" })}` });
+    else if (leaving) out.push({ ...base, eta, why: prevs.length ? "time to leave the visit before for this one" : "first visit of the day: time to leave the shop" });
   }
   return out;
+}
+/** A first name safe for a text: letters only (a hyphen becomes a space), else none. Pure. */
+export function firstName(first: string | null, full: string): string {
+  const f = (first ?? "").trim() || full.trim().split(/\s+/)[0] || "";
+  if (/\b(llc|inc|company|co\.|church|hoa|association|properties|management)\b/i.test(full)) return "";
+  const c = f.replace(/-/g, " ").replace(/\s+/g, " ").trim();
+  return /^[A-Za-z][A-Za-z' ]{0,20}$/.test(c) ? c : "";
 }
 
 /** The text. No hyphens or dashes, signed as the team, a rough time and never a promise. Pure. */
@@ -82,7 +90,7 @@ export function otwText(a: Account, first: string, eta: number | null): string {
 }
 
 // ---------- The run ----------
-type Entry = { visitId: string; account: Account; client: string; at: string; text: string; why: string; status: "would send" | "sent" | "skipped" | "failed"; note?: string };
+type Entry = { visitId: string; clientId?: string; account: Account; client: string; at: string; text: string; why: string; status: "would send" | "sent" | "skipped" | "failed"; note?: string };
 type Log = { date: string; entries: Entry[] };
 async function loadLog(env: Env) {
   const [row] = await sb<{ id: number; body: Log }[]>(env, "GET", "library?kind=eq.otw&company=eq.all&select=id,body&order=id.desc&limit=1");
@@ -113,24 +121,29 @@ export async function otwTick(env: Env, now = Date.now()): Promise<boolean> {
   const row = await loadLog(env);
   const log: Log = row?.body.date === today ? row.body : { date: today, entries: [] };
   let id: number | null = row?.id ?? null;
-  const told = new Set(log.entries.map((e) => e.visitId));
+  const told = new Set(log.entries.flatMap((e) => [e.visitId, ...(e.clientId ? ["c:" + e.clientId] : [])]));
   let wrote = false, sends = 0;
   for (const a of ["dunzo", "lights"] as Account[]) {
-    const due = dueNow(await todaysVisits(env, a, today), today, now, told);
+    // One company's Jobber failing never stops the other's.
+    let due: Due[];
+    try { due = dueNow(await todaysVisits(env, a, today), today, now, told); } catch { continue; }
     for (const d of due) {
       if (sends >= 3) break; // the rest go next time, within the call limit
+      if (told.has(d.visitId) || told.has("c:" + d.clientId)) continue;
       const text = otwText(a, d.first, d.eta);
-      const e: Entry = { visitId: d.visitId, account: a, client: d.client, at: new Date(now).toISOString(), text, why: d.why, status: mode === "on" ? "sent" : "would send" };
-      told.add(d.visitId);
+      const e: Entry = { visitId: d.visitId, clientId: d.clientId, account: a, client: d.client, at: new Date(now).toISOString(), text, why: d.why, status: "would send" };
+      told.add(d.visitId); told.add("c:" + d.clientId);
+      log.entries.push(e);
       if (mode === "on") {
-        // Claimed in the log first, so a run cut short never texts the same customer twice.
+        // Claimed in the log first, so a run cut short never texts the same customer twice; saved again straight after.
         e.status = "failed"; e.note = "stopped before it went";
-        log.entries.push(e); id = await saveLog(env, id, log);
+        id = await saveLog(env, id, log);
         const r = await sendOne(env, a, d, text).catch((x) => ({ ok: false, why: (x as Error).message.slice(0, 160) }));
         e.status = r.ok ? "sent" : r.why.startsWith("SKIP") ? "skipped" : "failed";
         e.note = r.ok ? undefined : r.why.replace(/^SKIP: /, "");
+        id = await saveLog(env, id, log).catch(() => id);
         sends++;
-      } else log.entries.push(e);
+      }
       wrote = true;
     }
   }

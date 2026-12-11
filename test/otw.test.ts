@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dueNow, etaMin, otwText, type OVisit } from "../src/otw";
+import { dueNow, etaMin, firstName, otwText, type OVisit } from "../src/otw";
 
 const T = "2026-12-14"; // Pacific
 let n = 0;
@@ -37,7 +37,7 @@ describe("on our way", () => {
   });
   it("crews are followed separately, and visits with nobody on them are left alone", () => {
     const a = v("08:00", { crew: ["sam"], isComplete: true, completedAt: new Date(at("09:00")).toISOString() });
-    const b = v("10:00", { crew: ["tyler"] }), c = v("11:00", { crew: ["sam"] }), d = v("12:00", { crew: [] });
+    const b = v("10:30", { crew: ["tyler"] }), c = v("10:00", { crew: ["sam"] }), d = v("10:00", { crew: [] });
     const due = dueNow([a, b, c, d], T, at("09:01"), new Set());
     expect(due.map((x) => x.visitId).sort()).toEqual([c.id]);
   });
@@ -58,5 +58,42 @@ describe("on our way", () => {
       expect(t).not.toMatch(/\d{1,2}:\d{2}|\b(am|pm)\b/);
     }
     expect(otwText("dunzo", "Pat", 25)).toBe("Hi Pat, the Dunzo Gutters crew is on the way to you now and should be with you in about 25 minutes. The Dunzo Gutters team");
+  });
+});
+
+describe("on our way, review fixes", () => {
+  it("a visit hours away is not told 10 minutes, but is told when it is time to leave for it", () => {
+    const a = v("08:00", { isComplete: true, completedAt: new Date(at("09:05")).toISOString() }), b = v("14:00");
+    expect(dueNow([a, b], T, at("09:06"), new Set())).toEqual([]);
+    const d = dueNow([a, b], T, at("13:50"), new Set());
+    expect(d.map((x) => x.visitId)).toEqual([b.id]);
+    expect(d[0].why).toMatch(/time to leave the visit before/);
+  });
+  it("a bulk close late in the day does not text a visit long past its start", () => {
+    const a = v("08:00", { isComplete: true, completedAt: new Date(at("16:00")).toISOString() }), b = v("14:00");
+    expect(dueNow([a, b], T, at("16:01"), new Set())).toEqual([]);
+  });
+  it("the first stop is never told once the crew should be there", () => {
+    const a = v("08:00");
+    expect(dueNow([a], T, at("08:00"), new Set())).toEqual([]);
+  });
+  it("a second visit at the same customer gets nothing, and a customer is told once a day", () => {
+    const a = v("08:00", { isComplete: true, completedAt: new Date(at("09:00")).toISOString() });
+    const b = { ...v("09:30"), client: a.client };
+    expect(dueNow([a, b], T, at("09:01"), new Set())).toEqual([]);
+    const c = v("09:30");
+    expect(dueNow([a, c], T, at("09:01"), new Set(["c:" + c.client!.id]))).toEqual([]);
+  });
+  it("a helper leaving does not reset the crew: Samuel's next visit follows his own visit before", () => {
+    const a = v("08:00", { crew: ["sam", "helper"] }), b = v("10:00", { crew: ["sam"] });
+    expect(dueNow([a, b], T, at("09:50"), new Set())).toEqual([]); // Samuel is still on visit a
+    const a2 = { ...a, isComplete: true, completedAt: new Date(at("09:40")).toISOString() };
+    expect(dueNow([a2, b], T, at("09:41"), new Set()).map((x) => x.visitId)).toEqual([b.id]);
+  });
+  it("first names are safe for a text", () => {
+    expect(firstName("Mary-Jane", "Mary-Jane Smith")).toBe("Mary Jane");
+    expect(firstName(null, "ABC Properties LLC")).toBe("");
+    expect(firstName("Clay & Christy", "Clay & Christy Covington")).toBe("");
+    expect(otwText("dunzo", firstName("Mary-Jane", "x"), 10)).not.toMatch(/-/);
   });
 });
