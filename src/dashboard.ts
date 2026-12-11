@@ -870,7 +870,7 @@ var CSDAY='today';
 function vCrewSheet(p,co){
  var c=el('div','card ops td');p.appendChild(c);
  var hd=el('div','td-hd');c.appendChild(hd);
- hd.appendChild(el('div',null,null,[el('h2',null,(co==='lights'?'Santa’s Lights':'Dunzo Gutters')+': morning crew sheet'),el('div','sub','The day’s stops in order, texted to the crew lead each morning: time, customer, address, the work, the notes the crew should know, the customer’s phone, and a Google Maps link for the whole route. Read from Jobber as it stands, so it is exactly what is on the calendar.')]));
+ hd.appendChild(el('div',null,null,[el('h2',null,(co==='lights'?'Santa’s Lights':'Dunzo Gutters')+': morning crew sheet'),el('div','sub','What the crew lead gets each morning: the stops in order with notes, phones and a Maps route, read from Jobber as it stands.')]));
  var tag=el('span','td-draft','...');hd.appendChild(tag);
  var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
  [['today','Today'],['tomorrow','Tomorrow']].forEach(function(x){var b=el('button','btn sm'+(CSDAY===x[0]?' on':''),x[1]);if(CSDAY===x[0]){b.style.background='var(--ink,#111)';b.style.color='var(--bg,#fff)'}b.onclick=function(){CSDAY=x[0];render()};bar.appendChild(b)});

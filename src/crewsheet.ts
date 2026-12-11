@@ -59,16 +59,21 @@ export function crewNotes(v: Pick<SVisit, "instructions" | "job">, clientNotes: 
 /** Google Maps links for the day, from the shop through every stop and back, at most 9 stops a link. Pure. */
 export function mapsLinks(addresses: string[]): string[] {
   const out: string[] = [];
-  const enc = (s: string) => encodeURIComponent(s).replace(/%20/g, "+");
+  // The short form (maps/dir/a/b/c) keeps the text small; the zip is enough for Google to find each street.
+  const enc = (s: string) => encodeURIComponent(s.replace(/\//g, " ")).replace(/%20/g, "+").replace(/%2C/g, ",");
   for (let i = 0; i < addresses.length; i += 9) {
     const part = addresses.slice(i, i + 9);
-    const origin = i === 0 ? SHOP : addresses[i - 1];
-    const last = i + 9 >= addresses.length;
-    const dest = last ? SHOP : part[part.length - 1];
-    const way = last ? part : part.slice(0, -1);
-    out.push(`https://www.google.com/maps/dir/?api=1&origin=${enc(origin)}&destination=${enc(dest)}${way.length ? `&waypoints=${way.map(enc).join("%7C")}` : ""}&travelmode=driving`);
+    const pts = [i === 0 ? SHOP : addresses[i - 1], ...part, ...(i + 9 >= addresses.length ? [SHOP] : [])];
+    out.push(`https://www.google.com/maps/dir/${pts.map(enc).join("/")}`);
   }
   return out;
+}
+/** "(916) 548-0282" from any US number. Pure. */
+export const nicePhone = (raw: string) => { const d = raw.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, ""); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : raw.trim(); };
+/** Street, city and zip, without repeating what the street line already has. Pure. */
+export function addressOf(street: string, city: string, zip: string): string {
+  const st = clean(street), lc = st.toLowerCase();
+  return [st, ...(city && !lc.includes(city.toLowerCase()) ? [clean(city)] : []), ...(zip && !lc.includes(zip.slice(0, 5)) ? [clean(zip)] : [])].filter(Boolean).join(", ");
 }
 /** Is this visit the lead's: they are on it, or nobody is. Pure. */
 export const forLead = (v: Pick<SVisit, "assignedUsers">, lead: string) => { const n = v.assignedUsers.nodes.map((x) => clean(x.name.full).toLowerCase()); return !n.length || n.includes(clean(lead).toLowerCase()); };
@@ -83,9 +88,11 @@ export function buildSheet(a: Account, date: string, lead: string, visits: SVisi
     const items = v.lineItems.nodes.map((x) => clean(x.name)).filter((x) => x && !MARKETING.test(x));
     const work = clean(v.job?.title) || items.slice(0, 2).join(", ") || clean(v.title);
     const ph = v.client?.phones.find((p) => p.primary)?.number ?? v.client?.phones[0]?.number ?? "";
-    return { time: v.allDay ? "All day" : clock(s), startMin: s, min: v.endAt && !v.allDay ? Math.max(0, Math.round((Date.parse(v.endAt) - Date.parse(v.startAt!)) / 60000)) : 0,
-      client: clean(v.client?.name) || "Customer", address: [clean(ad?.street1), clean(ad?.city), clean(ad?.postalCode)].filter(Boolean).join(", "), work, job: v.job?.jobNumber ?? null,
-      notes: crewNotes(v, notesBy[v.client?.id ?? ""] ?? []), phone: ph, crew: v.assignedUsers.nodes.map((x) => clean(x.name.full)) };
+    // A visit over several days has no sensible length for one day, so none is shown.
+    const len = v.endAt && !v.allDay ? Math.round((Date.parse(v.endAt) - Date.parse(v.startAt!)) / 60000) : 0;
+    return { time: v.allDay ? "All day" : clock(s), startMin: s, min: len > 0 && len <= 600 ? len : 0,
+      client: clean(v.client?.name) || "Customer", address: addressOf(ad?.street1 ?? "", ad?.city ?? "", ad?.postalCode ?? ""), work, job: v.job?.jobNumber ?? null,
+      notes: crewNotes(v, notesBy[v.client?.id ?? ""] ?? []), phone: ph ? nicePhone(ph) : "", crew: v.assignedUsers.nodes.map((x) => clean(x.name.full)) };
   }).sort((x, y) => x.startMin - y.startMin);
   const maps = mapsLinks(stops.map((s) => s.address).filter(Boolean));
   const first = lead.split(" ")[0];

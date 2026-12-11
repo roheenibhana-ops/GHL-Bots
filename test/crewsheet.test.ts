@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSheet, chunk, crewNotes, forLead, mapsLinks, pacOffset, type SVisit } from "../src/crewsheet";
+import { addressOf, nicePhone, buildSheet, chunk, crewNotes, forLead, mapsLinks, pacOffset, type SVisit } from "../src/crewsheet";
 
 const v = (o: Partial<SVisit> & { at: string; who?: string[]; name?: string; id?: string }): SVisit => ({
   startAt: o.at, endAt: new Date(Date.parse(o.at) + 60 * 60000).toISOString(), allDay: false, isComplete: o.isComplete ?? false, title: "x", instructions: o.instructions ?? "",
@@ -38,9 +38,7 @@ describe("crew sheet", () => {
   it("one maps link from the shop and back for up to 9 stops, two for more", () => {
     const one = mapsLinks(["1 A St, Folsom", "2 B St, Folsom"]);
     expect(one).toHaveLength(1);
-    expect(one[0]).toContain("origin=11440+Sunrise+Gold+Cir");
-    expect(one[0]).toContain("destination=11440+Sunrise+Gold+Cir");
-    expect(one[0]).toContain("waypoints=1+A+St%2C+Folsom%7C2+B+St%2C+Folsom");
+    expect(one[0]).toBe("https://www.google.com/maps/dir/11440+Sunrise+Gold+Cir,+Rancho+Cordova,+CA/1+A+St,+Folsom/2+B+St,+Folsom/11440+Sunrise+Gold+Cir,+Rancho+Cordova,+CA");
     expect(mapsLinks(Array.from({ length: 12 }, (_, i) => `${i} St`))).toHaveLength(2);
   });
   it("texts are split between stops, never inside one", () => {
@@ -60,5 +58,18 @@ describe("crew sheet", () => {
   });
   it("no stops, no text", () => {
     expect(buildSheet("lights", "2026-12-14", "Tyler Pepper", [], {}).text).toEqual([]);
+  });
+});
+
+describe("crew sheet tidy", () => {
+  it("addresses do not repeat the city or zip, phones read the same way", () => {
+    expect(addressOf("9501 Baypoint Way, Elk Grove, CA 95758", "Elk Grove", "95624")).toBe("9501 Baypoint Way, Elk Grove, CA 95758, 95624");
+    expect(addressOf("557 Ramos Dr", "Folsom", "95630")).toBe("557 Ramos Dr, Folsom, 95630");
+    expect(nicePhone("+19165480282")).toBe("(916) 548-0282");
+    expect(nicePhone("(916) 670-4444")).toBe("(916) 670-4444");
+  });
+  it("a visit over several days shows no length", () => {
+    const s = buildSheet("dunzo", "2026-12-14", "Samuel Wooten", [{ ...v({ at: "2026-12-14T16:00:00Z" }), endAt: "2026-12-15T05:30:00Z" }], {});
+    expect(s.stops[0].min).toBe(0);
   });
 });
