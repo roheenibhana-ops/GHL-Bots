@@ -527,11 +527,17 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const Q = await import("./quo");
       const phone = (url.searchParams.get("phone") ?? "").replace(/[^\d+]/g, "").slice(0, 16);
       const ten = phone.replace(/\D/g, "").slice(-10);
-      const count = async (params: Record<string, string | number>) => {
-        try { const r = await Q.quoGet<{ data: { participants?: unknown[] }[] }>(env, "/calls", { ...params, limit: 50 }, undefined, 0); const d = r.data ?? []; return { n: d.length, theirs: d.filter((c) => JSON.stringify(c.participants ?? []).replace(/\D/g, "").includes(ten)).length }; }
+      const count = async (path: string, params: Record<string, string | number>) => {
+        try { const r = await Q.quoGet<{ data: Record<string, unknown>[] }>(env, path, { ...params, limit: 50 }, undefined, 0); const d = r.data ?? []; return { n: d.length, theirs: d.filter((c) => JSON.stringify([c.participants, c.from, c.to]).replace(/\D/g, "").includes(ten)).length }; }
         catch (e) { return { error: String((e as Error).message).slice(0, 200) }; }
       };
-      return json({ participant: await count({ participant: phone }), documented: await count({ phoneNumberId: Q.QUO_LINE_ID.dunzo, "participants[]": phone }) });
+      const line = Q.QUO_LINE_ID.dunzo;
+      return json({
+        calls: await count("/calls", { participant: phone }),
+        msgParticipant: await count("/messages", { participant: phone }),
+        msgLineParticipant: await count("/messages", { phoneNumberId: line, participant: phone }),
+        msgLineParticipants: await count("/messages", { phoneNumberId: line, participants: phone }),
+      });
     }
     if (p === "/admin/dash/materials-run" && req.method === "POST") {
       const M = await import("./materials");
