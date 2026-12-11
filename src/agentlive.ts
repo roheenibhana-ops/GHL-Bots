@@ -457,6 +457,13 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       if (!stop && seg !== "photos:thanks" && seg !== "followup:answer" && th.some((x) => x.direction === "inbound" && at(x) > made)) stop = "they replied after it was written";
       if (!stop && seg === "approved" && recentOut(/approving your/i, 7 * DAY)) stop = "a thank you already went out";
       if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
+      // The lead moved on while the ask waited (Ian Johnson, 2026-12-11: Clark quoted him and he approved in three minutes,
+      // and the photo request still went eight minutes later). Read again right before sending.
+      if (!stop && (seg === "photos:request" || seg === "photos:remind")) {
+        const tg = lc(ct.tags);
+        if (tg.some((t) => /^(quote sent|quote approved|photos received|won)$/.test(t))) stop = "the lead moved on: tagged " + tg.filter((t) => /^(quote sent|quote approved|photos received|won)$/.test(t)).join(", ");
+        else if (!(await leadOpp(env, m.account, c, m.contact_id)).inNewLead) stop = "the lead has moved on from New Lead";
+      }
       if (!stop && seg === "photos:thanks" && recentOut(/photo|picture|pics/i, 20 * HOUR) && th.some((x) => x.direction === "outbound" && /thank/i.test(x.body ?? "") && Date.now() - at(x) < 20 * HOUR)) stop = "they were already thanked";
       if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 16 * HOUR)) stop = "someone texted them in the last 16 hours";
       // A weekly check in (src/checkin.ts) never goes to someone who texted with anyone in the 5 days before it goes.
