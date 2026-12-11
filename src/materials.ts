@@ -98,9 +98,13 @@ export function kindOf(lines: string[], title?: string | null): MatKind | null {
 
 // ---------- The checklist (pure) ----------
 /** Where a value came from. */
-/** "clark_form": transcribed from a photo of Clark's own paper production form; it beats everything else. */
-export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown" | "clark_form";
-export type F<T> = { v: T | null; src: Src };
+/** "clark_form": transcribed from a photo of Clark's own paper production form; it beats everything else.
+ * "team": a note the team wrote on the job in Jobber AFTER the checklist was first made (typed, dictated through the phone
+ * keyboard, or a photo of a piece of paper or of the house on that note). It beats everything the app worked out and the
+ * quote (owner, 2026-12-11: "If it needs extra info he can just type it in Jobber or take a pic"). */
+export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown" | "clark_form" | "team";
+/** A value and where it came from; a team note's value also carries who wrote it (first name) and when. */
+export type F<T> = { v: T | null; src: Src; by?: string; at?: string };
 export type Checklist = {
   kind: MatKind;
   // 01 Job
@@ -118,10 +122,11 @@ export type Checklist = {
   notes: string[]; sources: string; unsure: string | null;
 };
 const none = <T>(): F<T> => ({ v: null, src: "unknown" });
-export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known", clark_form: "Clark's paper form" };
+export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known", clark_form: "Clark's paper form", team: "a team note in Jobber" };
 
 const srcOf = (x: unknown): Src => {
   const s = typeof x === "string" ? x.toLowerCase() : "";
+  if (/\bteam\b/.test(s)) return "team";
   if (/estimat/.test(s)) return "estimate";
   if (/photo|picture|image/.test(s)) return "photo";
   if (/default/.test(s)) return "default";
@@ -297,15 +302,57 @@ export async function recByNumber(env: Env, jobNumber: string): Promise<MatRec |
 
 // ---------- What is written about the job (pure) ----------
 /** One piece of writing about the job, in order: the customer's texts, then notes oldest first, then the bought line names, then Clark's instructions (so the later, more authoritative one wins). */
-export type WText = { text: string; src: Src };
+export type WText = { text: string; src: Src; by?: string; at?: string };
 /** Values written somewhere for the job: each beats any default, photo read or estimate (owner, 2026-12-11). */
 export type Written = {
   size?: F<number>; gutterColour?: F<string>; downspoutSize?: F<string>; downspoutColour?: F<string>; tearOff?: F<string>; clean?: F<string>;
   /** Parts jobs: the bought lines as parts, and the filters bought. */
   parts?: string[]; filters?: F<number>;
-  /** What Clark wrote on his paper production form (a photo the model transcribed): it beats everything else. */
+  /** What Clark wrote on his paper production form (a photo the model transcribed): it beats everything else but a team note written after it was read. */
   form?: FormValues | null;
+  /** When that form was first read: a team note written later beats it. */
+  formAt?: string | null;
+  /** Read from team notes only (written after the checklist was made): counts, feet, stories and guards. */
+  downspouts?: F<number>; gutterFt?: F<number>; stories?: F<number>; guardsOn?: F<boolean>;
+  /** The newest team note (who and when), for values the model took from a team note. */
+  team?: { by: string; at: string } | null;
 };
+/** The fields a team note can set, in code as well as through the model. */
+const TEAM_KEYS = ["size", "gutterColour", "downspoutSize", "downspoutColour", "tearOff", "clean", "downspouts", "gutterFt", "stories", "guardsOn", "filters"] as const;
+/** What a team note says about counts, feet, stories and guards. Only for team notes (owner, 2026-12-11). Pure. */
+function teamFacts(text: string, mk: <T>(v: T) => F<T>, w: Written): void {
+  // A note can list runs ("front gutter 40 ft, back gutter 60 ft"; "2 downspouts front, 3 downspouts back"): they are
+  // added up, unless one part gives the total ("140 ft total"), which then stands (review, 2026-12-11).
+  const ft: number[] = [], ds: number[] = [];
+  let ftTotal: number | null = null, dsTotal: number | null = null, ftRun = false;
+  const TOTAL = /\b(?:total|in\s+all|altogether|overall|all\s+up)\b/i;
+  const NOT_GUTTER = /guard|ladder|roof|fascia|fence|tree|hose|extension|cable|wire/i;
+  for (const part of text.split(/[.;\n]|,(?!\d)/)) {
+    const t = part.trim();
+    if (!t) { ftRun = false; continue; }
+    const dsM = [...t.matchAll(/\b(\d{1,2})\s+(?!(?:"|”|''|in\b|inch))(?:[\w"”]+\s+){0,3}?down\s*spouts?\b/gi)];
+    const dsA = dsM.length ? dsM : (() => { const m = /\bdown\s*spouts?\s*(?:=|:|x|qty|total|count)?\s*(\d{1,2})\b(?!\s*(?:"|”|''|in\b|inch|x\s*\d))/i.exec(t); return m ? [m] : []; })();
+    const dsN = dsA.map((m) => Number(m[1])).filter((n) => n <= 60);
+    if (dsN.length) { if (TOTAL.test(t)) dsTotal = dsN[dsN.length - 1]; else ds.push(...dsN); }
+    if (!NOT_GUTTER.test(t)) {
+      const ftN = [...t.replace(/,(?=\d{3})/g, "").matchAll(/\b(\d{2,4})\s*(?:ft\b|feet\b|foot\b|lf\b|linear\b|'|’|\+\s*20\b)/gi)].map((m) => Number(m[1])).filter((n) => n >= 5 && n <= 3000);
+      // A run with no word of its own counts when it follows a gutter run in the same list ("gutter: front 40 ft, back 60 ft").
+      const gutter = /gutter|\blf\b|linear|measur|\+\s*20/i.test(t) || (ftRun && /^(?:and\s+)?(?:the\s+)?(?:front|back|rear|side|left|right|garage|porch|patio|north|south|east|west|upper|lower|top|bottom)\b/i.test(t));
+      if (ftN.length && gutter) { if (TOTAL.test(t)) ftTotal = ftN[ftN.length - 1]; else ft.push(...ftN); ftRun = true; }
+      else if (ftN.length) ftRun = false;
+    } else ftRun = false;
+    const st = /\b(1|2|3|one|two|three|single|double)[\s-]*(?:stor(?:y|ey|ies|eys)|level)\b/i.exec(t);
+    if (st) { const n = ({ one: 1, single: 1, two: 2, double: 2, three: 3 } as Record<string, number>)[st[1].toLowerCase()] ?? Number(st[1]); if (n >= 1 && n <= 3) w.stories = mk(n); }
+    if (/\b(?:no|without|don'?t\s+have|doesn'?t\s+have|not\s+any)\s+(?:gutter\s+)?guards?\b|\bguards?\s+(?:are\s+)?(?:off|gone)\b/i.test(t)) w.guardsOn = mk(false);
+    else if (/\b(?:has|have|got|with|existing|there\s+are)\s+(?:\w+\s+){0,2}?guards?\b|\bguards?\s+(?:are\s+)?on\b/i.test(t)) w.guardsOn = mk(true);
+    const fl = /\b(\d{1,2})\s+(?:\w+\s+){0,2}?filters?\b/i.exec(t);
+    if (fl) w.filters = mk(Number(fl[1]));
+  }
+  const feet = ftTotal ?? (ft.length ? ft.reduce((a, b) => a + b, 0) : null);
+  if (feet !== null && feet <= 3000) w.gutterFt = mk(feet);
+  const spouts = dsTotal ?? (ds.length ? ds.reduce((a, b) => a + b, 0) : null);
+  if (spouts !== null && spouts <= 60) w.downspouts = mk(spouts);
+}
 const COLOURS = "musket brown|beaver brown|royal brown|dark brown|light brown|adobe tan|desert sand|eggshell|egg shell|white|black|brown|bronze|almond|clay|ivory|cream|linen|sand|tan|gr[ae]y|galvanized|copper|wicker";
 const COL = `(${COLOURS})`;
 const DS = "down\\s*spouts?";
@@ -331,31 +378,35 @@ export function downspoutStyleIn(t: string): string | null {
 /** Everything written for the job, read in order so the later, more authoritative piece wins. Pure. */
 export function writtenFacts(texts: WText[], lines: { name: string; quantity?: number | null }[] = []): Written {
   const w: Written = {};
-  for (const { text, src } of texts) {
+  for (const { text, src, by, at } of texts) {
     const t = text.replace(/\s+/g, " ");
     if (!t.trim()) continue;
+    // A team note's value says who wrote it and when ("from Sam's note, Dec 12" on the card).
+    const mk = <T>(v: T): F<T> => (src === "team" ? { v, src, by: by ?? "", at: at ?? "" } : { v, src });
+    if (src === "team") { w.team = { by: by ?? "", at: at ?? "" }; teamFacts(text, mk, w); }
     const ds = downspoutStyleIn(text);
-    if (ds) w.downspoutSize = { v: ds, src };
+    if (ds) w.downspoutSize = mk(ds);
     for (const part of text.split(/[.;,\n]|\s\/\s/)) {
       const hasDs = /down\s*spout/i.test(part);
       const d = hasDs ? DS_COL_AFTER.exec(part) ?? DS_COL_BEFORE.exec(part) : null;
-      if (d) w.downspoutColour = { v: nice(d[1]), src };
+      if (d) w.downspoutColour = mk(nice(d[1]));
       else if (!hasDs && /gutter|colou?r/i.test(part) && !LIGHTS_COL.test(part)) {
         const g = G_COL.exec(part);
         const c = g ? g[1] ?? g[2] ?? g[3] : null;
-        if (c) w.gutterColour = { v: nice(c), src };
+        if (c) w.gutterColour = mk(nice(c));
       }
     }
     const sz = /\b([567])\s*(?:"|”|''|-?\s*in\b\.?|-?\s*inch(?:es)?)\s*(?:[\w-]+\s+){0,3}?gutters?\b/i.exec(t) ?? /\bgutters?\b[^.;]{0,30}?\b([567])\s*(?:"|”|''|-?\s*in\b\.?|-?\s*inch(?:es)?)(?!\s*round)/i.exec(t);
-    if (sz) w.size = { v: Number(sz[1]), src };
-    if (/\b(?:no|not|don'?t|do\s+not|without|declined?|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,2}?tear\s*-?\s*off\b|\bno\s+(?:gutter\s+)?removal\b|\bkeep(?:ing)?\s+(?:the\s+)?(?:existing|old)\s+gutters?\b|\bbare\s+fascia\b|\bno\s+gutters\s+(?:now|on|there)\b/i.test(t)) w.tearOff = { v: "no", src };
-    else if (/\bpartial\s+tear|\btear\s*-?\s*off\s+(?:one|1|a|the)\s+(?:side|section|run)\b|\bremove\s+(?:one|1|a)\s+(?:section|run|side)\b/i.test(t)) w.tearOff = { v: "partial", src };
-    else if (/\btear\s*-?\s*off\b|\bremov(?:e|al of|ing)\s+(?:the\s+)?(?:existing|old|current)\s+gutters?\b|\bgutter\s+removal\b|\bhaul\s+away\s+(?:the\s+)?(?:old\s+)?gutters?\b/i.test(t)) w.tearOff = { v: "yes", src };
+    if (sz) w.size = mk(Number(sz[1]));
+    if (/\b(?:no|not|don'?t|do\s+not|without|declined?|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,2}?tear\s*-?\s*off\b|\bno\s+(?:gutter\s+)?removal\b|\bkeep(?:ing)?\s+(?:the\s+)?(?:existing|old)\s+gutters?\b|\bbare\s+fascia\b|\bno\s+gutters\s+(?:now|on|there)\b/i.test(t)) w.tearOff = mk("no");
+    else if (/\bpartial\s+tear|\btear\s*-?\s*off\s+(?:one|1|a|the)\s+(?:side|section|run)\b|\bremove\s+(?:one|1|a)\s+(?:section|run|side)\b/i.test(t)) w.tearOff = mk("partial");
+    else if (/\btear\s*-?\s*off\b|\bremov(?:e|al of|ing)\s+(?:the\s+)?(?:existing|old|current)\s+gutters?\b|\bgutter\s+removal\b|\bhaul\s+away\s+(?:the\s+)?(?:old\s+)?gutters?\b/i.test(t)) w.tearOff = mk("yes");
     // Thorough only from what was bought or what Clark wrote, never an option offered.
-    if ((src === "quote" || src === "clark") && /\bthorough\b|\bhand\s*clean|\bdeep\s+clean/i.test(t) && !/option|not\s+(?:bought|sold|ticked|wanted)|unticked|offered|declined?|turned\s+down|\b(?:no|not|don'?t|do\s+not|without|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,3}?(?:thorough|hand\s*clean|deep\s+clean)/i.test(t)) w.clean = { v: "thorough", src };
+    if ((src === "quote" || src === "clark" || src === "team") && /\bthorough\b|\bhand\s*clean|\bdeep\s+clean/i.test(t) && !/option|not\s+(?:bought|sold|ticked|wanted)|unticked|offered|declined?|turned\s+down|\b(?:no|not|don'?t|do\s+not|without|no\s+need\s+(?:to|for))\s+(?:\w+\s+){0,3}?(?:thorough|hand\s*clean|deep\s+clean)/i.test(t)) w.clean = mk("thorough");
+    else if (src === "team" && /\bstandard\s+clean\b/i.test(t)) w.clean = mk("standard");
   }
   const filterLines = lines.filter((l) => FILTER_RE.test(l.name));
-  if (filterLines.length) {
+  if (filterLines.length && w.filters?.src !== "team") {
     const n = filterLines.reduce((a, l) => { const q = Math.round(Number(l.quantity) || 1); if (q > 1) return a + q; const m = /(?:^|\s)x\s*(\d{1,2})\b|:\s*(\d{1,2})\b|(?:^|\s)(\d{1,2})\s*(?:downspout\s*)?filters?\b/i.exec(l.name); return a + (m ? Number(m[1] ?? m[2] ?? m[3]) : 1); }, 0);
     w.filters = { v: n, src: "quote" };
   }
@@ -376,6 +427,23 @@ export function withDefaults(c: Checklist, w: Written = {}): Checklist {
   for (const k of ["downspoutSize", "downspoutColour", "tearOff", "clean", "filters"] as const) if (x[k].src === "default") x[k] = none() as never;
   // Clark's paper form wins over everything (owner, 2026-12-11): applied first, and nothing below overrides a clark_form value.
   if (w.form) applyForm(x, w.form);
+  // A note the team wrote in Jobber after the checklist was made beats everything the app worked out (photo, estimate,
+  // default), the quote and earlier notes; it beats Clark's form only when written after that form was read (owner, 2026-12-11).
+  const set = x as unknown as Record<string, F<unknown>>;
+  for (const k of TEAM_KEYS) {
+    const t = (w as Record<string, F<unknown> | undefined>)[k];
+    if (!t || t.src !== "team" || t.v === null) continue;
+    if ((k === "clean" || k === "guardsOn") && x.kind !== "clean") continue;
+    const cur = set[k];
+    if (cur?.src === "clark_form" && !(w.formAt && t.at && Date.parse(t.at) > Date.parse(w.formAt))) continue;
+    // A model value from a team note (no time of its own) is from the newest team note: the code's read of the same or an
+    // older note never overwrites it (the model adds runs up; review, 2026-12-11).
+    const curAt = cur?.src === "team" ? cur.at || w.team?.at || "" : "";
+    if (cur?.src === "team" && curAt && t.at && curAt >= t.at) continue;
+    set[k] = t;
+  }
+  // A value the model took from a team note: who and when, from the newest team note.
+  if (w.team) for (const k of Object.keys(set)) { const f = set[k]; if (f && typeof f === "object" && "src" in f && f.src === "team" && !f.at) set[k] = { ...f, by: w.team.by, at: w.team.at }; }
   // A value written anywhere beats a default, a photo read or an estimate (owner, 2026-12-11: job 320's "4 round downspouts").
   const weak = (f: F<unknown>) => f.v === null || f.src === "unknown" || f.src === "photo" || f.src === "estimate";
   if (w.size && weak(x.size)) x.size = w.size;
@@ -573,7 +641,8 @@ export function lastOf(name: string, lastName?: string | null): string {
 }
 
 // ---------- Records ----------
-export type Cand = { id: string; n: number; client: string; title: string; kind: MatKind; dates: string[]; unscheduled: boolean; createdAt: string };
+/** `ns`: the job's notes signature at the scan (note count and note picture count), so a new team note is read first. */
+export type Cand = { id: string; n: number; client: string; title: string; kind: MatKind; dates: string[]; unscheduled: boolean; createdAt: string; ns?: string };
 type Cache = { at: string; text: string; urls: string[]; keys: string[]; card?: string };
 export type MatRec = {
   jobId: string; jobNumber: number; client: string; last: string; first: string; phone: string | null; contactId?: string | null; street?: string; title?: string; kind?: MatKind;
@@ -585,6 +654,8 @@ export type MatRec = {
   createdAt?: string; noAsk?: string | null;
   /** Clark's paper production form, read off a photo on the job: its values beat everything else and are kept between reads. */
   form?: FormRead | null;
+  /** The job's notes signature when it was last read (notesSig): a scan that sees a different one reads the job first. */
+  ns?: string;
 };
 type Row = { id: number; body: MatRec };
 // liveAt: the first time the checklist ran in approve or live (owner, 2026-12-11): only jobs made after it may get a question.
@@ -633,28 +704,40 @@ export function statusOf(r: MatRec, mode: MatMode): string {
   return s.join(", ");
 }
 
-/** Which jobs to read this run: new ones first, then those with a visit within two days, then the longest unchecked. Pure. */
-export function pickJobs(cands: Cand[], recs: Map<string, MatRec>, now: number, n: number): Cand[] {
+/**
+ * Is there a note or note picture on the job that came after its last read? True when the scan's notes signature differs
+ * from the one saved at the read, and the read was before that scan (a read after it already saw them). Pure.
+ */
+export function notesChanged(c: Cand, r: MatRec | undefined, scannedAt?: string | null): boolean {
+  if (!r?.checkedAt || !c.ns || !r.ns || c.ns === r.ns) return false;
+  return !scannedAt || Date.parse(r.checkedAt) < Date.parse(scannedAt);
+}
+/** Which jobs to read this run: jobs with a new team note or note picture first (owner, 2026-12-11: "a note or a photo in
+ * Jobber updates the card"), then new ones, then those with a visit within two days, then the longest unchecked. Pure. */
+export function pickJobs(cands: Cand[], recs: Map<string, MatRec>, now: number, n: number, scannedAt?: string | null): Cand[] {
   const soonDay = addDays(pacific(now).date, 2);
   const age = (c: Cand) => { const r = recs.get(c.id); return r?.checkedAt ? now - (Date.parse(r.checkedAt) || 0) : 1e15; };
   const soon = (c: Cand) => c.dates.some((d) => d <= soonDay);
-  const due = cands.filter((c) => age(c) >= (soon(c) ? 2 : 4) * HOUR);
-  const rank = (c: Cand) => { const fresh = !recs.get(c.id)?.checkedAt; return fresh && soon(c) ? 0 : fresh ? 1 : soon(c) ? 2 : 3; };
+  const noted = (c: Cand) => notesChanged(c, recs.get(c.id), scannedAt);
+  const due = cands.filter((c) => noted(c) || age(c) >= (soon(c) ? 2 : 4) * HOUR);
+  const rank = (c: Cand) => { if (noted(c)) return -1; const fresh = !recs.get(c.id)?.checkedAt; return fresh && soon(c) ? 0 : fresh ? 1 : soon(c) ? 2 : 3; };
   return due.sort((a, b) => rank(a) - rank(b) || age(b) - age(a) || b.n - a.n).slice(0, n);
 }
 
 // ---------- Reading Jobber ----------
 const FILES = "fileAttachments(first: 6) { nodes { url contentType } }";
 const LI = "lineItems(first: 30) { nodes { name description quantity } }";
-const QNOTE = `... on ClientNote { message createdAt } ... on QuoteNote { message createdAt ${FILES} } ... on RequestNote { message createdAt }`;
-const JNOTE = `... on ClientNote { message createdAt } ... on JobNote { message createdAt ${FILES} } ... on QuoteNote { message createdAt ${FILES} } ... on RequestNote { message createdAt }`;
-const JOBF = `id jobNumber title instructions jobStatus total createdAt client { id name firstName lastName phones { number primary smsStopped } notes(first: 20) { nodes { ... on ClientNote { message createdAt } } } } property { address { street1 city postalCode } } ${LI} notes(first: 30) { nodes { ${JNOTE} } } quote { id quoteNumber title transitionedAt ${LI} notes(first: 30) { nodes { ${QNOTE} } } } visits(first: 10) { nodes { id startAt isComplete instructions } }`;
+// Who wrote a note (read only; checked against Jobber 2026-12-11): a User (the team) has a first name; an Application is an app.
+const BY = "createdBy { __typename ... on User { name { first } } }";
+const QNOTE = `... on ClientNote { message createdAt ${BY} } ... on QuoteNote { message createdAt ${BY} ${FILES} } ... on RequestNote { message createdAt }`;
+const JNOTE = `... on ClientNote { message createdAt ${BY} } ... on JobNote { message createdAt ${BY} ${FILES} } ... on QuoteNote { message createdAt ${BY} ${FILES} } ... on RequestNote { message createdAt }`;
+const JOBF = `id jobNumber title instructions jobStatus total createdAt client { id name firstName lastName phones { number primary smsStopped } notes(first: 20) { nodes { __typename ... on ClientNote { message createdAt ${BY} } } } } property { address { street1 city postalCode } } ${LI} notes(first: 30) { totalCount nodes { __typename ${JNOTE} } } noteAttachments(first: 1) { totalCount } quote { id quoteNumber title transitionedAt ${LI} notes(first: 30) { nodes { __typename ${QNOTE} } } } visits(first: 10) { nodes { id startAt isComplete instructions } }`;
 type File = { url: string; contentType: string | null };
-type Note = { message?: string | null; createdAt?: string | null; fileAttachments?: { nodes: File[] } };
+type Note = { __typename?: string; message?: string | null; createdAt?: string | null; fileAttachments?: { nodes: File[] }; createdBy?: { __typename?: string; name?: { first?: string | null } | null } | null };
 type Line = { name: string; description: string | null; quantity: number };
 export type JJob = { id: string; jobNumber: number; title: string | null; instructions: string | null; jobStatus: string; total: number; createdAt: string;
   client: { id: string; name: string; firstName: string | null; lastName?: string | null; phones: { number: string; primary: boolean; smsStopped?: boolean }[]; notes: { nodes: Note[] } } | null;
-  property: { address: { street1: string | null; city: string | null; postalCode: string | null } } | null; lineItems: { nodes: Line[] }; notes: { nodes: Note[] };
+  property: { address: { street1: string | null; city: string | null; postalCode: string | null } } | null; lineItems: { nodes: Line[] }; notes: { nodes: Note[]; totalCount?: number }; noteAttachments?: { totalCount?: number };
   quote: { id: string; quoteNumber: string; title: string | null; transitionedAt: string | null; lineItems: { nodes: Line[] }; notes: { nodes: Note[] } } | null;
   visits: { nodes: { id: string; startAt: string | null; isComplete: boolean; instructions: string | null }[] } };
 
@@ -674,11 +757,11 @@ async function readJobs(env: Env, ids: string[]): Promise<Record<string, JJob | 
 /** One step of the job list: up to 3 pages of Dunzo jobs made in the last 60 days. */
 async function scanStep(env: Env, s: State, now: number): Promise<void> {
   const sc = s.scan ?? { after: null, since: addDays(pacific(now).date, -BACKFILL_DAYS), found: [], other: 0, pages: 0 };
-  type SJ = { id: string; jobNumber: number; title: string | null; jobStatus: string; createdAt: string; client: { name: string } | null; lineItems: { nodes: { name: string }[] }; visits: { nodes: { startAt: string | null; isComplete: boolean }[] } };
+  type SJ = { id: string; jobNumber: number; title: string | null; jobStatus: string; createdAt: string; client: { name: string } | null; lineItems: { nodes: { name: string }[] }; visits: { nodes: { startAt: string | null; isComplete: boolean }[] }; notes?: { totalCount?: number }; noteAttachments?: { totalCount?: number } };
   let after = sc.after, more = true;
   for (let i = 0; i < 3 && more; i++) {
     const r: { jobs: { nodes: SJ[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await gql(env, "dunzo",
-      `query($a: ISO8601DateTime!, $c: String) { jobs(first: 50, after: $c, sort: [{ key: CREATED_AT, direction: ASCENDING }], filter: { createdAt: { after: $a } }) { nodes { id jobNumber title jobStatus createdAt client { name } lineItems(first: 20) { nodes { name } } visits(first: 10) { nodes { startAt isComplete } } } pageInfo { hasNextPage endCursor } } }`,
+      `query($a: ISO8601DateTime!, $c: String) { jobs(first: 50, after: $c, sort: [{ key: CREATED_AT, direction: ASCENDING }], filter: { createdAt: { after: $a } }) { nodes { id jobNumber title jobStatus createdAt client { name } lineItems(first: 20) { nodes { name } } visits(first: 10) { nodes { startAt isComplete } } notes(first: 1) { totalCount } noteAttachments(first: 1) { totalCount } } pageInfo { hasNextPage endCursor } } }`,
       { a: `${sc.since}T00:00:00${pacOffset(sc.since)}`, c: after });
     for (const j of r.jobs.nodes) {
       if (j.jobStatus === "archived") continue;
@@ -686,7 +769,7 @@ async function scanStep(env: Env, s: State, now: number): Promise<void> {
       if (j.visits.nodes.length && !open.length) continue;
       const kind = kindOf(j.lineItems.nodes.map((l) => l.name), j.title);
       if (!kind) { sc.other++; continue; }
-      sc.found.push({ id: j.id, n: j.jobNumber, client: (j.client?.name ?? "").trim(), title: (j.title ?? "").trim(), kind, createdAt: j.createdAt, dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), unscheduled: !open.length || open.some((v) => !v.startAt) });
+      sc.found.push({ id: j.id, n: j.jobNumber, client: (j.client?.name ?? "").trim(), title: (j.title ?? "").trim(), kind, createdAt: j.createdAt, dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), unscheduled: !open.length || open.some((v) => !v.startAt), ns: notesSig(j) });
     }
     sc.pages++;
     more = r.jobs.pageInfo.hasNextPage && sc.pages < 20;
@@ -701,22 +784,56 @@ const clean = (t: string | null | undefined) => (t ?? "").replace(/<[^>]+>/g, " 
 const day = (iso: string | null | undefined) => (iso ?? "").slice(0, 10) || "undated";
 const lineText = (l: Line) => `- ${clean(l.name)}${l.quantity && l.quantity !== 1 ? ` (qty ${l.quantity})` : ""}${l.description ? `. Description (often boilerplate, never use it for the size): ${clean(l.description).replace(/\n+/g, " ").slice(0, 240)}` : ""}`;
 const IMG = /^image\/(jpe?g|png|gif|webp)$/i;
-/** Pictures attached to the job's and the quote's notes (Jobber). Pure. */
-export function noteImages(j: Pick<JJob, "notes" | "quote">): string[] {
-  const all = [...j.notes.nodes, ...(j.quote?.notes.nodes ?? [])].flatMap((n) => n.fileAttachments?.nodes ?? []);
-  return [...new Set(all.filter((f) => f.url && IMG.test(f.contentType ?? "")).map((f) => f.url))];
+/**
+ * Is this note a team update: written after the checklist was first made (`since`) by someone on the team, not an app or
+ * the customer? The writer's first name ("" when Jobber does not say), or null when it is not one. Pure.
+ */
+export function teamBy(n: Note, since: string | null | undefined): string | null {
+  if (!since || !n.createdAt || !(Date.parse(n.createdAt) > Date.parse(since))) return null;
+  // Only a note Jobber says a User wrote: an app (our own flows write notes), the customer, or a note with no writer is never a team update.
+  if (n.createdBy?.__typename !== "User") return null;
+  // A client note (it can show among a job's notes) or a request note is not about this job's work.
+  if (n.__typename === "ClientNote" || n.__typename === "RequestNote") return null;
+  if (/price book|Materials \(app\)|Load \(app\)/i.test(n.message ?? "")) return null;
+  const f = (n.createdBy?.name?.first ?? "").trim();
+  return /^[A-Za-z][A-Za-z' ]{0,20}$/.test(f) ? f : "";
 }
+/** Pictures attached to the job's and the quote's notes (Jobber), newest note first, each with the team member whose
+ * update it came with (null: not a team update). Pure. */
+export function notePics(j: Pick<JJob, "notes" | "quote">, since: string | null = null): { url: string; at: string; by: string | null }[] {
+  const notes = [...j.notes.nodes, ...(j.quote?.notes.nodes ?? [])].map((n, i) => ({ n, i })).sort((a, b) => (b.n.createdAt ?? "").localeCompare(a.n.createdAt ?? "") || a.i - b.i);
+  const out: { url: string; at: string; by: string | null }[] = [], seen = new Set<string>();
+  for (const { n } of notes) for (const f of n.fileAttachments?.nodes ?? []) {
+    if (!f.url || !IMG.test(f.contentType ?? "") || seen.has(f.url)) continue;
+    seen.add(f.url); out.push({ url: f.url, at: n.createdAt ?? "", by: teamBy(n, since) });
+  }
+  return out;
+}
+/** Pictures attached to the job's and the quote's notes (Jobber), newest note first. Pure. */
+export function noteImages(j: Pick<JJob, "notes" | "quote">): string[] {
+  return notePics(j).map((p) => p.url);
+}
+/** How much is in the job's notes: the note count and the note picture count. A new note or picture changes it. Pure. */
+export const notesSig = (j: { notes?: { totalCount?: number } | null; noteAttachments?: { totalCount?: number } | null }): string | undefined =>
+  typeof j.notes?.totalCount === "number" ? `${j.notes.totalCount}:${j.noteAttachments?.totalCount ?? 0}` : undefined;
 /** A photo's lasting name, so a link that is signed again does not count as a change. Pure. */
 export const photoKey = (u: string) => u.split("?")[0];
 
 /** Everything written about the job, oldest note first, without the app's own block. The same input gives the same text. Pure. */
-export function sourcesText(j: JJob, kind: MatKind, thread: string[], card: string, cc: string, photos: number, clarkEdited = false): string {
+export function sourcesText(j: JJob, kind: MatKind, thread: string[], card: string, cc: string, photos: number, clarkEdited = false, since: string | null = null): string {
   const own = (t: string | null | undefined) => (clarkEdited ? norm(t).replace(/\s+$/, "") : stripBlock(t));
   const notes = new Map<string, string>();
-  const add = (where: string, n: Note) => { const m = clean(n.message); if (m && !/^signed copy of quote/i.test(m)) notes.set(`${n.createdAt ?? ""}|${m}`, `${day(n.createdAt)} (${where}): ${m.slice(0, 900)}`); };
+  // Notes the team wrote after the checklist was first made are marked TEAM UPDATE: they win (rule 13).
+  const add = (where: string, n: Note, team = true) => {
+    const m = clean(n.message);
+    if (!m || /^signed copy of quote/i.test(m)) return;
+    const by = team ? teamBy(n, since) : null;
+    notes.set(`${n.createdAt ?? ""}|${m}`, `${day(n.createdAt)} (${where}${by !== null ? `, TEAM UPDATE by ${by || "the team"} after the checklist was made` : ""}): ${m.slice(0, 900)}`);
+  };
   (j.quote?.notes.nodes ?? []).forEach((n) => add("quote note", n));
   j.notes.nodes.forEach((n) => add("job note", n));
-  (j.client?.notes.nodes ?? []).forEach((n) => add("client note", n));
+  // Client notes are never team updates: they are often written by the app's own flows and can be about another job.
+  (j.client?.notes.nodes ?? []).forEach((n) => add("client note", n, false));
   const sorted = [...notes.entries()].sort((a, b) => a[0].localeCompare(b[0])).map((x) => x[1]);
   const visitIns = [...new Set(j.visits.nodes.map((v) => own(v.instructions).trim()).filter((x) => x && x !== own(j.instructions).trim()))];
   const a = j.property?.address;
@@ -740,18 +857,20 @@ export function sourcesText(j: JJob, kind: MatKind, thread: string[], card: stri
  * oldest first, the bought line names, then Clark's visit and job instructions. Never the line descriptions (boilerplate),
  * the quote's options (not all bought), the app's own block or the price book's team note. Pure.
  */
-export function writtenOf(j: JJob, thread: string[], clarkEdited = false): { texts: WText[]; lines: Line[] } {
+export function writtenOf(j: JJob, thread: string[], clarkEdited = false, since: string | null = null): { texts: WText[]; lines: Line[] } {
   const own = (t: string | null | undefined) => (clarkEdited ? norm(t) : stripBlock(t));
   const texts: WText[] = thread.filter((l) => / CUSTOMER: /.test(l)).map((l) => ({ text: l.replace(/^.*? CUSTOMER: /, ""), src: "customer" as Src }));
-  const notes = [...(j.quote?.notes.nodes ?? []), ...j.notes.nodes, ...(j.client?.notes.nodes ?? [])]
-    .map((n) => ({ at: n.createdAt ?? "", m: clean(n.message) }))
+  const notes = [...[...(j.quote?.notes.nodes ?? []), ...j.notes.nodes].map((n) => ({ n, team: true })), ...(j.client?.notes.nodes ?? []).map((n) => ({ n, team: false }))]
+    .map(({ n, team }) => ({ at: n.createdAt ?? "", m: clean(n.message), by: team ? teamBy(n, since) : null }))
     .filter((n) => n.m && !/^signed copy of quote/i.test(n.m) && !/price book|Materials \(app\)|Load \(app\)/i.test(n.m))
     .sort((a, b) => a.at.localeCompare(b.at));
-  for (const n of notes) texts.push({ text: n.m, src: "clark" });
+  for (const n of notes) if (n.by === null) texts.push({ text: n.m, src: "clark" });
   for (const l of j.lineItems.nodes) texts.push({ text: clean(l.name), src: "quote" });
   for (const v of j.visits.nodes) { const t = own(v.instructions).trim(); if (t) texts.push({ text: t, src: "clark" }); }
   const ji = own(j.instructions).trim();
   if (ji) texts.push({ text: ji, src: "clark" });
+  // Team updates last, oldest first, so the newest one wins over everything above (owner, 2026-12-11).
+  for (const n of notes) if (n.by !== null) texts.push({ text: n.m, src: "team", by: n.by, at: n.at });
   return { texts, lines: j.lineItems.nodes };
 }
 
@@ -817,8 +936,8 @@ const SYSTEM = [
   "- Colours seen: white, black, Musket Brown, beaver brown, Eggshell, adobe tan, sand. Profiles: OG (ogee), K-style, Fascia.",
   "",
   "RULES:",
-  "1. Every field is {\"v\": value or null, \"src\": one of \"quote\" (a bought line item), \"clark\" (Clark's note or instructions, or a crew report card), \"customer\" (the customer's text or call), \"photo\" (you read it off a photo), \"estimate\" (your estimate), \"unknown\"}. If you do not know, v is null and src is \"unknown\". Never invent.",
-  "2. Clark's instructions win over everything. Then later beats earlier.",
+  "1. Every field is {\"v\": value or null, \"src\": one of \"quote\" (a bought line item), \"clark\" (Clark's note or instructions, or a crew report card), \"customer\" (the customer's text or call), \"photo\" (you read it off a photo), \"estimate\" (your estimate), \"team\" (a TEAM UPDATE note, or a photo labelled as attached to one), \"unknown\"}. If you do not know, v is null and src is \"unknown\". Never invent.",
+  "2. A TEAM UPDATE (rule 13) wins over everything. Then Clark's instructions win over everything else. Then later beats earlier.",
   "3. Gutter feet (gutterFt) and guard feet: the number actually written for this job (add up the runs or floors when Clark lists them). Do NOT add the supplier's extra 20 ft, the app shows it. If no number is written anywhere, you may estimate the total run from the photos and the home's size and stories (for example a single story home of about 1,600 sq ft has roughly 140 to 180 ft of gutter), and then src MUST be \"estimate\". Never present an estimate as written.",
   "4. Profile: for a replacement, match what the house has now as seen in the photos (OG stays OG, K-style stays K-style, fascia stays fascia) unless Clark wrote otherwise; src \"photo\" when you read it off a photo. Colour: as written; when not written, the colour of the gutters or trim in the photos with src \"photo\".",
   "5. End caps and miters (inside and outside corners): only when written or plainly countable in the photos. Never estimate them; null otherwise.",
@@ -830,6 +949,7 @@ const SYSTEM = [
   "10. notes: up to 6 short site and scope notes the crew needs (access, gates, dogs, pool, call ahead, haul away, which side only, keep existing downspouts). No prices. No customer phone numbers.",
   "11. sources: a few words on where the key facts came from. unsure: what a person should check, or null.",
   "12. CLARK'S PAPER FORM. One of the photos may be Clark's own paper form: \"PRODUCTION FORM / GUTTER INSTALL SCOPE & MATERIAL PICK LIST\" (Dunzo Gutters, The Partridge Standard, Office & Production), with sections 01 Job (Customer / Job, Address, Prepared by, Work type: New install (bare fascia), Replacement, Guards; Remove old guards Yes or No), 02 Gutter & downspout specs (Gutter size 5\", 6\" or 7\"; Profile OG / K-style or Fascia; Gutter color; Gutter LF; Tear-off Yes, No or Partial; End caps Left and Right; Miters Inside and Outside; Downspouts qty, Size 2x3, 3x4, 2\" round or 3\" round; Downspout color), 03 Property (Stories 1, 2 or 3+; Roof Shingle, Tile, Metal, Flat, Wood shake or Other; Fascia Good, Repair needed or Unknown) and 04 Scope & site notes. Only a photo of THAT form counts (not the customer's Health Report Card, not a quote or invoice). If one is there, transcribe it into \"form\" exactly as handwritten: a box counts only with a clear tick; blanks are null; gutterFt is the measured number only (Clark writes \"40 + 20\": give 40); stories 3 for 3+; notes is the handwriting in section 04, split into short items. Use the same facts in the checklist fields with src \"clark\". If several photos are the form, use the newest-looking, most complete one. A form that names a different customer or address than this job, or is plainly for an earlier job, does not count. If no photo is this job's form, \"form\" is null.",
+  "13. TEAM UPDATES WIN. A note marked TEAM UPDATE was written in Jobber by the team AFTER this checklist was first made: typed or dictated on the job (a voice note arrives as typed words, maybe with odd spelling), or with a photo attached (a photo labelled as attached to a team update: a piece of paper with numbers or notes on it, or the house). That is the crew telling you the real answer, so whatever a team update says (or the paper in its photo says) beats everything else: photos, your estimates, the owner's defaults, the quote's line items, the customer, and earlier notes and instructions; src \"team\". A later team update beats an earlier one. Read a photographed paper as written, the same way as a note. A photo of Clark's own production form still goes in \"form\" (rule 12). Never ask anyone to fill a form: the team only types a note or snaps a photo.",
   "",
   "Answer with ONLY this JSON, no other words (every field as {\"v\": ..., \"src\": ...} except the lists and the last three):",
   "{\"work\", \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"guardProduct\", \"guardFt\", \"stories\", \"roof\", \"fascia\", \"homeSqft\", \"guardsOn\", \"clean\", \"highRoof\", \"filters\", \"mitersReseal\", \"extras\": [string], \"partsSold\": [string], \"notes\": [string], \"sources\": string, \"unsure\": string | null, \"form\": null | {\"photo\": number, \"customer\", \"address\", \"preparedBy\", \"work\": [string], \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"stories\", \"roof\", \"fascia\", \"notes\": [string]} (plain values, null when blank)}",
@@ -838,11 +958,11 @@ export const MAT_SYSTEM = SYSTEM;
 
 /** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
 export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
-async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written, at: string, fits: (v: FormValues) => boolean = () => true): Promise<{ list: Checklist; form: FormRead | null }> {
+async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written, at: string, fits: (v: FormValues) => boolean = () => true, labels: string[] = []): Promise<{ list: Checklist; form: FormRead | null }> {
   const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 2200 };
   const ask = `${sources}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
   const content: Turn["content"] = [{ type: "text", text: ask }];
-  photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url } }); });
+  photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}${labels[i] ? ` (${labels[i]})` : ""}:` }); content.push({ type: "image", source: { type: "url", url } }); });
   // A picture the model cannot open fails the whole request (a 400 about the image): then once more without the pictures.
   // Any other failure (overload, rate limit, timeout) is thrown, so the hash is not saved and the next run reads it again with its photos.
   const raw = await runAgent(env, agent, [{ role: "user", content: photos.length ? content : ask }])
@@ -888,24 +1008,37 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
     const got = await ccOf(env, r.street, name, nowIso).catch(() => was ?? { at: nowIso, text: "", urls: [], keys: [] });
     r.cc = { ...got, card: await cardOf(env, r.street).catch(() => was?.card ?? "") };
   }
-  // Photos: Jobber note pictures first (where Clark's paper form is most likely attached), then CompanyCam, then texted in; six at most.
-  const jobberPics = noteImages(j).slice(0, 2);
-  const photos = [...new Set([...jobberPics, ...(r.cc?.urls ?? []), ...thread.photos])].slice(0, 6);
+  // Notes and note pictures the team adds after the checklist was first made are team updates: they win (owner, 2026-12-11).
+  const since = row?.body.madeAt ?? null;
+  // Photos: Jobber note pictures first, newest note first (a team update's photo, or Clark's paper form), then CompanyCam,
+  // then texted in; six at most.
+  const pics = notePics(j, since);
+  const jobberPics = pics.slice(0, 3);
+  const photos = [...new Set([...jobberPics.map((p) => p.url), ...(r.cc?.urls ?? []), ...thread.photos])].slice(0, 6);
+  const labels = photos.map((u) => { const p = jobberPics.find((x) => x.url === u); return p ? (p.by !== null ? `attached to a TEAM UPDATE by ${p.by || "the team"}, ${day(p.at)}` : `attached to a Jobber note, ${day(p.at)}`) : ""; });
   r.photos = photos;
-  const src = sourcesText(j, kind, thread.lines, r.cc?.card ?? "", r.cc?.text ?? "", photos.length, !!r.handsOff);
+  if (row?.body.ns && notesSig(j) && row.body.ns !== notesSig(j)) did.push("new note in Jobber");
+  r.ns = notesSig(j);
+  const src = sourcesText(j, kind, thread.lines, r.cc?.card ?? "", r.cc?.text ?? "", photos.length, !!r.handsOff, since);
   // FORM_READ in the hash: jobs with photos are read once more so a paper form already on the job is found (2026-12-11).
-  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${photos.length ? `\n${FORM_READ}` : ""}`);
-  const wr = writtenOf(j, thread.lines, !!r.handsOff);
+  // Every note picture's key is in it (not only the ones sent), so any new picture on a note means a new read.
+  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${photos.length ? `\n${FORM_READ}` : ""}${pics.length > jobberPics.length ? `\n${pics.map((p) => photoKey(p.url)).join(" ")}` : ""}${labels.some(Boolean) ? `\n${labels.join("|")}` : ""}`);
+  const wr = writtenOf(j, thread.lines, !!r.handsOff, since);
   // Clark's form is for installs only: a clean or parts job never takes one (it would be another job's form).
   // A form read stays only while its photo is still on the job; a form whose photo is gone is dropped before the read.
   if (kind !== "install" || (r.form && !photos.map(photoKey).includes(r.form.photo))) { if (r.form) did.push("Clark's form gone"); r.form = null; }
-  const w: Written = { ...writtenFacts(wr.texts, wr.lines), form: r.form?.values ?? null };
+  const w: Written = { ...writtenFacts(wr.texts, wr.lines), form: r.form?.values ?? null, formAt: r.form?.at ?? null };
   if (h !== r.hash || !r.list || r.list.kind !== kind) {
     try {
       // A form for another customer or address (an old one on the CompanyCam project) is never taken; only installs take one.
-      const got = await extract(env, src, kind, photos, w, nowIso, (v) => kind === "install" && formFits(v, name, r.street ?? ""));
-      // A form read stays until a newer one is found (while its photo is still on the job, above).
-      if (got.form) { if (r.form?.photo !== got.form.photo || hashOf(JSON.stringify(r.form?.values)) !== hashOf(JSON.stringify(got.form.values))) did.push("read Clark's form"); r.form = got.form; w.form = got.form.values; }
+      const got = await extract(env, src, kind, photos, w, nowIso, (v) => kind === "install" && formFits(v, name, r.street ?? ""), labels);
+      // A form read stays until a newer one is found (while its photo is still on the job, above). The same photo keeps the
+      // time it was first read, so a team note written after it still beats it.
+      if (got.form) {
+        const same = r.form?.photo === got.form.photo;
+        if (!same || hashOf(JSON.stringify(r.form?.values)) !== hashOf(JSON.stringify(got.form.values))) did.push("read Clark's form");
+        r.form = same && r.form ? { ...got.form, at: r.form.at } : got.form; w.form = r.form.values; w.formAt = r.form.at;
+      }
       r.list = got.list; r.hash = h; r.readAt = nowIso; did.push("read");
     } catch (e) { err(r, `Reading: ${(e as Error).message}`, now); }
   }
@@ -1004,7 +1137,7 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
   const rows = await loadRecs(env);
   const byJob = new Map(rows.map((x) => [x.body.jobId, x]));
   const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
-  const pick = only ? s.cands.filter((c) => c.id === only || String(c.n) === only).slice(0, 1) : pickJobs(s.cands, recs, now, n);
+  const pick = only ? s.cands.filter((c) => c.id === only || String(c.n) === only).slice(0, 1) : pickJobs(s.cands, recs, now, n, s.scannedAt ?? null);
   const out: { job: number; did: string }[] = [];
   if (!pick.length) return { jobs: out };
   const got = await readJobs(env, pick.map((c) => c.id));

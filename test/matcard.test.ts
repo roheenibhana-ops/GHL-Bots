@@ -25,37 +25,46 @@ const rec = (list: Checklist | null, o: Partial<MatRec> = {}): MatRec => ({
   street: "1 Elm Street", title: "Gutter replacement", kind: list?.kind, dates: ["2026-12-14"], open: true, list, madeAt: "2026-12-11T23:05:00Z",
   asked: "Hi Pat, a quick one about your gutter clean", ...o,
 });
-/** The options shown ticked on the card, in order. */
-const ticked = (html: string) => [...html.matchAll(/<span class="opt on"><span class="box" aria-hidden="true"><\/span>([^<]*)</g)].map((m) => m[1].replace(/&quot;/g, '"'));
+/** The labels and big values on the What to bring panel, as plain text per line. */
+const bring = (html: string) => [...(html.split('<section class="bring">')[1] ?? "").split("</section>")[0].matchAll(/<li class="it">([^]*?)<\/li>/g)].map((m) => m[1].replace(/<span class="tag[^"]*">[^<]*<\/span>/g, "").replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim());
+const section = (html: string, h: string) => (html.split(`<h2>${h}</h2>`)[1] ?? "").split("<h2>")[0];
 
-describe("the install card", () => {
-  it("mirrors Clark's form: sections, labels, ticked boxes and LF as measured plus 20", () => {
+describe("the install card (owner: like the report card, not a form)", () => {
+  it("puts what to bring first, with the gutter feet as measured plus 20", () => {
     const html = matCardHtml(rec(install()));
-    for (const s of ["GUTTER INSTALL SCOPE &amp; MATERIAL PICK LIST", "Gutter installs only. We haul away all existing gutter material.", "THE PARTRIDGE STANDARD", "Office &amp; Production",
-      ">01</span>Job<", ">02</span>Gutter &amp; downspout specs<", ">03</span>Property<", ">04</span>Scope &amp; site notes<", "Customer / Job", "Prepared by", "Remove old guards", "Gutter size", "Gutter color", "Gutter LF", "Tear-off", "End caps", "Miters", "Downspout color",
-      "Runs, drainage direction, exclusions and anything the crew needs to know:", "Dunzo Gutters</b> | CA Lic. #1135420 | Measure twice. Order once.", "Job #320", "Updated Dec 11, 3:05 PM PT"]) expect(html).toContain(s);
-    expect(ticked(html)).toEqual(["Replacement", '7"', "Fascia", "Yes", "3x4", "1", "Shingle", "Good"]);
-    expect(html).toContain("<b>40 + 20</b>");
-    expect(html).not.toMatch(/<b>60\b/);
-    expect(html).toContain("Prepared by: <b>The Nest (app)</b>");
+    const order = ["What to bring", "The house", "Notes for the crew", "Still to check on site"].map((h) => html.indexOf(`<h2>${h}</h2>`));
+    expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1]))).toBe(true);
+    expect(bring(html)).toEqual(['Gutter 40 + 20 ft 7" Fascia Musket Brown', "Downspouts 3 × 3x4 Musket Brown"]);
+    expect(html).not.toMatch(/\b60 \+ 20|<b[^>]*>60\b/);
+    for (const s of ["Dunzo Gutters", "Crew card", "Pat Smith", "1 Elm Street", "Job #320", "Visit Mon, Dec 14", "Updated Dec 11, 3:05 PM PT", "Team only. Not for customers."]) expect(html).toContain(s);
   });
-  it("tags photo reads check and estimates Clark to check; unknown is left blank", () => {
-    const c = install({ gutterFt: f(160, "estimate"), endCapsLeft: f(null, "unknown") });
+  it("is not a form: no inputs, buttons, checkboxes or blank rows", () => {
+    const html = matCardHtml(rec(install({ endCapsLeft: f(null, "unknown") })));
+    expect(html).not.toMatch(/<input|<button|<form|<textarea|<select|class="box"|class="blank|class="opt/);
+    expect(html).toContain("Type or say it in a note on the job in Jobber, or snap a photo of the paper or the house onto a note.");
+  });
+  it("lists what is not known under Still to check on site, and tags only where it matters", () => {
+    const c = install({ gutterFt: f(160, "estimate"), gutterColour: f(null, "unknown"), stories: f(null, "unknown"), unsure: "Check the back corner for rot" });
     const html = matCardHtml(rec(c));
-    expect(html).toContain('<b>approx 160 + 20</b></span> <span class="tag t-estimate">estimate, Clark to check</span>');
-    expect(html).toMatch(/Fascia[^]*?<span class="tag t-photo">check<\/span>/);
-    // End caps not known: blank lines, nothing written in them.
-    expect(html).toMatch(/End caps<\/span><span class="val">Left <span class="blank short">&nbsp;<\/span> Right <span class="blank short">&nbsp;<\/span>/);
+    const check = section(html, "Still to check on site");
+    for (const s of ["Gutter colour", "End caps and miters: count", "Gutter feet is an estimate: measure before ordering", "Stories", "Check the back corner for rot"]) expect(check).toContain(s);
+    expect(html).toContain('<b class="ft">approx 160 + 20 ft</b> <span class="tag t-estimate">estimate</span>');
+    expect(html).toContain('<b>Fascia</b> <span class="tag t-photo">from photo, check</span>');
+    // Clark's note and the quote line carry no tag.
+    expect(html).toContain('<span class="pt"><b>7&quot;</b></span>');
     expect(lfText({ v: 40, src: "clark" })).toBe("40 + 20");
     expect(lfText({ v: null, src: "unknown" })).toBe("");
   });
+  it("puts gate and dog notes with the house and the rest under notes for the crew", () => {
+    const html = matCardHtml(rec(install({ notes: ["Gate code 4411", "haul away debris"] })));
+    expect(section(html, "The house")).toContain("<li>Gate code 4411</li>");
+    expect(section(html, "Notes for the crew")).toContain("<li>Haul away debris</li>");
+  });
   it("shows nothing about the customer beyond this job: no phone, contact, texts or questions", () => {
     const html = matCardHtml(rec(install()));
-    expect(html).toContain("Pat Smith / Gutter replacement");
-    expect(html).toContain("1 Elm Street");
     for (const s of ["5550142", "+1916", "ghlContact123", "quick one", "Z2lkOi8v"]) expect(html).not.toContain(s);
   });
-  it("is noindex with no scripts or outside files, and prints on letter", () => {
+  it("is noindex with no scripts or outside files, light and dark, and prints on letter", () => {
     const html = matCardHtml(rec(install()));
     expect(html).toContain('name="robots" content="noindex,nofollow"');
     expect(html).not.toMatch(/<script|<img|<link|https?:\/\//);
@@ -65,25 +74,32 @@ describe("the install card", () => {
 });
 
 describe("clean and parts cards", () => {
-  it("a clean gets the short card with its boxes and filters", () => {
+  it("a clean: filters to bring first, the clean and guards as chips", () => {
     const c = parseChecklist(JSON.stringify({ guardsOn: f(false, "photo"), downspouts: f(6), stories: f(2), roof: f("tile"), extras: ["patio cover"], notes: ["gate code 1234"] }), "clean")!;
     const html = matCardHtml(rec(c, { title: "Gutter clean" }));
-    expect(html).toContain("GUTTER CLEAN SCOPE &amp; PICK LIST");
-    expect(html).toContain(">02</span>Clean &amp; pick list<");
-    expect(ticked(html)).toEqual(["No", "Standard", "2", "Tile"]);
-    expect(html).toContain('Filters to bring</span><span class="val"><span class="blank short"><b>6</b></span> <span class="tag t-default">default</span>');
-    expect(html).toContain("<b>patio cover</b>");
-    expect(html).toContain("gate code 1234");
-    expect(html).not.toContain("Gutter LF");
+    expect(bring(html)).toEqual(["Downspout filters 6 One per downspout, no guards on"]);
+    expect(html).toContain('<b>6</b> <span class="tag t-default">default</span>');
+    expect(html).toContain("<b>Standard</b> clean");
+    expect(html).toContain('Guards <b>off</b> <span class="tag t-photo">from photo, check</span>');
+    expect(html).toContain("patio cover");
+    expect(html).toContain("<li>Gate code 1234</li>");
+    expect(html).not.toContain("Gutter feet");
+    expect(html).not.toMatch(/<input|class="box"/);
+  });
+  it("a clean with nothing to bring says so, and an unknown guard state is to check", () => {
+    const c = parseChecklist(JSON.stringify({ guardsOn: f(true), stories: f(1) }), "clean")!;
+    expect(matCardHtml(rec(c))).toContain("Nothing extra: a standard clean kit.");
+    const u = parseChecklist(JSON.stringify({ stories: f(1) }), "clean")!;
+    const check = section(matCardHtml(rec(u)), "Still to check on site");
+    expect(check).toContain("Guards on or off");
+    expect(check).toContain("Downspouts: count");
   });
   it("a parts job lists its parts and filters", () => {
     const w = writtenFacts([], [{ name: "Clog Hog Downspout Filter", quantity: 4 }, { name: "Elbow", quantity: 2 }]);
     const c = parseChecklist(JSON.stringify({ stories: f(1) }), "parts", w)!;
     const html = matCardHtml(rec(c, { title: "Filters" }));
-    expect(html).toContain("PARTS PICK LIST");
-    expect(html).toContain('Filters to bring</span><span class="val"><span class="blank short"><b>4</b></span>');
-    expect(html).toContain("<b>2 x Elbow</b>");
-    expect(ticked(html)).toEqual(["1"]);
+    expect(bring(html)).toEqual(["Downspout filters 4", "Parts 2 x Elbow"]);
+    expect(html).toContain("Parts job, no gutter clean");
   });
   it("a job not read yet says so", () => {
     expect(matCardHtml(rec(null, { kind: "install" }))).toContain("has not been read yet");
@@ -121,29 +137,23 @@ describe("Clark's paper form", () => {
     // Applied again on a later check it stays the same.
     expect(withDefaults(c, w)).toEqual(c);
     const html = matCardHtml(rec(c, { form, client: "Dave Carnes", street: "10926 Scotsman Way" }));
-    expect(html).toContain("Prepared by: <b>Clark</b>");
     expect(html).toContain("From Clark's form.");
-    expect(html).toContain("<b>25 + 20</b>");
-    expect(ticked(html)).toEqual(["Replacement", "No", '7"', "Fascia", "Yes", "2x3", "1", "Shingle", "Good"]);
+    expect(bring(html)).toEqual(['Gutter 25 + 20 ft 7" Fascia Musket Brown', "End caps 1 left 1 right", "Downspouts 1 × 2x3 Musket Brown"]);
     // Nothing from his form is tagged; only the tear off he left blank shows the owner's default (a replacement tears off).
-    const [card, legend] = html.split('<div class="legend">');
-    expect(card).not.toMatch(/class="tag t-(photo|estimate)"/);
-    expect(card.match(/class="tag t-default"/g)).toHaveLength(1);
-    // ...so the legend still says what that tag means.
-    expect(legend).toContain("the owner's rule");
-    expect(html).toMatch(/Tear-off[^]*?<span class="tag t-default">default<\/span>/);
-    // His notes carry no tag; the app's own note is marked.
-    expect(html).toContain("<li>Haul away Debris</li>");
-    expect(html).toContain('<li>dog in yard <span class="tag t-app">app</span></li>');
+    const tags = [...html.split("</header>")[1].matchAll(/class="tag t-(\w+)"/g)].map((m) => m[1]);
+    expect(tags).toEqual([]);
+    expect(html).toContain('Tear off <b>yes, haul away</b> <span class="tag t-default">default</span>');
+    // His notes say they are from his form; the app's own note carries no tag.
+    expect(html).toContain("<li>Haul away Debris <span class=\"tag\">Clark's form</span></li>");
+    expect(html).toContain("<li>Dog in yard</li>");
   });
-  it("a form with nothing the app filled shows no legend", () => {
+  it("a form with nothing the app filled shows no tags", () => {
     const values = { tearOff: "Yes", downspoutSize: "2x3", downspoutColour: "White" };
     const c = applyForm(install({ fascia: f("good", "clark"), roof: f("shingle", "clark"), profile: f("fascia", "clark") }), values);
     const form = { at: "2026-12-11T20:00:00Z", photo: "x", values };
     const html = matCardHtml(rec(c, { form }));
     expect(html).toContain("From Clark's form.");
     expect(html).not.toMatch(/class="tag t-(photo|estimate|default)"/);
-    expect(html).not.toContain("the owner's rule");
   });
 
   it("a form for another customer or address is not this job's", () => {
@@ -215,7 +225,12 @@ describe("the card's key", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toContain("no-store");
     expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
-    expect(await r.text()).toContain("GUTTER INSTALL SCOPE");
+    const text = await r.text();
+    expect(text).toContain("<h2>What to bring</h2>");
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(r.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(r.headers.get("cache-control")).toBe("no-store, private");
     expect(db.paths[0]).toContain("body->>jobNumber=eq.320");
   });
   it("a job with no record is a 404", async () => {
@@ -234,5 +249,34 @@ describe("jobberBlock (owner: only the card link goes into Jobber)", () => {
     const full = "Materials (app):\nWork: replacement\nGutter 40 ft + 20";
     expect(jobberBlock(full)).toBe(full);
     expect(jobberBlock(null)).toBe(null);
+  });
+});
+
+describe("card review fixes (2026-12-11)", () => {
+  const rec = (list: unknown, o: Record<string, unknown> = {}) => ({ jobId: "x", jobNumber: 320, client: "Pat Smith", street: "1 Elm", title: "Gutter replacement", kind: (list as { kind: string }).kind, dates: [], open: true, list, ...o }) as never;
+  const P = (o: Record<string, unknown>, kind: "install" | "clean" = "install") => parseChecklist(JSON.stringify({ work: { v: ["replacement"], src: "quote" }, size: { v: 7, src: "quote" }, notes: [], sources: "x", ...o }), kind)!;
+  it("every house tile shown as ? is on the Still to check list", () => {
+    const html = matCardHtml(rec(P({ stories: { v: 2, src: "clark" } })));
+    const ck = section(html, "Still to check on site");
+    expect(ck).toContain("Roof type");
+    expect(ck).toContain("Fascia condition");
+    expect(ck).not.toContain("<li>Stories</li>");
+    const cl = matCardHtml(rec(P({ stories: { v: 1, src: "clark" }, roof: { v: "tile", src: "clark" }, guardsOn: { v: true, src: "clark" }, downspouts: { v: 4, src: "clark" } }, "clean")));
+    expect(section(cl, "Still to check on site")).toContain("High roof: yes or no");
+  });
+  it("a missing miter or end cap direction is flagged", () => {
+    const html = matCardHtml(rec(P({ mitersInside: { v: 2, src: "clark" }, endCapsLeft: { v: 1, src: "clark" } })));
+    const ck = section(html, "Still to check on site");
+    expect(ck).toContain("Miters outside: count");
+    expect(ck).toContain("End caps right: count");
+  });
+  it("downspouts read as one unit with the tags after it", () => {
+    const html = matCardHtml(rec(P({ downspouts: { v: 6, src: "team note" }, downspoutSize: { v: "3x4", src: "default" } })));
+    expect(html).toMatch(/<b>6 × 3x4<\/b> <span class="tag t-team">[^<]*<\/span> <span class="tag t-default">size default<\/span>/);
+  });
+  it("tree notes stay with the crew notes, gate notes go with getting in", () => {
+    const html = matCardHtml(rec(P({ notes: ["Trees over the back roof", "Gate code 4411"] })));
+    expect(section(html, "Notes for the crew")).toContain("Trees over the back roof");
+    expect(section(html, "The house")).toContain("Gate code 4411");
   });
 });
