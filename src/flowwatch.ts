@@ -15,7 +15,7 @@ import type { Account, Env } from "./types";
  * A little later it looks at where the lead actually ended up, to see whether the Zap did the same thing.
  */
 const ACCOUNTS: Account[] = ["dunzo", "lights"];
-const QUO_LINE: Record<string, Account> = { PNoFRrHMiM: "dunzo", PN2d58Mbjk: "lights" };
+export const QUO_LINE: Record<string, Account> = { PNoFRrHMiM: "dunzo", PN2d58Mbjk: "lights" };
 interface State { since: string; jobs: Record<string, string>; problems?: { at: string; what: string }[] }
 
 const C = "id firstName lastName jobberWebUri phones { number primary } emails { address primary }";

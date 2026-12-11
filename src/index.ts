@@ -1234,6 +1234,8 @@ export default {
       if (await (await import("./dzsched")).schedTick(env, event.scheduledTime).catch(() => false)) return;
       // From 6:30am Pacific: the morning crew sheet, one company a minute (Roheeni, 2026-12-11). Preview mode builds it only.
       if (await (await import("./crewsheet")).sheetTick(env, event.scheduledTime).catch(() => false)) return;
+      // Dunzo quote builder: new leads nobody has picked up in 5 minutes get asked what the quote needs, then a draft in Jobber (Roheeni, 2026-12-11). One lead a run. Preview writes it down only.
+      if (await (await import("./quotebot")).qbTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

@@ -5,7 +5,7 @@ export interface JClient {
   name: string;
   phones: { number: string; normalizedPhoneNumber?: string | null }[];
   quotes: { nodes: { quoteStatus: string; sentAt?: string | null; createdAt?: string | null; title?: string | null }[] };
-  jobs: { totalCount: number; nodes?: { jobStatus: string; completedAt: string | null }[] };
+  jobs: { totalCount: number; nodes?: { jobStatus: string; completedAt: string | null; createdAt?: string | null }[] };
   /** Work requests, like a Book Now form. A recent one means they have already put their hand up. */
   requests?: { nodes: { requestStatus: string; createdAt: string }[] };
 }

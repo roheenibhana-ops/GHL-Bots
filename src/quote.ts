@@ -86,44 +86,38 @@ export interface QuotePlan {
   problems: string[];
 }
 
-/** Plans (and with create=true, performs) client + property + quote creation in Dunzo's Jobber. Creates a draft; sends no text and no email. */
-export async function createGutterQuote(env: Env, r: QuoteRequest, create: boolean, markSent = false) {
-  const problems: string[] = [];
-  const templates = await listQuoteTemplates(env, "dunzo");
-  const tpl = pickTemplate(templates, r.stories);
-  if (!tpl) problems.push(`No Winter Warm Up Promo template found for ${r.stories} story`);
-  const line = tpl?.lineItems.nodes.find((l) => !l.optional) ?? tpl?.lineItems.nodes[0];
-  if (tpl && !line) problems.push("Template has no line item");
+export interface ClientMatch {
+  /** Every Jobber client with this phone number. */
+  hits: JClient[];
+  pick: { client: JClient | null; ambiguous: boolean; by?: "phone and name" | "first name" };
+  clientId?: string;
+  propertyId: string | null;
+  existing?: ClientRef;
+  property: "will create" | "existing" | "n/a";
+}
+type ClientIn = { phone: string; firstName: string; lastName?: string; email?: string; address: Address };
 
+/** Finds the Dunzo Jobber client for a phone and name, and their property at the address. Reads only. */
+export async function findClientProperty(env: Env, r: ClientIn): Promise<ClientMatch> {
   const found = await findClientsByPhones(env, "dunzo", [r.phone]);
   const hits = (found.get(r.phone) ?? []).filter((c: JClient) => assess([c], r.phone).found);
   const pick = pickClient(hits, r.firstName, `${r.firstName} ${r.lastName ?? ""}`);
-  const plan: QuotePlan = {
-    template: tpl && line ? { id: tpl.id, name: tpl.name, unitPrice: line.unitPrice } : null,
-    client: pick.ambiguous ? "ambiguous" : pick.client ? "existing" : "will create",
-    clientId: pick.client?.id,
-    matches: hits.map((h) => ({ id: h.id, name: h.name })),
-    matchedBy: pick.by,
-    property: "n/a",
-    problems,
-  };
-  if (pick.ambiguous) problems.push("A Jobber client has this phone number but the name does not clearly match one person: needs a human to check");
-
-  let clientId = pick.client?.id;
   let propertyId: string | null = null;
   let existing: ClientRef | undefined;
-  if (clientId) {
-    const c = await loadClient(env, clientId);
+  let property: ClientMatch["property"] = "n/a";
+  if (pick.client) {
+    const c = await loadClient(env, pick.client.id);
     existing = c;
     propertyId = findProperty(c.properties, r.address);
-    plan.property = propertyId ? "existing" : "will create";
+    property = propertyId ? "existing" : "will create";
   } else if (!pick.ambiguous) {
-    plan.property = "will create";
+    property = "will create";
   }
+  return { hits, pick, clientId: pick.client?.id, propertyId, existing, property };
+}
 
-  if (!create || problems.length || !tpl || !line) return { created: false, plan };
-
-  // 1. client (with property) if new
+/** Makes the client (with its property) when there is none, or the property on an existing client. Writes to Jobber. */
+export async function makeClientProperty(env: Env, r: ClientIn, clientId: string | undefined, propertyId: string | null): Promise<{ clientId: string; propertyId: string }> {
   if (!clientId) {
     const d = await gql<{ clientCreate: { client: { id: string; clientProperties: { nodes: { id: string }[] } } | null; userErrors: { message: string }[] } }>(
       env, "dunzo",
@@ -147,6 +141,36 @@ export async function createGutterQuote(env: Env, r: QuoteRequest, create: boole
     if (!propertyId) throw new Error(`propertyCreate failed: ${errs(d.propertyCreate.userErrors)}`);
   }
   if (!propertyId) throw new Error("No property for the quote");
+  return { clientId, propertyId };
+}
+
+/** Plans (and with create=true, performs) client + property + quote creation in Dunzo's Jobber. Creates a draft; sends no text and no email. */
+export async function createGutterQuote(env: Env, r: QuoteRequest, create: boolean, markSent = false) {
+  const problems: string[] = [];
+  const templates = await listQuoteTemplates(env, "dunzo");
+  const tpl = pickTemplate(templates, r.stories);
+  if (!tpl) problems.push(`No Winter Warm Up Promo template found for ${r.stories} story`);
+  const line = tpl?.lineItems.nodes.find((l) => !l.optional) ?? tpl?.lineItems.nodes[0];
+  if (tpl && !line) problems.push("Template has no line item");
+
+  const m = await findClientProperty(env, r);
+  const { hits, pick } = m;
+  const plan: QuotePlan = {
+    template: tpl && line ? { id: tpl.id, name: tpl.name, unitPrice: line.unitPrice } : null,
+    client: pick.ambiguous ? "ambiguous" : pick.client ? "existing" : "will create",
+    clientId: pick.client?.id,
+    matches: hits.map((h) => ({ id: h.id, name: h.name })),
+    matchedBy: pick.by,
+    property: m.property,
+    problems,
+  };
+  if (pick.ambiguous) problems.push("A Jobber client has this phone number but the name does not clearly match one person: needs a human to check");
+
+  const existing = m.existing;
+  if (!create || problems.length || !tpl || !line) return { created: false, plan };
+
+  // 1. client (with property) if new, or the property on the existing client
+  const { clientId, propertyId } = await makeClientProperty(env, r, m.clientId, m.propertyId);
 
   // The client hub login only works with an email that is on the Jobber client. Add the one the customer gave us.
   let emailAdded = false;

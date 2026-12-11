@@ -45,7 +45,7 @@ export function agentModes(v: string | undefined): Record<string, AgentMode> {
 export const agentMode = (env: Env, key: string): AgentMode => agentModes((env as unknown as Record<string, string | undefined>).AGENTS_MODE)[key] ?? "off";
 
 const NAME: Record<Account, string> = { dunzo: "Dunzo Gutters", lights: "Santa's Lights" };
-const FACTS: Record<Account, string> = {
+export const FACTS: Record<Account, string> = {
   dunzo: "FACTS YOU MAY USE, and no others: quotes and inspections are free, the price is firm before any work begins, the team is licensed and insured, the work has a 30 day guarantee, and the team is booked out about 2 weeks and goes by route, texting the day before they come (the customer does not need to be home if the crew can reach the outside and any gates). Never give a date.",
   lights: "State no facts about price, timing, availability or guarantees. If they need one, say the team will come back to them. The one exception is Clark's open times for a walkthrough, when they are given under CLARK'S CALENDAR.",
 };
@@ -56,22 +56,22 @@ const NEVER = ["bot-opted-out", "bot-paused", "bot-needs-human"];
 const skip = (why: string) => new Error("SKIP: " + why);
 const wait = (why: string) => new Error("WAIT: " + why);
 const pacific = (d = new Date()) => ({ date: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d), hour: Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "America/Los_Angeles" }).format(d)) % 24 });
-const inWindow = (env: Env) => inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR));
-const isPromo = (env: Env, tags: string[]) => tags.includes("winter promo") || (!!env.BOT_TAG && tags.includes(env.BOT_TAG.toLowerCase().trim()));
+export const inWindow = (env: Env) => inSendWindow(new Date(), "America/Los_Angeles", Number(env.BOT_END_HOUR), Number(env.BOT_START_HOUR));
+export const isPromo = (env: Env, tags: string[]) => tags.includes("winter promo") || (!!env.BOT_TAG && tags.includes(env.BOT_TAG.toLowerCase().trim()));
 const fullName = (ct: GhlContactFull) => [ct.firstName, ct.lastName].filter(Boolean).join(" ") || "A customer";
 
 // ---------- Reading the conversation ----------
-type TMsg = { direction?: string; body?: string; dateAdded?: string; attachments?: unknown[] };
+export type TMsg = { direction?: string; body?: string; dateAdded?: string; attachments?: unknown[]; messageType?: string; source?: string; userId?: string };
 /** The contact's GoHighLevel conversation, oldest first: every text, email and call, from anyone. */
-async function thread(c: GhlCreds, contactId: string): Promise<TMsg[]> {
+export async function thread(c: GhlCreds, contactId: string): Promise<TMsg[]> {
   const s = await ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${contactId}&limit=1`);
   const id = s.conversations?.[0]?.id;
   if (!id) return [];
   const d = await ghlRaw<{ messages?: { messages?: TMsg[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
   return (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" || m.direction === "outbound").sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
 }
-const at = (m: TMsg) => Date.parse(m.dateAdded ?? "") || 0;
-const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-30).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
+export const at = (m: TMsg) => Date.parse(m.dateAdded ?? "") || 0;
+export const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-30).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
 const ABOUT_PHOTOS = /photo|picture|\bpics?\b/i;
 
 /** Why this person must not be texted, or null when it is fine. */
@@ -95,7 +95,7 @@ async function had(env: Env, contactId: string, kind: string, days: number): Pro
 }
 
 /** Puts a text in the queue: waiting on Approvals, or approved to send, by the agent's switch. */
-async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false, id?: string): Promise<string> {
+export async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, body: string, mode: AgentMode, force = false, id?: string): Promise<string> {
   const approve = force || mode !== "auto";
   await sb(env, "POST", "messages", { ...(id ? { id } : {}), account: a, contact_id: ct.id, direction: "outbound", body, status: approve ? "pending_approval" : "approved", campaign: AGENT_CAMPAIGN, segment, contact_name: fullName(ct), phone_e164: normalizePhone(ct.phone), timezone: ct.timezone ?? null }, "return=minimal");
   return approve ? "it is waiting on Approvals" : "it sends in the next few minutes";
@@ -103,7 +103,7 @@ async function queue(env: Env, a: Account, ct: GhlContactFull, segment: string, 
 
 /** One short text written fresh, as the team. Null when the writer chose to send nothing, or broke a rule. */
 /** Every note the team and the system have left on this customer, oldest first, so the writer knows the whole history. Internal only. */
-async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
+export async function notesFor(c: GhlCreds, contactId: string): Promise<string[]> {
   const d = await ghlRaw<{ notes?: { body?: string; dateAdded?: string }[] }>(c, "GET", `/contacts/${contactId}/notes`).catch(() => ({ notes: [] }));
   const all = (d.notes ?? []).filter((n) => (n.body ?? "").trim()).sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
   return all.slice(-25).map((n) => `${(n.dateAdded ?? "").slice(0, 10)}: ${(n.body ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500)}`);
@@ -359,8 +359,13 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
     if (!opp) throw skip("no open lead found");
     if (!inNewLead) throw skip("the lead has already moved on from New Lead");
     if (tags.includes("photos received")) return markPhotos(env, a, c, ct, opp.id, null);
+    // The quote builder (QUOTE_BOT approve or live) has every Dunzo lead: it asks for what it needs itself, so this agent
+    // still marks photos and moves the stage, but sends no photo request and no thank you of its own.
+    const Q = await import("./quotebot");
+    const qbHas = Q.qbTakesLead(Q.qbMode(env), a, tags, false);
     const ev = await photoEvidence(c, ct.id);
-    if (ev.found) return markPhotos(env, a, c, ct, opp.id, ev.bySms ? mode : null);
+    if (ev.found) return markPhotos(env, a, c, ct, opp.id, ev.bySms && !qbHas ? mode : null);
+    if (qbHas) return "The quote builder has this lead, so no photo request from this agent";
     const why = await unsafe(env, ct);
     if (why) throw skip(why);
     if (ev.th.some((m) => m.direction === "outbound" && ABOUT_PHOTOS.test(m.body ?? "") && Date.now() - at(m) < 20 * HOUR)) throw skip("they were asked for photos in the last 20 hours, by GoHighLevel or the team");
@@ -374,16 +379,17 @@ export async function runAgentFlow(env: Env, r: Run): Promise<string> {
 }
 
 // ---------- Sending what has been approved ----------
-const ANSWER_WAIT = 5 * 60_000;
+const ANSWER_WAIT = 5 * 60_000, QB_REPLY_WAIT = 3 * 60_000;
 type Out = { id: string; account: Account; contact_id: string; body: string; segment: string | null; created_at: string };
 
 /** Sends approved agent texts, a few a run, checking each one again first. */
 export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Promise<{ sent: number; skipped: number }> {
   const res = { sent: 0, skipped: 0 };
   if (!inWindow(env)) return res;
-  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=eq.followup:answer" : ""}&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
-  // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09).
-  const rows = all.filter((m) => m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT).slice(0, max);
+  const all = await sb<Out[]>(env, "GET", `messages?campaign=eq.${AGENT_CAMPAIGN}&status=eq.approved${answersOnly ? "&segment=in.(followup:answer,qb:reply,qb:ask,qb:video,qb:done)" : ""}&order=created_at.asc&limit=${max + 4}&select=id,account,contact_id,body,segment,created_at`);
+  // An answer to a customer waits 5 minutes, so a person can take it first (owner, 2026-12-09). The quote builder writes its
+  // answer a minute or two after the message came in, so its answer waits 3 minutes more.
+  const rows = all.filter((m) => (m.segment !== "followup:answer" || Date.now() - Date.parse(m.created_at) >= ANSWER_WAIT) && (m.segment !== "qb:reply" || Date.now() - Date.parse(m.created_at) >= QB_REPLY_WAIT)).slice(0, max);
   for (const m of rows) {
     const claimed = await sb<{ id: string }[]>(env, "PATCH", `messages?id=eq.${m.id}&status=eq.approved`, { status: "sending" }, "return=representation");
     if (!claimed.length) continue;
@@ -401,12 +407,13 @@ export async function sendAgentTexts(env: Env, max = 3, answersOnly = false): Pr
       if (!stop && (seg === "photos:request" || seg === "photos:remind") && recentOut(ABOUT_PHOTOS, 20 * HOUR)) stop = "they were asked for photos in the last 20 hours";
       if (!stop && seg === "photos:thanks" && recentOut(/photo|picture|pics/i, 20 * HOUR) && th.some((x) => x.direction === "outbound" && /thank/i.test(x.body ?? "") && Date.now() - at(x) < 20 * HOUR)) stop = "they were already thanked";
       if (!stop && seg.startsWith("followup:") && seg !== "followup:answer" && recentOut(null, 16 * HOUR)) stop = "someone texted them in the last 16 hours";
-      if (!stop && seg === "followup:answer" && th.some((x) => x.direction === "outbound" && at(x) > made)) stop = "someone on the team already answered them";
-      if (!stop && seg === "followup:answer" && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";
+      const answer = seg === "followup:answer" || seg.startsWith("qb:");
+      if (!stop && answer && th.some((x) => x.direction === "outbound" && at(x) > made && !/ACTIVITY/i.test(x.messageType ?? ""))) stop = "someone on the team already answered them";
+      if (!stop && answer && (await sb<{ id: number }[]>(env, "GET", `flow_runs?flow=eq.quo_out&subject=eq.${enc(normalizePhone(ct.phone) ?? "")}&created_at=gte.${new Date(made).toISOString()}&select=id&limit=1`)).length) stop = "the team answered them from Quo";
       if (stop) { await sb(env, "PATCH", `messages?id=eq.${m.id}`, { status: "skipped" }, "return=minimal"); res.skipped++; continue; }
       let text = m.body;
       // An answer that books a consult with Clark: book the time first. If it cannot be booked, they get the link instead.
-      if (seg === "followup:answer") {
+      if (seg === "followup:answer" || seg.startsWith("qb:")) {
         const [pick] = await sb<{ id: number; body: { slot: string } }[]>(env, "GET", `library?kind=eq.consultpick&body->>msg=eq.${m.id}&select=id,body&limit=1`);
         if (pick) {
           const r = await (await import("./booking")).bookConsult(env, m.account, m.contact_id, pick.body.slot, fullName(ct));
@@ -478,6 +485,12 @@ export async function photoReminders(env: Env, max = 4): Promise<Record<string, 
       const due = reminderDue(done, daysBetween(first.sent_at as string, today));
       if (due === "wait") continue;
       const a = r.account, c = credsFor(env, a);
+      // A lead the quote builder is gathering for gets no photo reminder on top (QUOTE_BOT approve or live); once it has
+      // made the draft the reminders stop. A lead the team took over is reminded as usual.
+      const Q = await import("./quotebot");
+      const qbGate = a === "dunzo" && Q.qbActs(Q.qbMode(env)) ? Q.qbBlocksReminder(Q.qbMode(env), a, (await Q.leadFor(env, cid))?.body.status) : null;
+      if (qbGate === "stop") { stopIt(); continue; }
+      if (qbGate === "skip") continue;
       const ct = await getContact(c, cid);
       if (due === "finished") { await alertTeam(env, `${fullName(ct)} has had every photo reminder over three weeks and sent nothing. They are still in New Lead, over to you.`); stopIt(); continue; }
       const tags = lc(ct.tags);
@@ -674,7 +687,7 @@ export async function cleanReminders(env: Env, max = 2, dry = false, now = Date.
  * A customer replied to one of the agents' texts. The team is told straight away. After a quote, an answer is also written:
  * on auto it goes 10 minutes later unless a person answers first. Returns true when this was one of the agents' conversations.
  */
-export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean, opt: { force?: boolean; stored?: boolean } = {}): Promise<boolean> {
+export async function agentInbound(env: Env, a: Account, contactId: string, body: string, dryRun: boolean, opt: { force?: boolean; stored?: boolean; noQb?: boolean } = {}): Promise<boolean> {
   if (AGENT_KEYS.every((k) => agentMode(env, k) === "off")) return false;
   const ours = await sb<{ segment: string | null }[]>(env, "GET", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=eq.sent&sent_at=gte.${new Date(Date.now() - 30 * DAY).toISOString()}&order=sent_at.desc&limit=1&select=segment`);
   const c = credsFor(env, a);
@@ -700,6 +713,13 @@ export async function agentInbound(env: Env, a: Account, contactId: string, body
     if (picks.length) await alertTeam(env, `${fullName(ct)} (${NAME[a]}) picked ${whenPacific(picks[0].body.slot)} with Clark, then wrote again before it was booked: "${body.slice(0, 100)}". Not booked yet, please check.`).catch(() => undefined);
   }
   await sb(env, "PATCH", `messages?contact_id=eq.${enc(contactId)}&campaign=eq.${AGENT_CAMPAIGN}&status=in.(pending_approval,approved)`, { status: "skipped" }, "return=minimal").catch(() => undefined);
+  // A Dunzo lead the quote builder is gathering for: it answers on its next run (approve or live), so no usual answer here.
+  // In preview it only notes the message, writes down what it would have said, and the usual answer still goes.
+  // noQb: the quote builder passed this message back because its step sent nothing, so the usual answer is written.
+  if (a === "dunzo" && !opt.noQb && (await (await import("./quotebot")).qbInbound(env, a, contactId, body).catch(() => false))) {
+    await alertTeam(env, `${fullName(ct)} (${NAME[a]}) wrote: "${body.slice(0, 140)}". The quote builder answers in a few minutes unless one of you does first.`).catch(() => undefined);
+    return true;
+  }
   const seg = ours[0]?.segment ?? "";
   const st = opp?.pipelineStageId ?? "";
   const quoted = /^(followup|requote)/.test(seg) || st === ids.quoteSent;
