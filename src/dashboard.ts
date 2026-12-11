@@ -289,6 +289,7 @@ textarea.big{width:100%;min-height:380px;margin-top:12px;border:1px solid var(--
 .b.in{background:var(--panel);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:5px}
 .b.out{background:var(--me);align-self:flex-end;border-bottom-right-radius:5px}
 .b.hum{background:var(--brand2);align-self:flex-end;border-bottom-right-radius:5px}
+.b.sys{border:1px dashed var(--line);font-size:13px}.b .att{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.b .att img{width:88px;height:88px;object-fit:cover;border-radius:10px;display:block}.b .att a{font-size:12.5px;word-break:break-all}
 .meta{font-size:11.5px;color:var(--mute);margin:-4px 6px 2px}.meta.r{text-align:right;align-self:flex-end}
 .chead{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .facts{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
@@ -511,16 +512,16 @@ function vOverview(p){
    g.appendChild(el('div','pday '+y.state,null,[el('div','d',y.label,[el('em',null,tag)]),n,m]))});pc.appendChild(g)}).catch(function(){})}
  plan();feed();timer=setInterval(function(){if(view==='overview'){feed();plan()}},15000)}
 function rowFor(r,toInbox){var tone=r.status==='handed_off'?'o':(r.stage==='Approved'?'g':(r.stage==='Quote sent'?'b':''));
- var row=el('div','row',null,[el('div','av',who(r)),el('div','grow',null,[el('div','nm',r.name,[]),el('div','sub',(r.lastFrom==='inbound'?'Customer: ':'Bot: ')+r.last)]),
-  el('div',null,null,[el('span','tag '+tone,r.status==='handed_off'?'With the team':r.stage),el('div','sub',ago(r.lastAt))]) ]);
+ var row=el('div','row',null,[el('div','av',who(r)),el('div','grow',null,[el('div','nm',r.name,[]),el('div','sub',(r.lastFrom==='inbound'?'Customer: ':(r.failed?'Failed: ':r.pending?'Waiting to send: ':(r.lastBy?r.lastBy+': ':'Bot: ')))+r.last)]),
+  el('div',null,null,[el('span','tag '+tone,r.status==='handed_off'?'With the team':r.stage),el('div','sub',(r.account==='lights'?'Lights · ':'Dunzo · ')+ago(r.lastAt))]) ]);
  if(r.waiting)row.insertBefore(el('span','dot'),row.firstChild);
  row.onclick=function(){openId=r.contactId;view='inbox';nav();$('title').textContent='Inbox';render()};return row}
 function vInbox(p){
  var wrap=el('div');var chips=el('div','chips');
- [['all','All'],['team','With the team'],['waiting','Customer waiting'],['quote','Quote sent'],['active','Active'],['closed','Closed'],['optout','Opted out']].forEach(function(f){var c=el('button','chip'+(filter===f[0]?' on':''),f[1]);c.onclick=function(){filter=f[0];render()};chips.appendChild(c)});
+ [['all','All'],['team','With the team'],['waiting','Customer waiting'],['quote','Quote sent'],['active','Active'],['agent','Agent texts'],['closed','Closed'],['done','Job done'],['optout','Opted out']].forEach(function(f){var c=el('button','chip'+(filter===f[0]?' on':''),f[1]);c.onclick=function(){filter=f[0];render()};chips.appendChild(c)});
  var split=el('div','split');var list=el('div','card'),lst=el('div','list');list.appendChild(lst);var thread=el('div','card');split.appendChild(list);split.appendChild(thread);wrap.appendChild(chips);wrap.appendChild(split);p.appendChild(wrap);
  thread.appendChild(el('div','empty','Pick a conversation to read it.'));
- api('/admin/dash/inbox'+accQ()).then(function(d){var rows=d.rows.filter(function(r){if(filter==='optout')return r.optedOut;if(r.optedOut)return false;return filter==='all'||(filter==='team'&&r.status==='handed_off')||(filter==='waiting'&&r.waiting)||(filter==='quote'&&(r.stage==='Quote sent'||r.stage==='Approved'))||(filter==='active'&&r.status==='active')||(filter==='closed'&&r.status==='closed')});
+ api('/admin/dash/inbox'+accQ()).then(function(d){var rows=d.rows.filter(function(r){if(filter==='optout')return r.optedOut;if(r.optedOut)return false;if(filter==='done')return !!r.jobDone;if(r.jobDone)return false;return filter==='all'||(filter==='team'&&r.status==='handed_off')||(filter==='waiting'&&r.waiting)||(filter==='quote'&&(r.stage==='Quote sent'||r.stage==='Approved'))||(filter==='active'&&r.status==='active')||(filter==='agent'&&r.status==='agent')||(filter==='closed'&&r.status==='closed')});
   if(!rows.length)lst.appendChild(el('div','empty','No conversations here yet.'));
   rows.forEach(function(r){var x=rowFor(r);x.onclick=function(){openId=r.contactId;openConv(thread)};lst.appendChild(x)});if(openId)openConv(thread)})}
 function openConv(box){box.textContent='';box.appendChild(el('div','empty','Loading...'));
@@ -530,9 +531,12 @@ function openConv(box){box.textContent='';box.appendChild(el('div','empty','Load
   head.appendChild(info);var paused=(c.tags||[]).some(function(t){return t==='bot-paused'||t==='bot-needs-human'});
   var a1=el('button','btn sm',paused?'Resume bot':'Pause bot');a1.onclick=function(){api('/admin/dash/contact-action',{contactId:openId,action:paused?'resume':'pause'}).then(function(){toast(paused?'Bot resumed':'Bot paused for this customer');openConv(box)}).catch(function(e){toast(e.message)})};
   var a2=el('button','btn sm','Mark handled');a2.onclick=function(){api('/admin/dash/contact-action',{contactId:openId,action:'handled'}).then(function(){toast('Marked handled');render()}).catch(function(e){toast(e.message)})};
-  head.appendChild(a1);head.appendChild(a2);box.appendChild(head);
-  var th=el('div','thread');d.messages.forEach(function(m){var out=m.direction==='outbound';var cls='b '+(out?(m.campaign==='human'?'hum':'out'):'in');th.appendChild(el('div',cls,m.body||''));
-   th.appendChild(el('div','meta'+(out?' r':''),(out?(m.campaign==='human'?'You':(m.campaign==='bot'?'Bot':m.campaign==='followup'?'Dash follow up':m.campaign==='thanks'?'Thank you':'Promo')):'Customer')+' · '+ago(m.sent_at||m.created_at)+(m.status==='failed'?' · failed':'')+(m.status==='pending_approval'?' · NOT SENT, waiting for approval':'')+(m.status==='queued_hours'?' · waiting for sending hours':'')))});
+  head.appendChild(a1);if(d.status!=='none')head.appendChild(a2);box.appendChild(head);
+  var th=el('div','thread');if(d.note)th.appendChild(el('div','banner wr',d.note));
+  if(!d.messages.length)th.appendChild(el('div','empty','No messages yet.'));
+  d.messages.forEach(function(m){var out=m.direction==='outbound';var cls='b '+(out?(m.label==='You'||m.label==='Team'?'hum':'out'):'in')+(m.kind==='call'||m.kind==='email'?' sys':'');var bb=el('div',cls,m.body||'');
+   if(m.attachments&&m.attachments.length){var at=el('div','att');m.attachments.forEach(function(u){var a=el('a');a.href=u;a.target='_blank';a.rel='noopener noreferrer';if(/\.(jpe?g|png|gif|webp|heic)(\?|$)/i.test(u)){var im=el('img');im.src=u;im.alt='Photo';im.loading='lazy';a.appendChild(im)}else a.textContent='Attachment';at.appendChild(a)});bb.appendChild(at)}
+   th.appendChild(bb);var when=m.at||m.sent_at||m.created_at;var mt=el('div','meta'+(out?' r':''),(m.label||(out?'Bot':'Customer'))+' · '+ago(when)+(m.status==='failed'?' · failed':'')+(m.status==='pending_approval'?' · NOT SENT, waiting for approval':'')+(m.status==='approved'||m.status==='sending'?' · approved, about to send':'')+(m.status==='queued_hours'?' · waiting for sending hours':''));mt.title=new Date(when).toLocaleString('en-US',{timeZone:'America/Los_Angeles'})+' Pacific';th.appendChild(mt)});
   if(d.background)th.appendChild(el('div','meta','Background the bot has: '+d.background.slice(0,400)));
   box.appendChild(th);setTimeout(function(){th.scrollTop=th.scrollHeight},30);
   var ta=el('textarea');ta.placeholder='Reply as the team (pauses the bot for this customer)';var send=el('button','btn pri','Send');

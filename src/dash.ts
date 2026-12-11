@@ -12,8 +12,10 @@ import { DASH_CAMPAIGN, writeFollowUp } from "./chaser";
 import { runAgent } from "./agents";
 import { systemPrompt, type BotFacts } from "./bot";
 import { sb, sbAll } from "./db";
+import { AGENT_CAMPAIGNS, agentStage, botLabel, mergeThread, ourThread, type OurMsg } from "./inboxthread";
+import { thread } from "./agentlive";
 import { WORKFLOWS } from "./workflows";
-import { addTags, credsFor, getContact, getPipelines, removeTags, sendSms, upsertByPhone } from "./ghl";
+import { addTags, credsFor, getContact, getPipelines, removeTags, sendSms, upsertByPhone, type GhlContactFull } from "./ghl";
 import { gql } from "./jobber";
 import { BUSINESS_KNOWLEDGE } from "./knowledge";
 import { isSmsDnd, normalizePhone } from "./safety";
@@ -21,7 +23,7 @@ import { effectiveValues, loadSettings, SETTINGS, saveSetting, validSetting } fr
 import type { Account, Env } from "./types";
 
 type Conv = { contact_id: string; account: Account; status: string; facts: (BotFacts & { lastAlertAt?: number; approvedAt?: string }) | null; updated_at: string };
-type Msg = { contact_id: string; direction: "inbound" | "outbound"; status: string; campaign: string; body: string | null; created_at: string; sent_at?: string | null; contact_name?: string | null };
+type Msg = { contact_id: string; direction: "inbound" | "outbound"; status: string; campaign: string; body: string | null; created_at: string; sent_at?: string | null; contact_name?: string | null; account?: Account | null; segment?: string | null; phone_e164?: string | null };
 
 type AgentRow = { id: string; status: string; instructions: string; dials: Dials | null; note: string | null; created_at: string; published_at: string | null };
 
@@ -40,15 +42,22 @@ export function stageOf(c: Pick<Conv, "status" | "facts">): string {
   return "Just started";
 }
 
-export interface InboxRow { contactId: string; name: string; account: Account; status: string; stage: string; waiting: boolean; last: string; lastAt: string; lastFrom: "inbound" | "outbound" }
+export interface InboxRow { contactId: string; name: string; account: Account; status: string; stage: string; waiting: boolean; last: string; lastAt: string; lastFrom: "inbound" | "outbound"; lastBy?: string; pending?: boolean; failed?: boolean; phone?: string | null; jobDone?: boolean }
 
-/** Joins conversations with their latest message. Pure, so it can be tested. */
-export function buildInbox(convs: Conv[], msgs: Msg[]): InboxRow[] {
+/** Our texts that have not gone yet (a failed one is shown as failed, not as waiting). */
+const NOT_SENT = new Set(["pending_approval", "approved", "sending", "queued_hours"]);
+
+/**
+ * Joins conversations with their latest message, and adds everyone the other agents have texted or queued a text
+ * for (photo requests, quote follow ups, thank yous, Quote draft and the rest), who have no conversation row.
+ * Pure, so it can be tested.
+ */
+export function buildInbox(convs: Conv[], msgs: Msg[], agentMsgs: Msg[] = []): InboxRow[] {
   const latest = new Map<string, Msg>();
   // A promo is drafted days before it is sent, so go by when it actually went out.
   const at = (m: Msg) => m.sent_at ?? m.created_at;
   for (const m of msgs) { const cur = latest.get(m.contact_id); if (!cur || at(m) > at(cur)) latest.set(m.contact_id, m); }
-  return convs.filter((c) => latest.has(c.contact_id)).map((c) => {
+  const rows: InboxRow[] = convs.filter((c) => latest.has(c.contact_id)).map((c) => {
     const m = latest.get(c.contact_id);
     const waiting = !!m && m.direction === "inbound" && c.status !== "closed";
     return {
@@ -61,8 +70,71 @@ export function buildInbox(convs: Conv[], msgs: Msg[]): InboxRow[] {
       last: (m?.body ?? "").slice(0, 140),
       lastAt: (m ? at(m) : null) ?? c.updated_at,
       lastFrom: m?.direction ?? "outbound",
+      lastBy: m ? (m.direction === "inbound" ? "Customer" : botLabel(m)) : undefined,
     };
-  }).sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+  });
+  // Everyone else the agents have texted: no conversation row, so Gus is not on them.
+  const talked = new Set(convs.map((c) => c.contact_id));
+  const byContact = new Map<string, Msg[]>();
+  for (const m of agentMsgs) {
+    if (talked.has(m.contact_id) || !AGENT_CAMPAIGNS.includes(m.campaign)) continue;
+    const l = byContact.get(m.contact_id) ?? [];
+    l.push(m);
+    byContact.set(m.contact_id, l);
+  }
+  for (const [id, own] of byContact) {
+    // Their other texts (a promo, a reply, a text from the dashboard) count for what came last.
+    const all = [...own, ...msgs.filter((m) => m.contact_id === id)];
+    const last = all.reduce((a, b) => (at(b) > at(a) ? b : a));
+    const lastAgent = own.filter((m) => m.direction === "outbound").reduce<Msg | undefined>((a, b) => (!a || at(b) > at(a) ? b : a), undefined);
+    const account = (own.find((m) => m.account)?.account ?? all.find((m) => m.account)?.account ?? "dunzo") as Account;
+    rows.push({
+      contactId: id,
+      name: (all.find((m) => m.contact_name)?.contact_name ?? "").split(" ")[0] || "Customer",
+      account,
+      status: "agent",
+      stage: agentStage(lastAgent),
+      waiting: last.direction === "inbound",
+      last: (last.body ?? "").slice(0, 140),
+      lastAt: at(last),
+      lastFrom: last.direction,
+      lastBy: last.direction === "inbound" ? "Customer" : botLabel(last),
+      pending: last.direction === "outbound" && NOT_SENT.has(last.status),
+      failed: last.direction === "outbound" && last.status === "failed",
+    });
+  }
+  // Their phone, from any of our texts, so a job closed in Jobber can be matched to them.
+  const phones = new Map<string, string>();
+  for (const m of [...msgs, ...agentMsgs]) if (m.phone_e164 && !phones.has(m.contact_id)) phones.set(m.contact_id, m.phone_e164);
+  for (const r of rows) r.phone = phones.get(r.contactId) ?? null;
+  return rows.sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+}
+
+const last10 = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-10);
+/** Texts the closed job itself sets off (the report card checkup, the photo report): they still count as done. */
+const AFTER_JOB = new Set(["Check up", "Report"]);
+const AFTER_JOB_MS = 7 * 86_400_000;
+/**
+ * Marks the conversations whose customer has had a job closed in Jobber since (owner, 2026-12-11: once the job is
+ * closed, take the conversation off the Inbox). Only the app's list changes: nothing in GoHighLevel is touched. Any
+ * text after the close, from the customer or from us (a repeat quote, a clean reminder, a follow up on a new quote),
+ * brings the conversation back, except the checkup or report the job close itself sends within a week. Pure.
+ */
+export function markJobDone(rows: InboxRow[], done: { account: string; phone: string | null; at: string | null }[]): InboxRow[] {
+  const closed = new Map<string, string>();
+  for (const d of done) {
+    const k = last10(d.phone);
+    if (k.length < 10 || !d.at) continue;
+    const key = d.account + ":" + k;
+    if (!closed.has(key) || d.at > closed.get(key)!) closed.set(key, d.at);
+  }
+  return rows.map((r) => {
+    const at = closed.get(r.account + ":" + last10(r.phone));
+    if (!at) return r;
+    const since = Date.parse(r.lastAt) - Date.parse(at);
+    const afterJob = r.lastFrom === "outbound" && AFTER_JOB.has(r.lastBy ?? "") && since < AFTER_JOB_MS;
+    return !(since > 0) || afterJob ? { ...r, jobDone: true } : r;
+  });
 }
 
 export const MATES = [
@@ -128,6 +200,27 @@ const SAFETY_RULES = [
   "The house voice: every agent talks like a mate, names what the customer shared, takes their side, and offers a phone call to anyone who finds texting or apps hard.",
 ];
 
+/** The account of the latest of our own texts for this contact, or null. */
+async function lastAccount(env: Env, contactId: string): Promise<Account | null> {
+  const r = await sb<{ account: Account | null }[]>(env, "GET", `messages?contact_id=eq.${encodeURIComponent(contactId)}&account=not.is.null&order=created_at.desc&limit=1&select=account`).catch(() => []);
+  return r[0]?.account ?? null;
+}
+
+/**
+ * Which company's GoHighLevel a contact lives in: the conversation row's account, else our texts' account, else
+ * whichever of Dunzo and Santa's Lights finds the contact. Returns the contact too when it was read.
+ */
+export async function contactAccount(env: Env, contactId: string, convAccount: Account | null, msgAccount: Account | null): Promise<{ account: Account; contact: GhlContactFull | null }> {
+  const tries: Account[] = [];
+  for (const a of [convAccount, msgAccount, "dunzo", "lights"] as (Account | null)[]) if ((a === "dunzo" || a === "lights") && !tries.includes(a)) tries.push(a);
+  for (const a of tries) {
+    try { return { account: a, contact: await getContact(credsFor(env, a), contactId) }; } catch { /* try the other company */ }
+    // A known account is kept even when the read failed, so the page still shows our own texts for it.
+    if (a === convAccount || a === msgAccount) return { account: a, contact: null };
+  }
+  return { account: tries[0], contact: null };
+}
+
 /** All the dashboard's data and actions. Returns null when the path is not a dashboard path. */
 export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env = env): Promise<Response | null> {
   const p = url.pathname;
@@ -169,29 +262,44 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
 
     if (p === "/admin/dash/inbox") {
-      const [convs, msgs] = await Promise.all([
+      const [convs, msgs, agentMsgs] = await Promise.all([
         sb<Conv[]>(env, "GET", "conversations?select=contact_id,account,status,facts,updated_at&order=updated_at.desc&limit=300" + af),
-        sb<Msg[]>(env, "GET", "messages?status=in.(sent,received,queued_hours)&direction=in.(inbound,outbound)&order=created_at.desc&limit=900&select=contact_id,direction,status,campaign,body,created_at,sent_at,contact_name" + af),
+        sb<Msg[]>(env, "GET", "messages?status=in.(sent,received,queued_hours)&direction=in.(inbound,outbound)&order=created_at.desc&limit=900&select=contact_id,direction,status,campaign,body,created_at,sent_at,contact_name,account,segment,phone_e164" + af),
+        // Everyone the other agents have texted or queued a text for. The latest 900 rows, so the list stays one read.
+        sb<Msg[]>(env, "GET", `messages?campaign=in.(${AGENT_CAMPAIGNS.join(",")})&status=in.(pending_approval,approved,sending,sent,received,queued_hours,failed)&direction=in.(inbound,outbound)&order=created_at.desc&limit=900&select=contact_id,direction,status,campaign,body,created_at,sent_at,contact_name,account,segment,phone_e164${af}`).catch(() => [] as Msg[]),
       ]);
       const opted = new Set((await sbAll<{ contact_id: string }>(env, "optouts?select=contact_id&order=contact_id.asc").catch(() => [])).map((o) => o.contact_id));
-      return json({ rows: buildInbox(convs, msgs).map((r) => ({ ...r, optedOut: opted.has(r.contactId) })) });
+      // Jobs closed in Jobber in the last 6 months, as the flow watcher saw them (it reads Jobber whether or not the flow is live).
+      const since = new Date(Date.now() - 183 * 86_400_000).toISOString();
+      const done = await sbAll<{ account: string; phone: string | null; at: string | null }>(env, `flow_runs?flow=eq.job_completed&created_at=gte.${since}&select=account,phone:plan->data->person->>phone,at:plan->data->>completedAt&order=id.asc`).catch(() => []);
+      return json({ rows: markJobDone(buildInbox(convs, msgs, agentMsgs), done).map((r) => ({ ...r, optedOut: opted.has(r.contactId) })) });
     }
 
     if (p === "/admin/dash/conversation") {
       const id = url.searchParams.get("contactId") ?? "";
+      if (!id) return json({ error: "contactId needed" }, 400);
       const [msgs, [conv]] = await Promise.all([
-        sb<Msg[]>(env, "GET", `messages?contact_id=eq.${enc(id)}&status=in.(sent,received,queued_hours,pending_approval,failed)&order=created_at.asc&limit=120&select=contact_id,direction,status,campaign,body,created_at,sent_at`),
+        sb<OurMsg[]>(env, "GET", `messages?contact_id=eq.${enc(id)}&status=in.(sent,received,sending,approved,queued_hours,pending_approval,failed)&order=created_at.desc&limit=300&select=contact_id,direction,status,campaign,body,created_at,sent_at,segment,account`),
         sb<Conv[]>(env, "GET", `conversations?contact_id=eq.${enc(id)}&select=contact_id,account,status,facts,updated_at&limit=1`),
       ]);
-      const account: Account = conv?.account ?? "dunzo";
+      msgs.reverse();
+      const found = await contactAccount(env, id, conv?.account ?? null, msgs.find((m) => m.account)?.account ?? null);
+      const account: Account = found.account;
       let contact: Record<string, unknown> = {};
+      const c = found.contact;
+      if (c) contact = { name: [c.firstName, c.lastName].filter(Boolean).join(" "), phone: c.phone, email: c.email, tags: c.tags ?? [], dnd: isSmsDnd(c), owner: c.assignedTo ?? null };
+      // The whole conversation from GoHighLevel (up to 300 messages), with our own texts it does not have yet.
+      let messages = ourThread(msgs), note: string | null = null;
       try {
-        const c = await getContact(credsFor(env, account), id);
-        contact = { name: [c.firstName, c.lastName].filter(Boolean).join(" "), phone: c.phone, email: c.email, tags: c.tags ?? [], dnd: isSmsDnd(c), owner: c.assignedTo ?? null };
-      } catch { /* the chat still shows without the contact card */ }
+        if (!found.contact) throw new Error("contact not found");
+        const th = await thread(credsFor(env, account), id, { limit: 100, pages: 3 });
+        messages = mergeThread(th, msgs);
+      } catch {
+        note = "GoHighLevel could not be read just now, so this shows only the texts the app sent and stored.";
+      }
       const f = conv?.facts ?? {};
       return json({
-        account, status: conv?.status ?? "none", stage: conv ? stageOf(conv) : "No conversation", contact, messages: msgs,
+        account, status: conv?.status ?? "none", stage: conv ? stageOf(conv) : agentStage([...msgs].reverse().find((m) => m.direction === "outbound" && AGENT_CAMPAIGNS.includes(m.campaign))) , contact, messages, note,
         known: { homeSize: f.stories ? f.stories + " story" : null, address: f.address ? [f.address.street1, f.address.city].filter(Boolean).join(", ") : null, email: f.email ?? null, quoteNumber: f.quoteNumber ?? null },
         background: f.profile ?? null,
       });
@@ -201,11 +309,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const b = (await req.json()) as { contactId?: string; action?: string };
       if (!b.contactId) return json({ error: "contactId needed" }, 400);
       const [conv] = await sb<Conv[]>(env, "GET", `conversations?contact_id=eq.${enc(b.contactId)}&select=contact_id,account,status,facts,updated_at&limit=1`);
-      const creds = credsFor(env, conv?.account ?? "dunzo");
+      const { account } = await contactAccount(env, b.contactId, conv?.account ?? null, await lastAccount(env, b.contactId));
+      const creds = credsFor(env, account);
       const setStatus = (status: string) => sb(env, "PATCH", `conversations?contact_id=eq.${enc(b.contactId!)}`, { status, updated_at: new Date().toISOString() }, "return=minimal");
       if (b.action === "pause") { await addTags(creds, b.contactId, ["bot-paused"]); return json({ ok: true }); }
-      if (b.action === "resume") { await removeTags(creds, b.contactId, ["bot-paused", "bot-needs-human"]).catch(() => undefined); await setStatus("active"); return json({ ok: true }); }
-      if (b.action === "handled") { await setStatus("closed"); return json({ ok: true }); }
+      if (b.action === "resume") { await removeTags(creds, b.contactId, ["bot-paused", "bot-needs-human"]).catch(() => undefined); if (conv) await setStatus("active"); return json({ ok: true }); }
+      if (b.action === "handled") {
+        if (!conv) return json({ error: "Only Gus's promo conversations can be marked handled. Reply or pause the bots instead." }, 400);
+        await setStatus("closed"); return json({ ok: true });
+      }
       return json({ error: "unknown action" }, 400);
     }
 
@@ -214,10 +326,15 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       const message = (b.message ?? "").trim();
       if (!b.contactId || !message || message.length > 600) return json({ error: "A contact and a message under 600 characters are needed" }, 400);
       const [conv] = await sb<Conv[]>(env, "GET", `conversations?contact_id=eq.${enc(b.contactId)}&select=contact_id,account,status,facts,updated_at&limit=1`);
-      const account: Account = conv?.account ?? "dunzo";
+      const found = await contactAccount(env, b.contactId, conv?.account ?? null, await lastAccount(env, b.contactId));
+      const account: Account = found.account;
       const creds = credsFor(env, account);
-      const c = await getContact(creds, b.contactId);
+      const c = found.contact ?? (await getContact(creds, b.contactId));
       if (isSmsDnd(c)) return json({ error: "That customer opted out of texts. Not sending." }, 409);
+      const out = await sb<{ contact_id: string }[]>(env, "GET", `optouts?contact_id=eq.${enc(b.contactId)}&select=contact_id&limit=1`).catch(() => null);
+      // STOP comes first: if the opt out list cannot be read, nothing is sent.
+      if (!out) return json({ error: "Could not check the opt out list. Not sending, try again in a minute." }, 503);
+      if (out.length) return json({ error: "That customer opted out of texts. Not sending." }, 409);
       await sendSms(creds, b.contactId, message);
       await sb(env, "POST", "messages", { account, contact_id: b.contactId, direction: "outbound", body: message, status: "sent", campaign: b.keepBot ? "bot" : "human", sent_at: new Date().toISOString() }, "return=minimal");
       // A nudge sent on the bot's behalf: the bot keeps the conversation, so it answers their reply.

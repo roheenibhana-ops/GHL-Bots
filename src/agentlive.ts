@@ -61,14 +61,27 @@ export const isPromo = (env: Env, tags: string[]) => tags.includes("winter promo
 const fullName = (ct: GhlContactFull) => [ct.firstName, ct.lastName].filter(Boolean).join(" ") || "A customer";
 
 // ---------- Reading the conversation ----------
-export type TMsg = { direction?: string; body?: string; dateAdded?: string; attachments?: unknown[]; messageType?: string; source?: string; userId?: string };
-/** The contact's GoHighLevel conversation, oldest first: every text, email and call, from anyone. */
-export async function thread(c: GhlCreds, contactId: string): Promise<TMsg[]> {
+export type TMsg = { id?: string; direction?: string; body?: string; dateAdded?: string; attachments?: unknown[]; messageType?: string; source?: string; userId?: string; status?: string; meta?: Record<string, unknown> };
+/**
+ * The contact's GoHighLevel conversation, oldest first: every text, email and call, from anyone.
+ * The agents read the latest 40 (the default). The dashboard asks for more, a page at a time.
+ */
+export async function thread(c: GhlCreds, contactId: string, opts: { limit?: number; pages?: number } = {}): Promise<TMsg[]> {
+  const limit = opts.limit ?? 40, pages = Math.max(1, opts.pages ?? 1);
   const s = await ghlRaw<{ conversations?: { id: string }[] }>(c, "GET", `/conversations/search?locationId=${c.locationId}&contactId=${contactId}&limit=1`);
   const id = s.conversations?.[0]?.id;
   if (!id) return [];
-  const d = await ghlRaw<{ messages?: { messages?: TMsg[] } }>(c, "GET", `/conversations/${id}/messages?limit=40`);
-  return (d.messages?.messages ?? []).filter((m) => m.direction === "inbound" || m.direction === "outbound").sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
+  const all: TMsg[] = [];
+  let after = "";
+  for (let i = 0; i < pages; i++) {
+    const d = await ghlRaw<{ messages?: { messages?: TMsg[]; nextPage?: boolean; lastMessageId?: string } }>(c, "GET", `/conversations/${id}/messages?limit=${limit}${after ? `&lastMessageId=${encodeURIComponent(after)}` : ""}`);
+    const got = d.messages?.messages ?? [];
+    all.push(...got);
+    const next = d.messages?.lastMessageId ?? got.at(-1)?.id;
+    if (!d.messages?.nextPage || !next || next === after || got.length < limit) break;
+    after = next;
+  }
+  return all.filter((m) => m.direction === "inbound" || m.direction === "outbound").sort((x, y) => String(x.dateAdded ?? "").localeCompare(String(y.dateAdded ?? "")));
 }
 export const at = (m: TMsg) => Date.parse(m.dateAdded ?? "") || 0;
 export const lines = (th: TMsg[]) => th.filter((m) => (m.body ?? "").trim()).slice(-30).map((m) => `${m.direction === "inbound" ? "CUSTOMER" : "US"}: ${(m.body ?? "").replace(/https?:\/\/\S+/g, "[link]").slice(0, 260)}`);
