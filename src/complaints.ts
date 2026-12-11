@@ -106,18 +106,18 @@ export function callBlocks(calls: QuoCall[]): { text: string; refs: Record<strin
 }
 
 /** Groups findings into one line per customer: the worst grade, the newest first, every issue kept. Pure. */
-export function byCustomer(rows: Finding[]): (Finding & { issues: Finding[] })[] {
+export function byCustomer(rows: Finding[]): (Finding & { ck: string; issues: Finding[] })[] {
   const order = (g: Grade) => GRADES.indexOf(g);
   const keyOf = (f: Finding) => (digits(f.phone) ? "p" + digits(f.phone) : f.ghlId ? "g" + f.ghlId : "n" + (f.name ?? f.key).toLowerCase().replace(/\s+/g, " "));
   const m = new Map<string, Finding[]>();
   for (const f of rows) m.set(keyOf(f), [...(m.get(keyOf(f)) ?? []), f]);
-  const out = [...m.values()].map((list) => {
+  const out = [...m.entries()].map(([ck, list]) => {
     const sorted = [...list].sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
     const worst = [...list].sort((a, b) => order(b.grade) - order(a.grade))[0];
     const name = list.find((f) => f.name)?.name;
     const company = list.find((f) => f.company !== "unknown")?.company ?? "unknown";
     const phone = list.find((f) => f.phone)?.phone;
-    return { ...worst, name, company, phone, open: list.some((f) => f.open), when: sorted[0].when, issues: sorted };
+    return { ...worst, ck, name, company, phone, open: list.some((f) => f.open), when: sorted[0].when, issues: sorted };
   });
   return out.sort((a, b) => order(b.grade) - order(a.grade) || Number(b.open) - Number(a.open) || (b.when ?? "").localeCompare(a.when ?? ""));
 }
@@ -224,11 +224,29 @@ export async function complaintsStep(env: Env): Promise<{ done: boolean; read: n
   return { done: !!st.finishedAt, read: st.read, found: st.found, where };
 }
 
+// What the team has done for each customer, ticked on the page: Clark called, the problem fixed, the gesture done.
+export type Mark = { called?: boolean; fixed?: boolean; gesture?: boolean; at?: string };
+export const MARKS = ["called", "fixed", "gesture"] as const;
+async function marksRow(env: Env) {
+  const [r] = await sb<{ id: number; body: Record<string, Mark> }[]>(env, "GET", "library?kind=eq.cmpaction&select=id,body&order=id.desc&limit=1");
+  return r ?? null;
+}
+export async function complaintsMark(env: Env, ck: string, field: string, value: boolean): Promise<Mark> {
+  if (!ck || !(MARKS as readonly string[]).includes(field)) throw new Error("unknown mark");
+  const r = await marksRow(env);
+  const body = r?.body ?? {};
+  body[ck] = { ...body[ck], [field]: value, at: new Date().toISOString() };
+  if (r) await sb(env, "PATCH", `library?id=eq.${r.id}`, { body }, "return=minimal");
+  else await sb(env, "POST", "library", { company: "all", kind: "cmpaction", body }, "return=minimal");
+  return body[ck];
+}
+
 /** The list for the dashboard: one line per customer, worst first. */
 export async function complaintsList(env: Env, co = "all") {
   const [st] = await sb<{ body: ScanState }[]>(env, "GET", "library?kind=eq.cmpstate&select=body&order=id.desc&limit=1");
   const rows = (await sbAll<{ body: Finding }>(env, "library?kind=eq.complaint&select=body&order=id.asc")).map((r) => r.body);
-  const list = byCustomer(rows).filter((x) => co === "all" || x.company === co || x.company === "unknown");
+  const marks = (await marksRow(env))?.body ?? {};
+  const list = byCustomer(rows).filter((x) => co === "all" || x.company === co || x.company === "unknown").map((x) => ({ ...x, mark: marks[x.ck] ?? {} }));
   const s = st?.body;
   return {
     scan: s ? { startedAt: s.startedAt, finishedAt: s.finishedAt ?? null, texts: s.msgSeen, calls: s.callsSeen, ghl: (s.ghl.dunzo?.seen ?? 0) + (s.ghl.lights?.seen ?? 0), read: s.read } : null,

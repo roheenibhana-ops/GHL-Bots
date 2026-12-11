@@ -368,6 +368,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/unhappy") return json(await C.complaintsList(env, url.searchParams.get("co") ?? "all"));
         if (p === "/admin/dash/unhappy-start" && req.method === "POST") return json(await C.complaintsStart(env).then((s) => ({ startedAt: s.startedAt })));
         if (p === "/admin/dash/unhappy-step" && req.method === "POST") return json(await C.complaintsStep(env));
+        if (p === "/admin/dash/unhappy-mark" && req.method === "POST") { const b = await req.json() as { ck?: string; field?: string; value?: boolean }; return json(await C.complaintsMark(env, b.ck ?? "", b.field ?? "", b.value === true)); }
       } catch (e) { return json({ error: (e as Error).message.slice(0, 300) }, 502); }
     }
     if (p.startsWith("/admin/dash/calls")) {

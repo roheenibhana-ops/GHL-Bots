@@ -251,6 +251,7 @@ textarea.big{width:100%;min-height:380px;margin-top:12px;border:1px solid var(--
 .av{width:38px;height:38px;border-radius:50%;background:var(--brand2);color:var(--brand);display:grid;place-items:center;font-weight:700;flex:none}
 .grow{flex:1;min-width:0}.nm{font-weight:650}.sub{color:var(--mute);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cg-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.cg-nav .dt{font-weight:800;font-size:17px;margin:0 6px}.cg-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:14px}.cg-k{background:var(--bg);border-radius:14px;padding:12px 8px;text-align:center}.cg-k .n{font-size:28px;font-weight:800;line-height:1.1}.cg-k .l{font-size:12px;color:var(--mute);margin-top:3px}.cg-k.bad{background:var(--bad2)}.cg-k.bad .n{color:var(--bad)}.cg-k.good{background:var(--brand2)}.cg-k.good .n{color:var(--brand)}.cg-k.mid{background:var(--warn2)}.cg-k.mid .n{color:var(--warn)}
+.uh-t{width:100%;border-collapse:collapse;font-size:14px}.uh-t th{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}.uh-t td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}.uh-t td.c{text-align:center}.uh-t td.uh-w{min-width:220px;max-width:420px}.uh-r{cursor:pointer}.uh-d td{background:var(--bg);white-space:normal}.uh-x{width:34px;height:34px;border-radius:10px;border:0;font-size:18px;font-weight:800;cursor:pointer}.uh-x.y{background:var(--brand2);color:var(--brand)}.uh-x.n{background:var(--bad2);color:var(--bad)}.cg-g.sm{width:36px;height:36px;font-size:17px;border-radius:10px}
 .cg-g{width:54px;height:54px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:24px;flex:none;line-height:1;background:var(--bg);color:var(--mute)}.cg-g small{font-size:11px;font-weight:600;margin-top:2px}.cg-g.A,.cg-g.B{background:var(--brand2);color:var(--brand)}.cg-g.C{background:var(--warn2);color:var(--warn)}.cg-g.D,.cg-g.F{background:var(--bad2);color:var(--bad)}.cg-g.x{font-size:20px}
 .cg-row{align-items:flex-start}.cg-row .nm{white-space:normal}.cg-row .sub{white-space:normal}.cg-dots{display:flex;gap:4px;flex-wrap:wrap;margin-top:7px}.cg-d{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mute)}.cg-d.hit{background:var(--brand2);color:var(--brand)}.cg-d.partial{background:var(--warn2);color:var(--warn)}.cg-d.miss{background:var(--bad2);color:var(--bad)}
 .cg-x{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:14px;padding:4px 4px 18px;border-bottom:1px solid var(--line)}.cg-t{border:1px solid var(--line);border-radius:14px;overflow:hidden}.cg-th,.cg-tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cg-th>div{padding:8px 12px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);background:var(--bg)}.cg-sh{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;padding:8px 12px;font-weight:700;border-top:1px solid var(--line)}.cg-sh.hit{background:var(--brand2);color:var(--brand)}.cg-sh.partial{background:var(--warn2);color:var(--warn)}.cg-sh.miss{background:var(--bad2);color:var(--bad)}.cg-sh.na{background:var(--bg);color:var(--mute)}.cg-tr>div{padding:9px 12px;font-size:13.5px;white-space:pre-line;line-height:1.45}.cg-tr>div:first-child{color:var(--mute);border-right:1px solid var(--line)}
@@ -1054,6 +1055,7 @@ function tdRender(mo,d,o){
   }
   show(TDS[o.key]);
 }
+var UHF='open';
 function vUnhappy(p){
  var c=el('div','card ops');p.appendChild(c);var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
  api('/admin/dash/unhappy?co='+ACC).then(function(d){mo.textContent='';if(d.error){mo.appendChild(el('div','empty',d.error));return}
@@ -1068,14 +1070,26 @@ function vUnhappy(p){
   mo.appendChild(el('div','cg-nav',null,[go,sc&&!sc.finishedAt?cont:null]));
   var k=el('div','cg-kpis');['A','B','C','D','F'].forEach(function(g){k.appendChild(el('div','cg-k '+(g==='A'||g==='B'?'good':g==='C'?'mid':'bad'),null,[el('div','n',String(d.counts[g]||0)),el('div','l','Grade '+g)]))});mo.appendChild(k);
   if(!d.customers.length){mo.appendChild(el('div','empty',sc?'No unhappy customers found yet.':'Press the button to read the conversations.'));return}
-  d.customers.forEach(function(x){
-   var who=x.name||x.phone||'Unknown customer';var co=x.company==='dunzo'?'Dunzo Gutters':x.company==='lights'?'Santa’s Lights':'Company not clear';
-   var row=el('div','row cg-row',null,[el('div','cg-g '+x.grade,x.grade),el('div','grow',null,[el('div','nm',who),el('div','sub',co+(x.phone&&x.name?' · '+x.phone:'')+(x.when?' · '+x.when:'')+' · from '+(x.source==='ghl'?'GoHighLevel':x.source==='calls'?'a Quo call':'Quo texts'))]),el('div','ctags',null,[x.open?el('span','tag r','Not put right'):el('span','tag g','Sorted')])]);row.style.cursor='default';mo.appendChild(row);
-   var b=el('div');b.style.margin='0 0 18px 66px';b.style.whiteSpace='normal';
-   b.appendChild(el('div',null,'What happened: '+x.what));b.appendChild(el('div','sub','Where it stands: '+x.how));if(x.quote){var q=el('div','sub','“'+x.quote+'”');q.style.fontStyle='italic';b.appendChild(q)}
-   if(x.fix&&x.fix.length){var h=el('div',null,'Make it right');h.style.fontWeight='700';h.style.marginTop='6px';b.appendChild(h);var ul=el('ul');ul.style.margin='4px 0 0 18px';x.fix.forEach(function(f){ul.appendChild(el('li',null,f))});b.appendChild(ul)}
-   if(x.issues.length>1){var more=el('div','sub','Earlier: '+x.issues.slice(1).map(function(i){return (i.when?i.when+' ':'')+i.grade+', '+i.what}).join('; '));more.style.marginTop='6px';b.appendChild(more)}
-   mo.appendChild(b)})
+  var fl=el('div','cg-nav');[['open','Not put right'],['bad','D and F'],['all','Everyone']].forEach(function(f){var bt=el('button','btn sm'+(UHF===f[0]?' pri':''),f[1]);bt.onclick=function(){UHF=f[0];render()};fl.appendChild(bt)});mo.appendChild(fl);
+  var done=function(x){var m=x.mark||{};return m.fixed===true||(m.fixed===undefined&&!x.open)};
+  var list=d.customers.filter(function(x){return UHF==='all'?true:UHF==='bad'?(x.grade==='D'||x.grade==='F'):!done(x)});
+  mo.appendChild(el('div','sub',list.length+' of '+d.customers.length+' customers. Tap a tick or cross to change it. Tap a name to see what happened and how to make it right.'));
+  var tw=el('div','sb-tw'),t=el('table','uh-t');tw.appendChild(t);mo.appendChild(tw);
+  var hd=el('tr');['Grade','Customer','What happened','Clark called','Problem fixed','Gesture done'].forEach(function(h){hd.appendChild(el('th',null,h))});var th=el('thead');th.appendChild(hd);t.appendChild(th);var tb=el('tbody');t.appendChild(tb);
+  function tick(x,field,on){var b=el('button','uh-x '+(on?'y':'n'),on?'✓':'✗');b.title=on?'Done. Tap to undo':'Not yet. Tap when done';b.onclick=function(ev){ev.stopPropagation();var v=!on;b.disabled=true;api('/admin/dash/unhappy-mark',{ck:x.ck,field:field,value:v}).then(function(m){x.mark=m;on=v;b.className='uh-x '+(v?'y':'n');b.textContent=v?'✓':'✗';b.disabled=false}).catch(function(){b.disabled=false})};return b}
+  list.forEach(function(x){var m=x.mark||{};
+   var who=x.name||x.phone||'Unknown customer';var co=x.company==='dunzo'?'Dunzo':x.company==='lights'?'Santa’s Lights':'Not clear';
+   var tr=el('tr','uh-r');var g=el('td');g.appendChild(el('span','cg-g sm '+x.grade,x.grade));tr.appendChild(g);
+   var c1=el('td');c1.appendChild(el('div','nm',who));c1.appendChild(el('div','sub',co+(x.when?' · '+x.when:'')));tr.appendChild(c1);
+   tr.appendChild(el('td','uh-w',x.what));
+   [['called',!!m.called],['fixed',done(x)],['gesture',!!m.gesture]].forEach(function(f){var td=el('td','c');td.appendChild(tick(x,f[0],f[1]));tr.appendChild(td)});
+   tb.appendChild(tr);
+   var dr=el('tr','uh-d');dr.hidden=true;var dc=el('td');dc.colSpan=6;dr.appendChild(dc);tb.appendChild(dr);
+   dc.appendChild(el('div',null,'Where it stands: '+x.how));if(x.quote){var q=el('div','sub','“'+x.quote+'”');q.style.fontStyle='italic';dc.appendChild(q)}
+   if(x.phone)dc.appendChild(el('div','sub',x.phone+' · from '+(x.source==='ghl'?'GoHighLevel':x.source==='calls'?'a Quo call':'Quo texts')));
+   if(x.fix&&x.fix.length){var h=el('div',null,'Make it right');h.style.fontWeight='700';h.style.marginTop='8px';dc.appendChild(h);var ul=el('ul');ul.style.margin='4px 0 0 18px';x.fix.forEach(function(f){ul.appendChild(el('li',null,f))});dc.appendChild(ul)}
+   if(x.issues.length>1){var more=el('div','sub','Earlier: '+x.issues.slice(1).map(function(i){return (i.when?i.when+' ':'')+i.grade+', '+i.what}).join('; '));more.style.marginTop='6px';dc.appendChild(more)}
+   tr.onclick=function(){dr.hidden=!dr.hidden}})
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty','Could not load: '+e.message))})}
 function vCalls(p){
  var c=el('div','card ops');p.appendChild(c);var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Loading...'));
