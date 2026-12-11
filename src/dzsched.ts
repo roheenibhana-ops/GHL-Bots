@@ -37,7 +37,9 @@ const hm = (v: string | undefined, d: number) => { const m = /^(\d{1,2}):(\d{2})
 export type Rules = { startMin: number; endMin: number; maxMin: number; deadlineDays: number; weekdays: number[]; off: Set<string>; nDays: number; until?: string };
 export function rulesOf(env: Env): Rules {
   const wd = (E(env).DZ_WORKDAYS ?? "1,2,3,4,5").split(",").map((x) => Number(x.trim())).filter((x) => x >= 0 && x <= 6);
-  const off = new Set([...(E(env).DZ_DAYS_OFF ?? "").split(/[,\s]+/), ...(E(env).BLACKOUT_DATES ?? "").split(/[,\s]+/)].map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)));
+  // The crew's own days off when they are set; otherwise the days no texts go out (the crew can work a day the app does not text).
+  const own = (E(env).DZ_DAYS_OFF ?? "").trim();
+  const off = new Set((own || (E(env).BLACKOUT_DATES ?? "")).split(/[,\s]+/).map((x) => x.trim()).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)));
   const max = Number(E(env).DZ_MAX_MIN);
   return { startMin: hm(E(env).DZ_DAY_START, 8 * 60), endMin: hm(E(env).DZ_DAY_END, 16 * 60 + 30), maxMin: max >= 60 && max <= 600 ? max : 240, deadlineDays: 14, weekdays: wd.length ? wd : [1, 2, 3, 4, 5], off, nDays: 30 };
 }
