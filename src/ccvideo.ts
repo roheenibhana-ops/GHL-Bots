@@ -27,7 +27,7 @@ type AiLike = { run: (model: string, input: unknown) => Promise<unknown> };
 const aiOf = (env: Env, raw?: Env): AiLike | null => ((env as unknown as { AI?: AiLike }).AI ?? (raw as unknown as { AI?: AiLike } | undefined)?.AI ?? null);
 
 /** Tries one video through Workers AI speech to text and says exactly what happened. Admin only, reads only. */
-export async function tryVideo(env: Env, raw: Env, o: { project: string; video: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean }): Promise<Record<string, unknown>> {
+export async function tryVideo(env: Env, raw: Env, o: { project: string; video: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean; url?: string; ct?: string; rangeMb?: number; sample?: boolean; opts?: Record<string, unknown> }): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { project: o.project, video: o.video };
   const t0 = Date.now();
   const list = await ccProjectVideos(env, o.project);
@@ -35,13 +35,25 @@ export async function tryVideo(env: Env, raw: Env, o: { project: string; video: 
   const v = list.find((x) => String(x.id) === String(o.video));
   if (!v) return { ...out, error: "video not on project", ids: list.map((x) => x.id) };
   out.meta = { status: v.status, format: v.format, duration: v.duration, creator: v.creator_name, internal: v.internal, updated_at: v.updated_at, captured_at: v.captured_at, hasPlayback: !!v.playback_url, playbackHost: v.playback_url ? new URL(v.playback_url).host : null, playbackPath: v.playback_url ? new URL(v.playback_url).pathname.slice(-40) : null };
+  out.raw = { keys: Object.keys(v), thumbnail_urls: v.thumbnail_urls, description: v.description };
   if (!v.playback_url) return { ...out, error: "no playback_url" };
-  const res = await fetch(v.playback_url);
+  // Another file to try: only CompanyCam's own hosts, or the fixed public sample the Workers AI docs use.
+  const SAMPLE = "https://github.com/Azure-Samples/cognitive-services-speech-sdk/raw/master/samples/cpp/windows/console/samples/enrollment_audio_katie.wav";
+  let src = v.playback_url;
+  if (o.sample) src = SAMPLE;
+  else if (o.url) {
+    const h = new URL(o.url).host;
+    if (!/(^|\.)companycam\.com$|^companycam-video\.s3\.amazonaws\.com$|\.cloudfront\.net$/.test(h)) return { ...out, error: "url host not allowed" };
+    src = o.url;
+  }
+  out.src = new URL(src).host + new URL(src).pathname.slice(-48);
+  const res = await fetch(src, o.rangeMb ? { headers: { Range: `bytes=0-${Math.floor(o.rangeMb * 1024 * 1024) - 1}` } } : undefined);
   out.fetchStatus = res.status;
   out.contentType = res.headers.get("content-type");
   out.contentLength = Number(res.headers.get("content-length") ?? 0) || null;
   out.acceptRanges = res.headers.get("accept-ranges");
   if (!res.ok || !res.body) return { ...out, error: `fetch ${res.status}` };
+  if (/mpegurl/i.test(String(out.contentType)) || /\.m3u8($|\?)/.test(src)) { out.playlist = (await res.text()).slice(0, 3000); return out; }
   if (o.headOnly) { await res.body.cancel(); return out; }
   const maxBytes = (o.maxMb ?? 100) * 1024 * 1024;
   if (out.contentLength && (out.contentLength as number) > maxBytes) { await res.body.cancel(); return { ...out, error: `too big (${out.contentLength} bytes > ${maxBytes})` }; }
@@ -50,18 +62,18 @@ export async function tryVideo(env: Env, raw: Env, o: { project: string; video: 
   const model = o.model || "@cf/openai/whisper-large-v3-turbo";
   const mode = o.mode || "stream";
   out.model = model; out.mode = mode;
-  const ct = res.headers.get("content-type") || "video/quicktime";
+  const ct = o.ct || res.headers.get("content-type") || "video/quicktime";
   const t1 = Date.now();
   try {
     let input: unknown;
-    if (mode === "stream") input = { audio: { body: res.body, contentType: ct } };
+    if (mode === "stream") input = { ...(o.opts ?? {}), audio: { body: res.body, contentType: ct } };
     else {
       const buf = new Uint8Array(await res.arrayBuffer());
       out.bytes = buf.byteLength;
       if (mode === "b64") {
         let s = "";
         for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-        input = { audio: btoa(s) };
+        input = { ...(o.opts ?? {}), audio: btoa(s) };
       } else if (mode === "array") input = { audio: [...buf] };
       else input = buf; // "binary": the old whisper model takes raw bytes
     }

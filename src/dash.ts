@@ -732,9 +732,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         }
         // Feasibility probe: one CompanyCam video through Workers AI speech to text (reads only, admin only, returns the text).
         if (p === "/admin/dash/cc-video-try" && req.method === "POST") {
-          const b = await req.json().catch(() => ({})) as { project?: string; video?: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean };
+          const b = await req.json().catch(() => ({})) as { project?: string; video?: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean; url?: string; ct?: string; rangeMb?: number; sample?: boolean; opts?: Record<string, unknown> };
           if (!/^\d+$/.test(String(b.project ?? "")) || !/^\d+$/.test(String(b.video ?? ""))) return json({ error: "project and video ids" }, 400);
-          return json(await (await import("./ccvideo")).tryVideo(env, rawEnv, { project: String(b.project), video: String(b.video), model: b.model, mode: b.mode, maxMb: b.maxMb, headOnly: !!b.headOnly }));
+          return json(await (await import("./ccvideo")).tryVideo(env, rawEnv, { project: String(b.project), video: String(b.video), model: b.model, mode: b.mode, maxMb: b.maxMb, headOnly: !!b.headOnly, url: b.url, ct: b.ct, rangeMb: b.rangeMb, sample: !!b.sample, opts: b.opts }));
         }
         if (p === "/admin/dash/cc-photos") {
           const list = await CC.ccProjectPhotos(env, url.searchParams.get("project") ?? "", 60);
