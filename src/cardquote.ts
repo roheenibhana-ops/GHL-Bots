@@ -1,7 +1,7 @@
 import { reportOrigin } from "./links";
 import { ccProject } from "./companycam";
 import { findClientsByPhones, gql, listProducts } from "./jobber";
-import { addressKey, pickClient } from "./quote";
+import { addressKey, nameCompatible, pickClient } from "./quote";
 import { priceCard, type PricedCard } from "./pricebook";
 import { cleanFacts, type CardData, type JobPhoto, type ReportCard } from "./reportcard";
 import { normalizePhone } from "./safety";
@@ -243,6 +243,24 @@ export async function boughtWork(env: Env, clientId: string, now = Date.now()): 
   return { bought, maybe };
 }
 
+/**
+ * Jobber often holds an empty lead made seconds before or after the real client (same name, phone and street). When
+ * several clients fit, the one with jobs or quotes is the customer and the empty leads are ignored (owner, 2026-12-11:
+ * Nadene Uys and Vijay Singh's cards made no quote because of this). Null unless exactly one has any work. Pure.
+ */
+export function pickReal<T extends { id: string }>(rows: (T & { work: number })[]): T | null {
+  const real = rows.filter((r) => r.work > 0);
+  return real.length === 1 ? real[0] : null;
+}
+async function realClient<T extends { id: string }>(env: Env, cands: T[]): Promise<T | null> {
+  if (cands.length < 2 || cands.length > 6) return null;
+  const rows = await Promise.all(cands.map(async (c) => {
+    const d = await gql<{ client: { jobs: { nodes: { id: string }[] }; quotes: { nodes: { id: string }[] } } | null }>(env, "dunzo", `query($id: EncodedId!) { client(id: $id) { jobs(first: 1) { nodes { id } } quotes(first: 1) { nodes { id } } } }`, { id: c.id });
+    return { ...c, work: (d.client?.jobs.nodes.length ?? 0) + (d.client?.quotes.nodes.length ?? 0) };
+  }));
+  return pickReal(rows);
+}
+
 /** Works out the draft quote for a card, and with create=true makes it in Jobber as a draft. */
 export { personName } from "./reportcard";
 import { personName } from "./reportcard";
@@ -290,15 +308,18 @@ export async function cardQuote(env: Env, id: string, create: boolean, origin: s
       const family = atStreet.filter((c) => last.length >= 3 && c.name.toLowerCase().split(/\s+/).includes(last.toLowerCase()));
       // A spelling slip: the only client at this street, same first name, surname a letter or two out (Mcarty for McCarty).
       const near = atStreet.length === 1 && nearName(atStreet[0].name, name) ? atStreet[0] : null;
-      const chosen = pick.client ?? (atStreet.length === 1 && family.length === 1 ? family[0] : null) ?? near;
-      if (chosen) client = { id: chosen.id, name: pick.client ? chosen.name : chosen === near ? `${chosen.name} (same street, spelled ${name} in CompanyCam)` : `${chosen.name} (same surname and street as ${name})` };
+      // Several clients with this name at this street: the one with jobs or quotes, not an empty duplicate lead.
+      const real = pick.client || atStreet.length < 2 ? null : await realClient(env, atStreet.filter((c) => nameCompatible(c.name, name))).catch(() => null);
+      const chosen = pick.client ?? real ?? (atStreet.length === 1 && family.length === 1 ? family[0] : null) ?? near;
+      if (chosen) client = { id: chosen.id, name: pick.client || chosen === real ? chosen.name : chosen === near ? `${chosen.name} (same street, spelled ${name} in CompanyCam)` : `${chosen.name} (same surname and street as ${name})` };
       else problems.push(atStreet.length > 1 ? "More than one Jobber client fits this name and street: a person needs to pick." : `No Jobber client called ${name}, or with that surname, has a property at ${street}. Check the client in Jobber.`);
     }
   } else {
     const hits = (await findClientsByPhones(env, "dunzo", [phone])).get(phone) ?? [];
     matches = hits.map((h) => ({ id: h.id, name: h.name }));
     const pick = pickClient(hits, fullName.split(/\s+/)[0] ?? "", fullName);
-    if (pick.client) client = { id: pick.client.id, name: pick.client.name };
+    const real = pick.client || hits.length < 2 ? null : await realClient(env, hits.filter((h) => nameCompatible(h.name, fullName))).catch(() => null);
+    if (pick.client ?? real) client = { id: (pick.client ?? real)!.id, name: (pick.client ?? real)!.name };
     else problems.push(hits.length ? "More than one Jobber client fits this phone, or the name does not match: a person needs to pick." : "No Jobber client has this phone number. Add the client in Jobber first.");
   }
   // The property: the one at the job's street address.
