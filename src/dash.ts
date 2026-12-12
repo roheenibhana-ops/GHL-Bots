@@ -726,6 +726,10 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const list = await CC.ccSearchProjects(env, url.searchParams.get("q") ?? "");
           return json({ connected: true, projects: list.map((x) => ({ id: x.id, name: x.name, address: CC.addressLine(x), photos: x.photo_count ?? 0, last: x.last_activity_at ?? x.created_at ?? null })) });
         }
+        if (p === "/admin/dash/cc-walks") {
+          const r = await CC.projectWalks(env, [url.searchParams.get("project") ?? ""].filter((x) => /^\d+$/.test(x)), { maxFetch: 3 });
+          return json(r);
+        }
         if (p === "/admin/dash/cc-photos") {
           const list = await CC.ccProjectPhotos(env, url.searchParams.get("project") ?? "", 60);
           return json({ photos: list.map((x) => ({ id: x.id, thumb: CC.photoUrl(x, "thumb"), sizes: (x.uris ?? []).map((u) => u.type), note: x.description?.plain_text_content ?? "", taken: x.captured_at ?? null })).filter((x) => x.thumb) });
