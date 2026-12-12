@@ -218,3 +218,12 @@ describe("live complaint watch: what the reader sees", () => {
     expect(watchBlock([], { text: "Voicemail: the gutter is leaking again", at: "2026-12-12T19:00:00Z", via: "Quo call" }, "dunzo")).toContain("NEW 2026-12-12 CUSTOMER [Quo call]: Voicemail");
   });
 });
+
+import { saveFinding } from "../src/uhwatch";
+describe("saveFinding", () => {
+  it("saves new and reopened complaints", () => { expect(saveFinding("new", [], "2026-12-11")).toBe(true); expect(saveFinding("reopened", [{ when: "2026-12-11" }], "2026-12-11")).toBe(true); });
+  it("saves a later complaint from a customer still open, not a repeat the same day", () => {
+    expect(saveFinding("again", [{ when: "2026-07-29" }], "2026-12-11")).toBe(true);
+    expect(saveFinding("again", [{ when: "2026-07-29" }, { when: "2026-12-11" }], "2026-12-11")).toBe(false);
+  });
+});

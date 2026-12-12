@@ -145,6 +145,8 @@ export function matchCk(customers: { ck: string; phone?: string; ghlId?: string;
 }
 
 export type UwKind = "new" | "reopened" | "again";
+/** Whether a complaint the watch found is saved as a finding: always for a new or reopened one, and for a customer who wrote again only when none of their issues is from that day. Pure. */
+export const saveFinding = (kind: UwKind, issues: { when?: string | null }[], day: string): boolean => kind !== "again" || !issues.some((i) => (i.when ?? "") === day);
 const SOURCE_LABEL: Record<UwSource, string> = { ghl: "a GoHighLevel text", texts: "a Quo text", calls: "a Quo call" };
 /** "Dec 12" for a YYYY-MM-DD day. Pure. */
 export function dayLabel(day: string): string {
@@ -459,7 +461,10 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
   const opts = { exists, open: cust?.open ?? true, source: it.source, day, assignTo: assignDefault(env), now: nowIso };
   const plan = planFound(ctx.marks[ck], opts);
   const f: Finding = { ...found, key: phone || ghlId || ck, phone, ghlId, name, company, when: day, open: true, source: it.source, at: nowIso, ck, auto: true, msgKey: it.key };
-  if (plan.kind !== "again") await sb(env, "POST", "library", { company: company === "unknown" ? "all" : company, kind: UW_FOUND, body: f }, "return=minimal");
+  // A customer still open who complains about something on a later day (James, Dec 12: an old July complaint, then a new
+  // one about his lights) gets the new complaint saved too, so the row shows it and sorts to the top. Same day: no repeat.
+  const keep = saveFinding(plan.kind, cust?.issues ?? [], day);
+  if (keep) await sb(env, "POST", "library", { company: company === "unknown" ? "all" : company, kind: UW_FOUND, body: f }, "return=minimal");
   // The marks are read again right before they are written (changeMark), so a person's change a moment ago is kept.
   const mark = await changeMark(env, ck, (m) => planFound(m, opts).mark);
   ctx.marks[ck] = mark;
@@ -467,7 +472,7 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
   const trig: ConvMsg = { at: it.at, dir: "in", who: name?.split(" ")[0] || "Customer", via: VIA[it.source], text: it.text };
   const cl = convLatest(msgs, plan.kind === "again" ? (cust ? (cust.when ?? "") : "") : day);
   await saveLatest(env, { ck, refreshedAt: nowIso, ...(cl.last ? { last: cl.last } : { last: summarize(trig) }), ...(plan.kind === "again" ? { newMsg: summarize(trig) } : {}), since: cl.since }).catch(() => undefined);
-  if (plan.kind !== "again") { ctx.customers = byCustomer([...ctx.customers.flatMap((c) => c.issues), f]); }
+  if (keep) { ctx.customers = byCustomer([...ctx.customers.flatMap((c) => c.issues), f]); }
   // Email, once.
   // The keys are saved before the email is sent (claimEmail), so it can go only once.
   let emailed = "already emailed";
