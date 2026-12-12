@@ -19,7 +19,7 @@ export interface CcVideo {
 }
 
 export async function ccProjectVideos(env: Env, projectId: string): Promise<CcVideo[]> {
-  const r = await ccGet<{ data?: CcVideo[] } | CcVideo[]>(env, `/projects/${encodeURIComponent(projectId)}/videos`, { per_page: 50 });
+  const r = await ccGet<{ data?: CcVideo[] } | CcVideo[]>(env, `/projects/${encodeURIComponent(projectId)}/videos`, { limit: 50 });
   return Array.isArray(r) ? r : r.data ?? [];
 }
 
