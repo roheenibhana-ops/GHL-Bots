@@ -115,7 +115,9 @@ export function byCustomer(rows: Finding[]): (Finding & { ck: string; issues: Fi
   for (const f of rows) m.set(keyOf(f), [...(m.get(keyOf(f)) ?? []), f]);
   const out = [...m.entries()].map(([ck, list]) => {
     const sorted = [...list].sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
-    const worst = [...list].sort((a, b) => order(b.grade) - order(a.grade))[0];
+    // The row shows the newest complaint still open (else the newest), so a customer with an old issue who complains
+    // again about something else shows what is wrong now (owner, 2026-12-12, James).
+    const worst = sorted.find((f) => f.open) ?? sorted[0];
     const name = list.find((f) => f.name)?.name;
     const company = list.find((f) => f.company !== "unknown")?.company ?? "unknown";
     const phone = list.find((f) => f.phone)?.phone;
