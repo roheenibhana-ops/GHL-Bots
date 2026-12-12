@@ -1383,7 +1383,9 @@ export async function matPage(env: Env, now = Date.now()) {
     return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, planned: c.dates.length ? null : planned.get(c.id) ?? null, createdAt: c.createdAt,
       fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
       used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
-      status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
+      status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [],
+      // For the day by day board (src/loadboard.ts): the checklist itself and where the job is.
+      list: l, street: r?.address || r?.street || "" };
   }).map((j) => ({ ...j, stale: j.dates.length > 0 && j.dates.every((d) => d < today) })).sort((a, b) => workDay(a, today).localeCompare(workDay(b, today)) || b.job - a.job);
   const told = (acts(mode) ? sam.t.told : sam.t.previewTold) ?? {};
   const onList = s.cands.map((c) => recs.get(c.id)).filter((x): x is MatRec => !!x);

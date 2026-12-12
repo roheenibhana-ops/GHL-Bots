@@ -369,6 +369,27 @@ pre{white-space:pre-wrap;word-wrap:break-word;background:var(--bg);border:1px so
 @media(max-width:1100px){.uh-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.uh-kpis .uh-gr{grid-column:1/-1}}
 @media(max-width:980px){.uh-more{grid-template-columns:minmax(0,1fr);padding-left:14px}.uh-h{display:none}.uh-row{grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:'g who act' 'g what what' 'g lt lt' 'g as as';gap:8px 12px}.uh-gc{grid-area:g}.uh-who{grid-area:who;min-width:0}.uh-act{grid-area:act}.uh-what{grid-area:what;min-width:0}.uh-lt{grid-area:lt;min-width:0;background:var(--bg);border-radius:10px;padding:8px 10px}.uh-item.open .uh-lt,.uh-item>.uh-row:hover .uh-lt{background:var(--panel)}.uh-as{grid-area:as;display:flex;align-items:center;gap:8px}.uh-ml{display:block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:3px}.uh-as .uh-ml{margin:0}.uh-sel{width:auto}.uh-res{width:auto}}
 @media(max-width:700px){.uh-me{max-width:112px}.uh-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.uh-k .n{font-size:24px}.uh-scan{width:100%}.uh-bar{padding:10px}.uh-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent);padding-right:24px;box-sizing:border-box}.uh-tabs::-webkit-scrollbar{display:none}.uh-tools{flex-basis:100%}.uh-q{max-width:none}.uh-row{padding:12px 10px}.uh-more{padding:2px 10px 14px}.uh-sec{padding:12px}}
+.lb .uh-hd>div:first-child{flex:1 1 320px}.lb-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px;font-size:12.5px;color:var(--mute)}.lb-mode{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--bg);color:var(--mute);border:1px solid var(--line)}.lb-mode:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}.lb-mode.preview{background:var(--blue2);color:var(--blue);border-color:transparent}.lb-mode.approve{background:var(--warn2);color:var(--warn);border-color:transparent}.lb-mode.live{background:var(--brand2);color:var(--brand);border-color:transparent}.lb-warn{color:var(--warn);font-weight:650}
+.lb-act{display:flex;gap:8px;flex-wrap:wrap}.lb-act .btn{font-size:13px;padding:7px 12px}
+.lb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.lb-kpis .uh-k{cursor:default}.lb-kpis .uh-k:hover{border-color:var(--line)}
+.lb-day{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;min-width:0}.lb-day.today{box-shadow:inset 4px 0 0 var(--brand),var(--shadow)}
+.lb-dh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;justify-content:space-between;padding:14px 16px 10px}.lb-dt{font-size:19px;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.lb-rel{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--ink);color:var(--panel);letter-spacing:.02em}.lb-ds{font-size:13px;color:var(--mute)}
+.lb-tot{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 14px}.lb-t{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:13px;padding:5px 11px;border-radius:10px;background:var(--bg);border:1px solid var(--line);max-width:100%;box-sizing:border-box}.lb-t b{font-weight:800;font-variant-numeric:tabular-nums}.lb-t .k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}.lb-t.w{background:var(--warn2);border-color:transparent;color:var(--warn)}
+.lb-jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px;padding:0 16px 16px}
+.lb-card{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:12px 14px;min-width:0;cursor:pointer;transition:border-color .15s;display:flex;flex-direction:column;gap:8px}.lb-card:hover{border-color:var(--mute)}.lb-card.open{border-color:var(--ink);grid-column:1/-1}
+.lb-top{display:flex;gap:8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;font-size:12.5px;color:var(--mute)}.lb-tm{font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}.lb-no{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--bg);color:var(--mute);white-space:nowrap}
+.lb-nm{font-size:16px;font-weight:800;line-height:1.25;word-break:break-word}.lb-ad{font-size:12.5px;color:var(--mute);margin-top:1px;word-break:break-word}
+.lb-br{list-style:none;margin:0;padding:0;border-left:4px solid var(--brand);border-radius:2px;padding-left:10px}.lb-br li{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px;align-items:baseline;padding:3px 0}.lb-br .l{font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)}.lb-br .v{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;font-size:14.5px;min-width:0}.lb-br .v b{font-weight:800}.lb-br .v b.ft{color:var(--brand);font-size:16px}.lb-br .s{grid-column:2;font-size:12px;color:var(--mute)}
+.lb-big{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}.lb-big b{font-size:22px;font-weight:800;color:var(--brand);letter-spacing:-.02em;font-variant-numeric:tabular-nums}.lb-big span{font-weight:700}.lb-big b.unk{color:var(--mute)}.lb-sw{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}.lb-sw.WW{background:#f7c65c}.lb-sw.CC{background:#dcebff}.lb-sw.MC{background:conic-gradient(#e0362c 0 25%,#f2b705 0 50%,#1f9d55 0 75%,#2563eb 0)}
+.lb-chips{display:flex;flex-wrap:wrap;gap:5px}.lb-chip{font-size:12px;font-weight:650;padding:2px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}.lb-chip.k{background:var(--blue2);color:var(--blue);border-color:transparent}
+.lb-tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--bg);color:var(--mute);white-space:nowrap}.lb-tag.photo{background:var(--warn2);color:var(--warn)}.lb-tag.estimate{background:var(--bad2);color:var(--bad)}.lb-tag.tm,.lb-tag.call{background:var(--blue2);color:var(--blue)}
+.lb-chk{border:1.5px dashed var(--warn);background:var(--warn2);border-radius:10px;padding:7px 10px;font-size:12.5px;line-height:1.45}.lb-chk b{color:var(--warn);font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;margin-right:6px}
+.lb-ft{display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--mute);margin-top:auto}.lb-ft a{color:var(--blue);font-weight:700;text-decoration:none}.lb-ft .more{font-weight:650}
+.lb-x{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;border-top:1px solid var(--line);padding-top:10px;cursor:default}.lb-x .uh-sec{padding:10px 12px}.lb-x .uh-sec+.uh-sec{margin-top:0}.lb-x p{font-size:13px;line-height:1.5;margin:0 0 6px}.lb-x ul{margin:0;padding-left:18px;font-size:13px;line-height:1.5}.lb-house{display:flex;gap:6px;flex-wrap:wrap}.lb-house div{flex:1 1 70px;text-align:center;background:var(--bg);border-radius:10px;padding:6px}.lb-house>div>span{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}.lb-house b{font-size:15px}.lb-pre{white-space:pre-wrap;font-size:12px;background:var(--bg);border-radius:8px;padding:8px;margin-top:4px;word-break:break-word}
+.lb-un{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}.lb-un>summary{cursor:pointer;padding:14px 16px;font-weight:750;font-size:15px;list-style-position:inside}.lb-ur{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:9px 16px;border-top:1px solid var(--line);font-size:13.5px}.lb-ur .grow{flex:1 1 180px;min-width:0}.lb-ur a{color:var(--blue);font-weight:700;text-decoration:none;font-size:12.5px}
+.lb-txt{padding:4px 16px 14px;font-size:13px}.lb-txt .cs-b{margin-top:6px}
+.lb-empty{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:36px 20px;text-align:center;color:var(--mute)}
+@media(max-width:700px){.lb-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lb-dh,.lb-tot,.lb-jobs{padding-left:12px;padding-right:12px}.lb-dt{font-size:17px}.lb-br li{grid-template-columns:minmax(0,1fr);gap:0;padding:4px 0}.lb-br .s{grid-column:1}.lb-act{width:100%}.lb-act .btn{flex:1}}
 </style></head><body>
 <div class="gate" id="gate"><div class="card"><div class="logo" style="justify-content:center"><i>N</i>The Nest</div>
 <div style="color:var(--mute)">Enter your admin token to open the control panel.</div>
@@ -1011,84 +1032,116 @@ function vQuoteBot(p){
  }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
 function llSeg(sg){sg=String(sg||'');return sg.indexOf('ll:ask:')===0?'Asking which light colour they want (Lights load, job '+sg.slice(7)+')':sg.indexOf('mat:ask:')===0?'Asking about guards or downspouts for the crew (Materials, job '+sg.slice(8)+')':''}
 function llDay(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})}
-function vLightsLoad(p){
- var c=el('div','card ops td');p.appendChild(c);
- var hd=el('div','td-hd');c.appendChild(hd);
- var hx=el('div',null,null,[el('h2',null,'Santa’s Lights: load for the crew'),el('div','sub','Every install job still to do: the roofline footage, the colour (WW warm white, CC candy cane, MC multi colour) and the extras, read from the option bought, the quote notes, Clark’s instructions, the customer’s texts, calls, CompanyCam and up to six photos of the house. With no footage written, it is estimated from the photos and marked estimate; a permanent job with no track colour gets one suggested from the photos, marked to check, and the customer is still asked. Test jobs are left out. One line starting Load (app) goes on the job and its open visits in Jobber; Clark’s own words are never changed. At the set time Tyler gets tomorrow’s load by text. This replaces the Lights morning crew sheet, since the boys have the Jobber app.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
- var tag=el('span','td-draft','...');hd.appendChild(tag);
- var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
- var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
- var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
- run.onclick=function(){run.disabled=true;run.textContent='Reading...';api('/admin/dash/lightsload-run',{}).then(function(r){var x=r.ran||{};toast(x.scanned?x.scanned:(x.jobs&&x.jobs.length?x.jobs.map(function(j){return 'job '+j.job+': '+j.did}).join('; '):'Nothing due'));render()}).catch(function(e){toast(e.message);run.disabled=false;run.textContent='Refresh now (preview)'})};
- api('/admin/dash/lightsload').then(function(r){mo.textContent='';
-  if(r.error){mo.appendChild(el('div','empty',r.error));return}
-  var at=dzClock(r.at);
-  tag.textContent=r.mode==='live'?'Live · writes Jobber, texts Tyler at '+at+', asks customers':r.mode==='approve'?'Approve · writes Jobber, texts Tyler at '+at+', questions wait on Approvals':r.mode==='off'?'Switched off':'Preview · writes, asks and texts nothing';
-  bar.appendChild(el('span','sub','  '+(r.scanning?'Reading the job list now. ':'')+(r.scannedAt?'Job list read '+ago(r.scannedAt)+'. ':'')+'Extra footage: '+r.extra+'%.'));
-  var tb=el('div','card');tb.style.margin='10px 0';tb.style.padding='12px 14px';mo.appendChild(tb);
-  tb.appendChild(el('b',null,(r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific, for '+r.tomorrow.label));
-  var pv=el('div','cs-b');pv.style.marginTop='6px';pv.textContent=r.preview||'No Lights jobs tomorrow, so nothing would be sent.';tb.appendChild(pv);
-  (r.tylerLog||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'no Lights jobs the next day, nothing sent':t.status+(t.error?' ('+t.error+')':''))+(t.text?' · '+t.text:'');tb.appendChild(d)});
-  var js=r.jobs||[];
-  if(!js.length){mo.appendChild(el('div','empty',r.scannedAt?'No Lights install jobs still to do this season.':'The job list has not been read yet. Press Refresh now, or wait for the next run.'));return}
-  var tw=el('div');tw.style.overflowX='auto';mo.appendChild(tw);var t=el('table','uh-t ll-t');tw.appendChild(t);
-  var h=el('tr');['Client','Visit','Footage','Colour','Extras','Status','Where found'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
-  js.forEach(function(j){var tr=el('tr');
-   tr.appendChild(el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job '+j.job+(j.kind==='permanent'?', permanent':''))]));
-   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', '):'Not scheduled'));
-   tr.appendChild(el('td',null,j.feet?j.feet+' ft'+(j.feetEst?' (estimate from photos, check)':''):'?'));
-   tr.appendChild(el('td',null,j.colour?(j.kind==='permanent'?j.colour+' track':j.colour):j.suggested?j.suggested+' track (suggested from photos, check)':'?'));
-   tr.appendChild(el('td','sub',(j.extras||[]).join(', ')));
-   var st=el('td',null,j.status);st.style.minWidth='200px';
-   if(j.line){st.appendChild(el('div','sub',(j.written&&j.written.line===j.line?'Written: ':'Would write: ')+j.line))}
-   if(j.asked){st.appendChild(el('div','sub','Asked '+ago(j.asked.at)+': '+j.asked.text))}else if(j.wouldAsk){st.appendChild(el('div','sub','Would ask: '+j.wouldAsk))}
-   if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
-   if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
-   tr.appendChild(st);
-   var w=el('td','sub',(j.sources||'')+(j.photos?' ('+j.photos+' photo'+(j.photos>1?'s':'')+' looked at)':''));w.style.minWidth='160px';if(j.changed){w.appendChild(el('div',null,'Changed: '+j.changed))}if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
-   t.appendChild(tr)})
- }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
-function vMaterials(p){
- var c=el('div','card ops td');p.appendChild(c);
- var hd=el('div','td-hd');c.appendChild(hd);
- var hx=el('div',null,null,[el('h2',null,'Dunzo Gutters: material checklists'),el('div','sub','Clark’s material form, filled for every Dunzo job still to do: installs, replacements, guards and repairs (work, size, profile, colour, gutter feet as measured plus 20 for the supplier, tear off, end caps, miters, downspouts, stories, roof, fascia) cleans (guards on, standard or thorough, downspouts, filters to bring) and parts jobs (filters or small parts with no clean). Anything written beats a default. Only jobs made after the checklist goes to approve or live get a question for the customer. Read from the line items, Clark’s notes and instructions, the customer’s texts and the photos. Anything read off a photo says check, and any estimate says Clark to check. The block starting Materials (app) goes at the end of the job and its open visits in Jobber; Clark’s own words are never changed. Its first line links the job’s crew card: a good looking summary in the style of the report card (what to bring first, the house, notes for the crew and what is still to check on site), for the phone or to print on one page (Open card below; team only). No forms for the crew: a note typed or dictated on the job in Jobber, or a photo of a piece of paper or the house on a note, is read on the next check and wins over the photos, estimates, defaults and the quote. A photo of Clark’s own paper form on the job is read too. At the set time Sam gets the job numbers with a new checklist.')]);hx.style.flex='1 1 260px';hx.style.minWidth='0';hd.style.flexWrap='wrap';hd.style.gap='8px';hx.lastChild.style.whiteSpace='normal';hx.lastChild.style.overflow='visible';hd.appendChild(hx);
- var tag=el('span','td-draft','...');hd.appendChild(tag);
- var bar=el('div','cg-nav');bar.style.margin='10px 0';c.appendChild(bar);
- var run=el('button','btn sm','Refresh now (preview)');run.title='Reads the job list or the next two jobs, in preview: writes nothing to Jobber, asks and texts nobody';bar.appendChild(run);
- var mo=el('div');c.appendChild(mo);mo.appendChild(el('div','empty','Reading...'));
- run.onclick=function(){run.disabled=true;run.textContent='Reading...';api('/admin/dash/materials-run',{}).then(function(r){var x=r.ran||{};toast(x.scanned?x.scanned:(x.jobs&&x.jobs.length?x.jobs.map(function(j){return 'job '+j.job+': '+j.did}).join('; '):'Nothing due'));render()}).catch(function(e){toast(e.message);run.disabled=false;run.textContent='Refresh now (preview)'})};
- api('/admin/dash/materials').then(function(r){mo.textContent='';
-  if(r.error){mo.appendChild(el('div','empty',r.error));return}
-  var at=dzClock(r.at);
-  tag.textContent=r.mode==='live'?'Live · writes Jobber, texts Sam at '+at+', asks customers':r.mode==='approve'?'Approve · writes Jobber, texts Sam at '+at+', questions wait on Approvals':r.mode==='off'?'Switched off':'Preview · writes, asks and texts nothing';
-  bar.appendChild(el('span','sub','  '+(r.scanning?'Reading the job list now. ':'')+(r.scannedAt?'Job list read '+ago(r.scannedAt)+'. ':'')+(r.other?r.other+' other jobs (roof, solar, windows) have nothing to bring.':'')));
-  var tb=el('div','card');tb.style.margin='10px 0';tb.style.padding='12px 14px';mo.appendChild(tb);
-  tb.appendChild(el('b',null,(r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific'));
-  var pv=el('div','cs-b');pv.style.marginTop='6px';pv.textContent=r.preview||'No new or changed checklists since the last text, so nothing would be sent.';tb.appendChild(pv);
-  if(r.firstText){var ft=el('div','sub');ft.style.marginTop='6px';ft.textContent='First text after going to approve or live: '+r.firstText;tb.appendChild(ft)}
-  (r.samLog||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'nothing new, nothing sent':t.status+(t.error?' ('+t.error+')':''))+(t.text?' · '+t.text:'');tb.appendChild(d)});
-  var js=r.jobs||[];
-  if(!js.length){mo.appendChild(el('div','empty',r.scannedAt?'No Dunzo jobs still to do from the last 60 days.':'The job list has not been read yet. Press Refresh now, or wait for the next run.'));return}
-  var tw=el('div');tw.style.overflowX='auto';mo.appendChild(tw);var t=el('table','uh-t ll-t');tw.appendChild(t);
-  var h=el('tr');['Client','Kind','Visit','Key fields','Status','Where found'].forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);
-  js.forEach(function(j){var tr=el('tr');
-   var cc=el('td',null,null,[el('div',null,j.client||'Client'),el('div','sub','Job #'+j.job+(j.form?' · Clark’s form read':''))]);
-   if(j.card){var oc=el('a','sub','Open card');oc.href=j.card;oc.target='_blank';oc.rel='noopener noreferrer';oc.title='The crew card for this job (team only)';var od=el('div');od.appendChild(oc);cc.appendChild(od)}
-   tr.appendChild(cc);
-   tr.appendChild(el('td',null,j.kind==='install'?'Install':j.kind==='parts'?'Parts':'Clean'));
-   tr.appendChild(el('td',null,j.dates&&j.dates.length?j.dates.map(llDay).join(', ')+(j.stale?' (visit not closed in Jobber)':''):(j.planned?(j.planned.indexOf('Planned ')===0?'Not booked yet. Planned '+llDay(j.planned.slice(8,18))+j.planned.slice(18):j.planned):'Not scheduled')));
-   tr.appendChild(el('td','sub',j.fields||'?'));
-   var st=el('td',null,j.status);st.style.minWidth='220px';
-   if(j.block){var det=el('details');var sm=el('summary','sub',(j.written&&j.written.block===j.block&&!j.wouldWrite?'Written in Jobber':'Would write')+' (show)');det.appendChild(sm);var pre=el('div','cs-b');pre.style.whiteSpace='pre-wrap';pre.style.marginTop='4px';pre.textContent=j.block;det.appendChild(pre);st.appendChild(det)}
-   if(j.handsOff){st.appendChild(el('div','sub','Left for Clark: '+j.handsOff.why))}
-   if(j.asked){st.appendChild(el('div','sub','Asked '+ago(j.asked.at)+': '+j.asked.text))}else if(j.wouldAsk){st.appendChild(el('div','sub','Would ask: '+j.wouldAsk))}
-   if(j.askBlocked){st.appendChild(el('div','sub','Cannot ask: '+j.askBlocked.why))}
-   if(j.noAsk&&!j.asked){st.appendChild(el('div','sub','No question: '+(j.noAsk==='booked before go live'?'booked before go live, the crew counts on site':j.noAsk)))}
-   if(j.errors&&j.errors.length){st.appendChild(el('div','sub','Problem: '+j.errors[j.errors.length-1].what))}
-   tr.appendChild(st);
-   var w=el('td','sub',(j.used&&j.used.length?'From: '+j.used.join(', ')+'. ':'')+(j.photos?j.photos+' photo'+(j.photos>1?'s':'')+' looked at. ':'No photos. ')+(j.sources||''));w.style.minWidth='160px';if(j.unsure){w.appendChild(el('div',null,'Check: '+j.unsure))}tr.appendChild(w);
-   t.appendChild(tr)})
- }).catch(function(e){mo.textContent='';mo.appendChild(el('div','empty',e.message))})}
+var LBOPEN={};
+function lbFt(n){return Number(n||0).toLocaleString('en-US')}
+function lbTag(b){if(!b||!b.tag)return null;var s=b.src==='photo'?'photo':b.src==='estimate'?'estimate':b.src==='team'?'tm':b.src==='call'?'call':'';return el('span','lb-tag'+(s?' '+s:''),b.tag)}
+function lbBits(bits,ft){var v=el('span','v');(bits||[]).forEach(function(b,i){var w=el('span');w.appendChild(el('b',ft&&i===0&&/ ft$/.test(b.t)?'ft':null,b.t));var t=lbTag(b);if(t){w.appendChild(document.createTextNode(' '));w.appendChild(t)}v.appendChild(w)});return v}
+function lbModeText(m){return m==='live'?'Live':m==='approve'?'Approve':m==='off'?'Off':'Preview'}
+function lbCheck(list){if(!list||!list.length)return null;var d=el('div','lb-chk');d.appendChild(el('b',null,'Still to check'));d.appendChild(document.createTextNode(list.join(' · ')));return d}
+function lbSec(title,kids){var s=el('div','uh-sec');s.appendChild(el('h4',null,title));(kids||[]).forEach(function(k){if(k)s.appendChild(k)});return s}
+function lbDzBody(j,box){var c=j.c;
+ if(!c){box.appendChild(el('div','lb-chk',null,[el('b',null,'Not read yet'),document.createTextNode('The checklist for this job is read on the next check.')]));return}
+ if(c.bring.length){var ul=el('ul','lb-br');c.bring.forEach(function(r){var li=el('li');li.appendChild(el('span','l',r.label));li.appendChild(lbBits(r.bits,r.label==='Gutter'));if(r.sub)li.appendChild(el('span','s',r.sub));ul.appendChild(li)});box.appendChild(ul)}
+ else box.appendChild(el('div','lb-ad',c.kind==='clean'?'Nothing extra: a standard clean kit.':'Nothing listed yet.'));
+ if(c.chips.length){var ch=el('div','lb-chips');c.chips.forEach(function(b,i){var x=el('span','lb-chip'+(i===0?' k':''),b.t);var t=lbTag(b);if(t){x.appendChild(document.createTextNode(' '));x.appendChild(t)}ch.appendChild(x)});box.appendChild(ch)}
+ var k=lbCheck(c.check);if(k)box.appendChild(k)}
+function lbDzMore(j){var c=j.c||{house:[],notes:[]};var x=el('div','lb-x');
+ if(c.house&&c.house.length){var h=el('div','lb-house');c.house.forEach(function(t){var d=el('div');d.appendChild(el('span',null,t.label));d.appendChild(el('b',null,t.v==null?'?':t.v));if(t.tag)d.appendChild(el('div',null,null,[lbTag({tag:t.tag,src:/photo/.test(t.tag)?'photo':/estimate/.test(t.tag)?'estimate':''})]));h.appendChild(d)});x.appendChild(lbSec('The house',[h]))}
+ if(c.notes&&c.notes.length){var ul=el('ul');c.notes.forEach(function(n){ul.appendChild(el('li',null,n))});x.appendChild(lbSec('Notes for the crew',[ul]))}
+ var w=[];w.push(el('p',null,(j.used&&j.used.length?'From '+j.used.join(', ')+'. ':'')+(j.photos?j.photos+' photo'+(j.photos>1?'s':'')+' looked at.':'No photos.')+(j.form?' Clark’s paper form read.':'')));if(c.sources)w.push(el('p',null,c.sources));
+ x.appendChild(lbSec('Where it came from',w));
+ var st=[el('p',null,'Status: '+j.status)];if(j.handsOff)st.push(el('p',null,'Left for Clark: '+j.handsOff));if(j.asked)st.push(el('p',null,'Asked: '+j.asked));else if(j.wouldAsk)st.push(el('p',null,'Would ask: '+j.wouldAsk));if(j.askBlocked)st.push(el('p',null,'Cannot ask: '+j.askBlocked));if(j.noAsk&&!j.asked)st.push(el('p',null,'No question: '+(j.noAsk==='booked before go live'?'booked before go live, the crew counts on site':j.noAsk)));if(j.problem)st.push(el('p',null,'Problem: '+j.problem));
+ if(j.block){var det=el('details');det.appendChild(el('summary','sub','The block in Jobber'));det.appendChild(el('div','lb-pre',j.block));st.push(det)}
+ x.appendChild(lbSec('In Jobber',st));return x}
+function lbLlBody(j,box){var c=j.c;
+ if(!c){box.appendChild(el('div','lb-chk',null,[el('b',null,'Not read yet'),document.createTextNode('The load for this job is read on the next check.')]));return}
+ var bg=el('div','lb-big');
+ if(c.kind==='permanent'){bg.appendChild(el('span',null,'Permanent'));bg.appendChild(el('b',c.feet?null:'unk',c.feet?lbFt(c.feet)+' ft':'? ft'));if(c.feet&&c.est)bg.appendChild(lbTag({tag:'estimate from photos',src:'estimate'}));
+  var tr=el('span',null,c.track?c.track+' track':c.suggested?c.suggested+' track':'Track colour ?');bg.appendChild(tr);if(!c.track&&c.suggested)bg.appendChild(lbTag({tag:'suggested from photos, check',src:'photo'}))}
+ else{bg.appendChild(el('b',c.feet?null:'unk',c.feet?lbFt(c.feet)+' ft':'? ft'));var cl=el('span',null,c.colour?c.colour+' · '+c.colourWords:'colour ?');if(c.colour)cl.insertBefore(el('i','lb-sw '+c.colour),cl.firstChild);bg.appendChild(cl);if(c.feet&&c.est)bg.appendChild(lbTag({tag:'estimate from photos',src:'estimate'}))}
+ box.appendChild(bg);
+ if(c.extras.length){var ch=el('div','lb-chips');c.extras.forEach(function(e){ch.appendChild(el('span','lb-chip',e))});box.appendChild(ch)}
+ var k=lbCheck(c.check);if(k)box.appendChild(k)}
+function lbLlMore(j){var c=j.c||{};var x=el('div','lb-x');
+ var w=[];if(c.sources)w.push(el('p',null,c.sources));if(c.changed)w.push(el('p',null,'Changed: '+c.changed));w.push(el('p',null,j.photos?j.photos+' photo'+(j.photos>1?'s':'')+' looked at.':'No photos.'));if(j.sources&&!c.sources)w.push(el('p',null,j.sources));
+ x.appendChild(lbSec('Where it came from',w));
+ var st=[el('p',null,'Status: '+j.status)];if(j.line)st.push(el('p',null,(j.written?'Written: ':'Would write: ')+j.line));if(j.handsOff)st.push(el('p',null,'Left for Clark: '+j.handsOff));if(j.asked)st.push(el('p',null,'Asked: '+j.asked));else if(j.wouldAsk)st.push(el('p',null,'Would ask: '+j.wouldAsk));if(j.askBlocked)st.push(el('p',null,'Cannot ask: '+j.askBlocked));if(j.problem)st.push(el('p',null,'Problem: '+j.problem));
+ x.appendChild(lbSec('In Jobber',st));return x}
+function lbCard(j,o){var key=o.co+':'+j.jobId+':'+j.date;var cd=el('div','lb-card'+(LBOPEN[key]?' open':''));
+ var tp=el('div','lb-top');tp.appendChild(el('span',null,null,[el('span','lb-tm',j.time),document.createTextNode((j.crew?' · '+j.crew:'')+(j.visitOf>1?' · visit '+j.visitNo+' of '+j.visitOf:''))]));tp.appendChild(el('span','lb-no','#'+j.job));cd.appendChild(tp);
+ var nm=el('div');nm.appendChild(el('div','lb-nm',j.client));var kw=o.co==='dunzo'?(j.kind==='install'?'Install':j.kind==='parts'?'Parts':'Clean'):(j.kind==='permanent'?'Permanent':'Seasonal');nm.appendChild(el('div','lb-ad',kw+(j.street?' · '+j.street:'')));cd.appendChild(nm);
+ if(o.co==='dunzo')lbDzBody(j,cd);else lbLlBody(j,cd);
+ var ft=el('div','lb-ft');var left=el('span');
+ if(j.card){var a=el('a',null,'Open card');a.href=j.card;a.target='_blank';a.rel='noopener noreferrer';a.title='The crew card for this job (team only)';a.onclick=function(e){e.stopPropagation()};left.appendChild(a)}
+ ft.appendChild(left);var mr=el('span','more',LBOPEN[key]?'Less ▴':'Details ▾');ft.appendChild(mr);cd.appendChild(ft);
+ var mx=null;function openUp(){mx=o.co==='dunzo'?lbDzMore(j):lbLlMore(j);mx.onclick=function(e){e.stopPropagation()};cd.insertBefore(mx,ft)}
+ if(LBOPEN[key])openUp();
+ cd.onclick=function(){LBOPEN[key]=!LBOPEN[key];cd.classList.toggle('open',!!LBOPEN[key]);mr.textContent=LBOPEN[key]?'Less ▴':'Details ▾';if(LBOPEN[key])openUp();else if(mx){mx.remove();mx=null}};
+ return cd}
+function lbT(k,v,warn){var t=el('span','lb-t'+(warn?' w':''));t.appendChild(el('span','k',k));if(typeof v==='string')t.appendChild(el('b',null,v));else v.forEach(function(x){if(x)t.appendChild(x)});return t}
+function lbDzTotals(t,box){
+ t.gutter.forEach(function(g){box.appendChild(lbT('Gutter',[el('b',null,lbFt(g.ft)+' ft'),el('span',null,g.what+' · + 20 a job ('+g.jobs+' job'+(g.jobs>1?'s':'')+')'),g.est?lbTag({tag:'has estimates',src:'estimate'}):null]))});
+ if(t.gutterToMeasure)box.appendChild(lbT('Gutter',t.gutterToMeasure+' to measure',true));
+ t.downspouts.forEach(function(d){box.appendChild(lbT('Downspouts',[el('b',null,d.n+' × '+d.what),d.est?lbTag({tag:'check',src:'photo'}):null]))});
+ if(t.downspoutsToCount)box.appendChild(lbT('Downspouts',t.downspoutsToCount+' to count',true));
+ if(t.filters)box.appendChild(lbT('Filters',[el('b',null,String(t.filters)),t.filtersEst?lbTag({tag:'default',src:'default'}):null]));
+ t.guards.forEach(function(g){box.appendChild(lbT('Guards',[el('b',null,g.ft?lbFt(g.ft)+' ft':g.jobs+' job'+(g.jobs>1?'s':'')),el('span',null,g.what),g.est?lbTag({tag:'check',src:'photo'}):null]))});
+ if(t.cleans)box.appendChild(lbT('Cleans',String(t.cleans)));
+ if(t.notRead)box.appendChild(lbT('Not read yet',String(t.notRead),true))}
+function lbLlTotals(t,box){
+ t.colours.forEach(function(c){var tt=lbT(c.words,[el('b',null,lbFt(c.withExtra)+' ft'),el('span',null,'('+lbFt(c.ft)+' + '+t.extraPct+'%, '+c.jobs+' job'+(c.jobs>1?'s':'')+')'),c.est?lbTag({tag:'has estimates',src:'estimate'}):null]);tt.insertBefore(el('i','lb-sw '+c.code),tt.firstChild);box.appendChild(tt)});
+ if(!t.colours.length&&!t.permanent.jobs)box.appendChild(lbT('Roofline','no footage yet',true));
+ if(t.noFeet)box.appendChild(lbT('Roofline',t.noFeet+' without footage or colour',true));
+ if(t.permanent.jobs)box.appendChild(lbT('Permanent',[el('b',null,t.permanent.ft?lbFt(t.permanent.ft)+' ft':'? ft'),el('span',null,t.permanent.jobs+' job'+(t.permanent.jobs>1?'s':'')+(t.permanent.noTrack?', '+t.permanent.noTrack+' no track colour':'')),t.permanent.est?lbTag({tag:'has estimates',src:'estimate'}):null]));
+ if(t.extras.length)box.appendChild(lbT('Extras',t.extras.join(', ')));
+ if(t.notRead)box.appendChild(lbT('Not read yet',String(t.notRead),true))}
+function lbPage(p,o){
+ var wrap=el('div','uh lb');p.appendChild(wrap);wrap.appendChild(el('div','lb-empty','Reading...'));
+ function load(fresh){api(o.path+(fresh?'?fresh=1':'')).then(draw).catch(function(e){wrap.textContent='';wrap.appendChild(el('div','lb-empty',e.message))})}
+ function draw(r){wrap.textContent='';
+  if(r.error){wrap.appendChild(el('div','lb-empty',r.error));return}
+  var b=r.board,v=r.visits||{};
+  var hd=el('div','uh-hd');wrap.appendChild(hd);
+  var hl=el('div');hl.appendChild(el('h2','uh-title',o.title));hl.appendChild(el('p','uh-lede',o.lede));
+  var meta=el('div','lb-meta');meta.appendChild(el('span','lb-mode '+(r.mode||'preview'),lbModeText(r.mode)));meta.title=o.modeWhy(r);
+  meta.appendChild(el('span',null,(v.at?'Visits read '+uhAgo(v.at):'Visits not read')+(r.scannedAt?' · jobs read '+uhAgo(r.scannedAt):'')+(r.scanning?' · reading the job list now':'')));
+  if(v.error)meta.appendChild(el('span','lb-warn',v.error+(v.read?' (showing the last read)':' (days from the job list, no times)')));
+  hl.appendChild(meta);hd.appendChild(hl);
+  var act=el('div','lb-act');hd.appendChild(act);
+  var rf=el('button','btn sm','Refresh');rf.title='Reads the visits from Jobber again (one read) and shows the latest checklists';rf.onclick=function(){rf.disabled=true;rf.textContent='Reading...';load(true)};act.appendChild(rf);
+  var run=el('button','btn sm','Read next jobs');run.title='Reads the job list or the next two jobs now, in preview: writes nothing to Jobber, asks and texts nobody';act.appendChild(run);
+  run.onclick=function(){run.disabled=true;run.textContent='Reading...';api(o.runPath,{}).then(function(x){var y=x.ran||{};toast(y.scanned?y.scanned:(y.jobs&&y.jobs.length?y.jobs.map(function(q){return 'job '+q.job+': '+q.did}).join('; '):'Nothing due'));load(false)}).catch(function(e){toast(e.message);run.disabled=false;run.textContent='Read next jobs'})};
+  var k=el('div','lb-kpis');wrap.appendChild(k);
+  [[b.kpis.week,'Jobs in the next 7 days',''],[b.kpis.toCheck,'Still to check','warn'],[b.kpis.estimates,'Estimates to check','bad'],[b.unbooked.length,'Not on the schedule yet','']].forEach(function(x){k.appendChild(el('div','uh-k'+(x[0]&&x[2]?' '+x[2]:''),null,[el('div','n',String(x[0])),el('div','l',x[1])]))});
+  if(!b.days.length)wrap.appendChild(el('div','lb-empty',r.scannedAt?'Nothing on the schedule from today.':'The job list has not been read yet. Press Read next jobs, or wait for the next run.'));
+  b.days.forEach(function(d){var box=el('div','lb-day'+(d.rel==='Today'?' today':''));wrap.appendChild(box);
+   var crews={};d.jobs.forEach(function(j){if(j.crew&&j.crew!=='No crew on it yet')j.crew.split(', ').forEach(function(c){crews[c]=1})});
+   var dh=el('div','lb-dh');var dt=el('div','lb-dt',d.label);if(d.rel)dt.appendChild(el('span','lb-rel',d.rel));dh.appendChild(dt);
+   dh.appendChild(el('div','lb-ds',d.jobs.length+' job'+(d.jobs.length>1?'s':'')+(Object.keys(crews).length?' · crew: '+Object.keys(crews).join(', '):'')));box.appendChild(dh);
+   var tt=el('div','lb-tot');if(o.co==='dunzo')lbDzTotals(d.totals,tt);else lbLlTotals(d.totals,tt);if(tt.childNodes.length)box.appendChild(tt);
+   var g=el('div','lb-jobs');box.appendChild(g);d.jobs.forEach(function(j){g.appendChild(lbCard(j,o))})});
+  if(b.unbooked.length){var un=el('details','lb-un');un.appendChild(el('summary',null,'Not on the schedule yet ('+b.unbooked.length+')'));
+   b.unbooked.forEach(function(u){var row=el('div','lb-ur');var kw=o.co==='dunzo'?(u.kind==='install'?'Install':u.kind==='parts'?'Parts':'Clean'):(u.kind==='permanent'?'Permanent':'Seasonal');
+    row.appendChild(el('div','grow',null,[el('b',null,u.client),document.createTextNode(' · #'+u.job+' · '+kw)]));
+    var pl=u.planned?(u.planned.indexOf('Planned ')===0?'Atlas plans '+llDay(u.planned.slice(8,18))+u.planned.slice(18):u.planned):'';
+    row.appendChild(el('span','sub',(u.note?u.note+' · ':'')+(pl?pl+' · ':'')+(u.check==null?'not read yet':u.check?u.check+' to check':'ready')));
+    if(u.card){var a=el('a',null,'Open card');a.href=u.card;a.target='_blank';a.rel='noopener noreferrer';row.appendChild(a)}
+    un.appendChild(row)});wrap.appendChild(un)}
+  var tx=el('details','lb-un');tx.appendChild(el('summary',null,o.textTitle(r)));var tb=el('div','lb-txt');tx.appendChild(tb);
+  var pv=el('div','cs-b');pv.textContent=r.preview||o.noText;tb.appendChild(pv);
+  if(r.firstText)tb.appendChild(el('div','sub','First text after going to approve or live: '+r.firstText));
+  (o.log(r)||[]).slice(0,3).forEach(function(t){var d=el('div','sub');d.style.marginTop='4px';d.style.whiteSpace='normal';d.textContent=llDay(t.date)+': '+(t.status==='sent'?'sent to the number ending '+t.to:t.status==='would text'?'would have texted (preview)':t.status==='nothing'?'nothing to send':t.status+(t.error?' ('+t.error+')':''));tb.appendChild(d)});
+  wrap.appendChild(tx);
+  wrap.appendChild(el('div','uh-foot',(b.pastCount?b.pastCount+' past job'+(b.pastCount>1?'s are':' is')+' not shown; their records are kept for learning. ':'')+'For the team only. Nothing on this page is sent to a customer.'))}
+ load(false)}
+function vLightsLoad(p){lbPage(p,{co:'lights',path:'/admin/dash/lightsload',runPath:'/admin/dash/lightsload-run',title:'Lights load',
+ lede:'What each install on the schedule needs on the truck, day by day: roofline feet by colour, extras and permanent track. Tap a job for where it came from.',
+ modeWhy:function(r){return r.mode==='live'?'Writes Jobber, texts Tyler, asks customers':r.mode==='approve'?'Writes Jobber, texts Tyler, questions wait on Approvals':r.mode==='off'?'Switched off':'Writes, asks and texts nothing'},
+ textTitle:function(r){var at=dzClock(r.at);return (r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific, for '+r.tomorrow.label},noText:'No Lights jobs tomorrow, so nothing would be sent.',log:function(r){return r.tylerLog}})}
+function vMaterials(p){lbPage(p,{co:'dunzo',path:'/admin/dash/materials',runPath:'/admin/dash/materials-run',title:'Materials',
+ lede:'What each Dunzo job on the schedule needs, day by day: gutter feet as measured + 20, downspouts, guards, filters and parts. Tap a job for the house, notes and sources.',
+ modeWhy:function(r){return r.mode==='live'?'Writes Jobber, texts Sam, asks customers':r.mode==='approve'?'Writes Jobber, texts Sam, questions wait on Approvals':r.mode==='off'?'Switched off':'Writes, asks and texts nothing'},
+ textTitle:function(r){var at=dzClock(r.at);return (r.mode==='approve'||r.mode==='live'?'Text to ':'Would text ')+r.lead+' at '+at+' Pacific'},noText:'No new or changed checklists since the last text, so nothing would be sent.',log:function(r){return r.samLog}})}
 var CSDAY='today';
 function vCrewSheet(p,co){
  var c=el('div','card ops td');p.appendChild(c);

@@ -247,6 +247,8 @@ export function withExtra(feet: number, extraPct: number): number {
 }
 const wreathSize = (w: string) => /(\d{2})\s*(?:"|''|in\b|inch)/i.exec(w)?.[1] ?? null;
 /** How an extra reads in Tyler's text: "wreaths 36in", "pillars warm white". Pure. */
+/** How extras are grouped in the totals (wreaths by size), shared by the text to Tyler and the board. Pure. */
+export const extraKey = (i: Item) => `${/wreath/i.test(i.what) ? "wreath" + (wreathSize(i.what) ?? "") : i.what.toLowerCase()}|${i.colour ?? ""}`;
 export function extraLabel(i: Item, n: number): string {
   const size = /wreath/i.test(i.what) ? wreathSize(i.what) : null;
   const what = size ? `${n > 1 ? "wreaths" : "wreath"} ${size}in` : (n > 1 ? plural(i.what) : i.what).replace(/"/g, "in");
@@ -287,7 +289,7 @@ export function tylerParts(lead: string, label: string, jobs: TJob[], extraPct: 
       byJob.push(`${tagOf(j)} ${l.rooflineFt ? `${l.rooflineFt} ft` : "? ft"} ${l.rooflineColour ?? "?"}${e}`);
     } else byJob.push(`${tagOf(j)} extras only`);
     for (const i of l.items) {
-      const k = `${/wreath/i.test(i.what) ? "wreath" + (wreathSize(i.what) ?? "") : i.what.toLowerCase()}|${i.colour ?? ""}`;
+      const k = extraKey(i);
       const x = extras.get(k);
       extras.set(k, { item: x?.item ?? i, n: (x?.n ?? 0) + (i.count ?? 1) });
     }
@@ -844,7 +846,9 @@ export async function llPage(env: Env, now = Date.now()) {
       feetEst: l ? !!(l.kind === "permanent" ? l.permanentEst : l.rooflineEst) : false, suggested: l?.kind === "permanent" && !l.trackColour ? l.trackSuggested ?? null : null, photos: r?.photos?.length ?? 0,
       extras: l?.items.map((i) => `${i.count ? i.count + " " : ""}${i.what}${i.colour ? " " + i.colour : ""}`) ?? [], sources: l?.sources ?? "", changed: l?.changed ?? "", unsure: l?.unsure ?? null,
       line: r?.line ?? null, handsOff: r?.handsOff ?? null, staleLine: r?.staleLine ?? null, written: r?.written ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null,
-      status: r ? statusOf(r, mode) : "not read yet", checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [] };
+      status: r ? statusOf(r, mode) : "not read yet", checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [],
+      // For the day by day board (src/loadboard.ts): the load itself and where the job is.
+      load: l, rooflineBought: r?.rooflineBought, first: r?.first ?? "", street: r?.street ?? "" };
   }).sort((a, b) => (a.dates[0] ?? "9999").localeCompare(b.dates[0] ?? "9999") || a.job - b.job);
   // Tomorrow's text as it would read now, from the job list (the 5pm text reads tomorrow's visits from Jobber again).
   const tj: TJob[] = cands.filter((c) => c.dates.includes(tm.date)).sort((a, b) => a.n - b.n).map((c) => ({ jobNumber: c.n, first: recs.get(c.id)?.first || c.client.split(/\s+/)[0] || "", load: recs.get(c.id)?.load ?? null, rooflineBought: recs.get(c.id)?.rooflineBought }));

@@ -541,8 +541,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     }
     // Dunzo material checklists (Rivet): each job's checklist as it would go into Jobber, and the text to Sam.
     if (p === "/admin/dash/materials") {
-      const M = await import("./materials");
-      try { return json(await M.matPage(env)); } catch (e) { return json({ error: errorText(e) }, 500); }
+      // The day by day board (src/loadboard.ts): jobs with a visit today or later, by day. fresh=1 reads Jobber's visits again.
+      const B = await import("./loadboard");
+      try { return json(await B.matBoardPage(env, Date.now(), url.searchParams.get("fresh") === "1")); } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Read only: does Quo narrow /calls to one customer? Counts only, no call content.
     if (p === "/admin/dash/quo-filter-check") {
@@ -580,8 +581,8 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
     // Santa's Lights load (Tinsel): every install job with its footage, colour and extras, and tomorrow's text to Tyler.
     // run: one batch now, always in preview (writes nothing to Jobber, asks and texts nobody).
     if (p === "/admin/dash/lightsload") {
-      const L = await import("./lightsload");
-      try { return json(await L.llPage(env)); } catch (e) { return json({ error: errorText(e) }, 500); }
+      const B = await import("./loadboard");
+      try { return json(await B.llBoardPage(env, Date.now(), url.searchParams.get("fresh") === "1")); } catch (e) { return json({ error: errorText(e) }, 500); }
     }
     if (p === "/admin/dash/lightsload-run" && req.method === "POST") {
       const L = await import("./lightsload");
