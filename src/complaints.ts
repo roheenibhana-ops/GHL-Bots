@@ -14,6 +14,8 @@ export type Grade = "A" | "B" | "C" | "D" | "F";
 export interface Finding {
   key: string; phone?: string; ghlId?: string; name?: string; company: Account | "unknown"; grade: Grade;
   what: string; how: string; open: boolean; when?: string; quote?: string; fix: string[]; source: "texts" | "calls" | "ghl"; at: string;
+  /** Found by the live watch (src/uhwatch.ts), not the full scan: the customer line it joins, and the message it came from. */
+  ck?: string; auto?: boolean; msgKey?: string;
 }
 
 // A first sieve so only conversations with some sign of trouble are read closely. It is wide on purpose: the reader decides.
@@ -108,7 +110,7 @@ export function callBlocks(calls: QuoCall[]): { text: string; refs: Record<strin
 /** Groups findings into one line per customer: the worst grade, the newest first, every issue kept. Pure. */
 export function byCustomer(rows: Finding[]): (Finding & { ck: string; issues: Finding[] })[] {
   const order = (g: Grade) => GRADES.indexOf(g);
-  const keyOf = (f: Finding) => (digits(f.phone) ? "p" + digits(f.phone) : f.ghlId ? "g" + f.ghlId : "n" + (f.name ?? f.key).toLowerCase().replace(/\s+/g, " "));
+  const keyOf = (f: Finding) => f.ck || (digits(f.phone) ? "p" + digits(f.phone) : f.ghlId ? "g" + f.ghlId : "n" + (f.name ?? f.key).toLowerCase().replace(/\s+/g, " "));
   const m = new Map<string, Finding[]>();
   for (const f of rows) m.set(keyOf(f), [...(m.get(keyOf(f)) ?? []), f]);
   const out = [...m.entries()].map(([ck, list]) => {
@@ -139,14 +141,14 @@ export async function complaintsStart(env: Env): Promise<ScanState> {
   return body;
 }
 
-async function readBatch(env: Env, label: string, text: string): Promise<ReturnType<typeof parseFound>> {
+export async function readBatch(env: Env, label: string, text: string): Promise<ReturnType<typeof parseFound>> {
   if (!text) return [];
   const raw = await runAgent(env, { name: "complaints", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 6000 }, [{ role: "user", content: `${label}\n\n${text}` }]);
   return parseFound(raw);
 }
 
 /** A name for a phone number from GoHighLevel, when the conversation never said it. */
-async function nameFor(env: Env, phone: string, company: Account | "unknown"): Promise<{ name?: string; company?: Account }> {
+export async function nameFor(env: Env, phone: string, company: Account | "unknown"): Promise<{ name?: string; company?: Account }> {
   for (const co of (company === "unknown" ? ["dunzo", "lights"] : [company]) as Account[]) {
     try {
       const c = credsFor(env, co);
@@ -257,7 +259,7 @@ export function isResolved(m: Mark | undefined, open: boolean): boolean {
   return !open;
 }
 
-const pushLog = (log: LogEntry[] | undefined, e: LogEntry) => [e, ...(log ?? [])].slice(0, LOG_MAX);
+export const pushLog = (log: LogEntry[] | undefined, e: LogEntry) => [e, ...(log ?? [])].slice(0, LOG_MAX);
 
 /** A tick changed. Resolving stamps who and when and is written to the log; "fixed" is the same as resolved. Pure. */
 export function applyMark(prev: Mark | undefined, field: string, value: boolean, who: string, now: string): Mark {
@@ -401,14 +403,14 @@ async function legacyMarks(env: Env): Promise<Record<string, Mark>> {
   return r?.body ?? {};
 }
 /** Every customer's marks: the old shared row, then each customer's own row on top (newest row last wins). */
-async function marksMap(env: Env): Promise<Record<string, Mark>> {
+export async function marksMap(env: Env): Promise<Record<string, Mark>> {
   const [old, rows] = await Promise.all([legacyMarks(env), sbAll<{ body: MarkRow }>(env, "library?kind=eq.cmpmark&select=body&order=id.asc")]);
   const out: Record<string, Mark> = { ...old };
   for (const r of rows) if (r.body?.ck) out[r.body.ck] = r.body.mark ?? {};
   return out;
 }
 /** Reads this one customer's marks right before writing, changes them, and writes only that customer's row back. */
-async function changeMark(env: Env, ck: string, f: (m: Mark | undefined) => Mark): Promise<Mark> {
+export async function changeMark(env: Env, ck: string, f: (m: Mark | undefined) => Mark): Promise<Mark> {
   if (!ck) throw new Error("No customer given.");
   const q = `library?kind=eq.cmpmark&body->>ck=eq.${encodeURIComponent(ck)}`;
   const [own] = await sb<{ body: MarkRow }[]>(env, "GET", `${q}&select=body&order=id.desc&limit=1`);
@@ -459,7 +461,7 @@ export const refreshCost = (c: { company: Account | "unknown"; ghlId?: string; p
 };
 
 /** Every recent message with one customer in GoHighLevel and Quo. Never writes anything. A part that fails is named in `errors`. */
-async function convFor(env: Env, c: { phone?: string; ghlId?: string; company: Account | "unknown"; name?: string; issues?: { company: Account | "unknown"; ghlId?: string }[] }, users: Record<string, string>): Promise<{ msgs: ConvMsg[]; errors: string[] }> {
+export async function convFor(env: Env, c: { phone?: string; ghlId?: string; company: Account | "unknown"; name?: string; issues?: { company: Account | "unknown"; ghlId?: string }[] }, users: Record<string, string>): Promise<{ msgs: ConvMsg[]; errors: string[] }> {
   const msgs: ConvMsg[] = [];
   const errors: string[] = [];
   const cos = (c.company === "unknown" ? ["dunzo", "lights"] : [c.company]) as Account[];
@@ -514,11 +516,11 @@ async function convFor(env: Env, c: { phone?: string; ghlId?: string; company: A
   return { msgs, errors };
 }
 
-async function latestMap(env: Env): Promise<Record<string, UhLatest>> {
+export async function latestMap(env: Env): Promise<Record<string, UhLatest>> {
   const rows = await sbAll<{ body: UhLatest }>(env, "library?kind=eq.uhlatest&select=body&order=id.asc");
   return Object.fromEntries(rows.filter((r) => r.body?.ck).map((r) => [r.body.ck, r.body]));
 }
-async function saveLatest(env: Env, v: UhLatest): Promise<void> {
+export async function saveLatest(env: Env, v: UhLatest): Promise<void> {
   const got = await sb<unknown[]>(env, "PATCH", `library?kind=eq.uhlatest&body->>ck=eq.${encodeURIComponent(v.ck)}`, { body: v }, "return=representation");
   if (!got?.length) await sb(env, "POST", "library", { company: "all", kind: "uhlatest", body: v }, "return=minimal");
 }
@@ -531,9 +533,10 @@ async function refreshCustomer(env: Env, x: Cust, users: Record<string, string>)
   await saveLatest(env, v);
   return v;
 }
-async function loadAll(env: Env) {
+export async function loadAll(env: Env) {
   const [st] = await sb<{ body: ScanState }[]>(env, "GET", "library?kind=eq.cmpstate&select=body&order=id.desc&limit=1");
-  const rows = (await sbAll<{ body: Finding }>(env, "library?kind=eq.complaint&select=body&order=id.asc")).map((r) => r.body);
+  // The scan's findings and the live watch's (kind `uhfound`, kept when the scan is run again, which clears `complaint`).
+  const rows = (await sbAll<{ body: Finding }>(env, "library?kind=in.(complaint,uhfound)&select=body&order=id.asc")).map((r) => r.body);
   return { st: st?.body ?? null, customers: byCustomer(rows) };
 }
 
@@ -609,10 +612,14 @@ export async function complaintsList(env: Env, co = "all") {
       newMsg: newMsg ? { ...newMsg, ago: relDay(pacDay(newMsg.at), today) } : null,
       conv: lt?.last ?? null, refreshedAt: lt?.refreshedAt ?? null, refreshError: lt?.error ?? null,
       resolvedAgo: mark.resolvedAt ? relDay(pacDay(mark.resolvedAt), today) : null,
+      // Found by the live watch in the last 48 hours: the small New badge.
+      autoNew: (x.issues ?? []).some((i) => i.auto && Date.now() - (Date.parse(i.at ?? "") || 0) < 48 * 3600_000),
     };
   });
   const open = list.filter((x) => !x.resolved);
+  const watch = await (await import("./uhwatch")).watchStatus(env).catch(() => null);
   return {
+    watch,
     scan: s ? { startedAt: s.startedAt, finishedAt: s.finishedAt ?? null, texts: s.msgSeen, calls: s.callsSeen, ghl: (s.ghl.dunzo?.seen ?? 0) + (s.ghl.lights?.seen ?? 0), read: s.read } : null,
     assignees: [...ASSIGNEES],
     today,

@@ -131,6 +131,9 @@ export default {
       let payload: unknown;
       try { payload = JSON.parse(text); } catch { payload = { raw: text.slice(0, 5000) }; }
       await sb(env, "POST", "webhook_log", { payload }, "return=minimal");
+      // Live complaint watch (owner, 2026-12-12): a customer message that sounds like trouble is queued for a closer read,
+      // whatever the bot's mode. Two database calls at most, after GHL has its answer.
+      ctx.waitUntil((async () => (await import("./uhwatch")).uwFromWebhook(env, payload as Record<string, never>))().catch(() => undefined));
       // The bot runs after we answer GHL, so a slow reply never makes GHL retry. Failures are logged for debugging.
       if (env.BOT_MODE !== "off") {
         ctx.waitUntil(handleInbound(env, payload as InboundPayload).catch((e) => sb(env, "POST", "webhook_log", { payload: { botError: (e as Error).message.slice(0, 400) } }, "return=minimal").catch(() => undefined)));
@@ -218,6 +221,7 @@ export default {
       if (!p.contactId || !p.body || p.direction === "outbound") return json({ ok: true, ignored: true });
       const account: Account = p.locationId === env.GHL_LOCATION_DUNZO ? "dunzo" : "lights";
       const creds = credsFor(env, account);
+      ctx.waitUntil((async () => (await import("./uhwatch")).uwFromWebhook(env, p))().catch(() => undefined));
 
       if (isStopMessage(p.body)) {
         await setDnd(creds, p.contactId);
@@ -1221,6 +1225,13 @@ export default {
       if (cards.read) return;
       // A card read on an earlier minute goes straight on to its draft quote and the email to the team. That takes a whole run too.
       if (await (await import("./cardauto")).autoQuoteNext(env).catch(() => null)) return;
+      // Live complaint watch (owner, 2026-12-12): on minutes ending 2, new Quo texts and calls the app already wrote down are
+      // checked in code, then up to 2 queued customer messages are read with the full scan's reader (about 13 to 20 calls each,
+      // one email a run). A new complaint goes on Unhappy customers, to Kristina, and she is emailed. It runs before quote
+      // learning, which shares minutes ending 2 and with many open quotes would take every one of them. When it reads someone
+      // or writes to its queue, the rest of the minute waits (quote learning still has minutes ending 7; the flows and Quote
+      // draft's lead search pick up on the next minute): accepted.
+      if (await (await import("./uhwatch")).uwTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes one sent quote is read back from Jobber, to learn what a person changed and what the customer bought.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 2 && (await (await import("./quotelearn")).learnNext(env).catch(() => null))) return;
       // Answers to customers who wrote in go out as soon as their 5 minutes are up (owner, 2026-12-09), not only on the agents' own run.
