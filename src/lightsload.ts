@@ -113,7 +113,9 @@ export type Load = { kind: "seasonal" | "permanent"; rooflineFt: number | null; 
   /** The footage is the model's estimate from the photos, not written anywhere. */
   rooflineEst?: boolean; permanentEst?: boolean;
   /** Permanent only, when no track colour is written: the colour the photos suggest. Never the customer's choice. */
-  trackSuggested?: string | null };
+  trackSuggested?: string | null;
+  /** Shown only (src/similar.ts loadWithSimilar, never stored): the footage came from similar finished jobs, with their count and spread. */
+  rooflineSim?: { n: number; lo: number; hi: number }; permanentSim?: { n: number; lo: number; hi: number } };
 
 const ft = (v: unknown): number | null => { const n = typeof v === "string" ? Number(v.replace(/[^0-9.]/g, "")) : Number(v); return Number.isFinite(n) && n >= 5 && n <= 3000 ? Math.round(n) : null; };
 const short = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/[–—]/g, ",").replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -178,10 +180,10 @@ export function loadLine(l: Load | null | undefined): string | null {
   if (l.kind === "permanent") {
     if (!l.permanentFt && !l.trackColour && !l.trackSuggested) return null;
     const track = l.trackColour ? `${l.trackColour} track` : l.trackSuggested ? `${l.trackSuggested} track (suggested from photos, check)` : "track colour not known yet";
-    return `${MARKER}Permanent${l.permanentFt ? ` approx ${l.permanentFt} ft${l.permanentEst ? " (estimate, check)" : ""}` : ", footage not known yet"}, ${track}`;
+    return `${MARKER}Permanent${l.permanentFt ? ` approx ${l.permanentFt} ft${l.permanentEst ? " (estimate, check)" : l.permanentSim ? " (similar jobs, check)" : ""}` : ", footage not known yet"}, ${track}`;
   }
   const parts: string[] = [];
-  if (l.rooflineFt || l.rooflineColour) parts.push(`Roofline${l.rooflineFt ? ` approx ${l.rooflineFt} ft${l.rooflineEst ? " (estimate, check)" : ""}` : ""}${l.rooflineColour ? ` = ${l.rooflineColour}` : " (colour not known yet)"}`);
+  if (l.rooflineFt || l.rooflineColour) parts.push(`Roofline${l.rooflineFt ? ` approx ${l.rooflineFt} ft${l.rooflineEst ? " (estimate, check)" : l.rooflineSim ? " (similar jobs, check)" : ""}` : ""}${l.rooflineColour ? ` = ${l.rooflineColour}` : " (colour not known yet)"}`);
   for (const i of l.items) parts.push(`${i.count ? `${i.count} ` : ""}${i.count && i.count > 1 ? plural(i.what) : i.what}${i.colour ? ` = ${i.colour}` : ""}`);
   if (!parts.length) return null;
   return (MARKER + parts.join(" / ")).replace(/[–—]/g, ",");
@@ -274,17 +276,19 @@ export function tylerParts(lead: string, label: string, jobs: TJob[], extraPct: 
     if (!l) { check.push(`${who(j)} (not read yet)`); byJob.push(`${tagOf(j)} not read yet`); continue; }
     if (l.kind === "permanent") {
       const track = l.trackColour ? `${l.trackColour} track` : l.trackSuggested ? `${l.trackSuggested} track (suggested, check)` : "track colour not known";
-      perm.push(`job ${j.jobNumber} ${l.permanentFt ? `approx ${l.permanentFt} ft${l.permanentEst ? " (est)" : ""}` : "footage not known"}, ${track}`);
+      perm.push(`job ${j.jobNumber} ${l.permanentFt ? `approx ${l.permanentFt} ft${l.permanentEst ? " (est)" : l.permanentSim ? " (sim)" : ""}` : "footage not known"}, ${track}`);
       if (l.permanentFt && l.permanentEst) est.push(tagOf(j));
-      const miss = [!l.permanentFt ? "no footage yet" : "", !l.trackColour ? (l.trackSuggested ? "track colour only suggested from photos" : "no track colour yet") : ""].filter(Boolean);
+      const miss = [!l.permanentFt ? "no footage yet" : l.permanentSim ? "footage only from similar jobs" : "", !l.trackColour ? (l.trackSuggested ? "track colour only suggested from photos" : "no track colour yet") : ""].filter(Boolean);
       if (miss.length) check.push(`${who(j)} (${!l.permanentFt && !l.trackColour && !l.trackSuggested ? "no footage or track colour yet" : miss.join(", ")})`);
       continue;
     }
-    const e = l.rooflineEst ? " (est)" : "";
+    // Footage from similar finished jobs (src/similar.ts) counts like an estimate, marked "(sim)" and listed to check.
+    const e = l.rooflineEst ? " (est)" : l.rooflineSim ? " (sim)" : "";
     if (l.rooflineFt && l.rooflineColour) {
       by.set(l.rooflineColour, (by.get(l.rooflineColour) ?? 0) + l.rooflineFt);
       byJob.push(`${tagOf(j)} ${l.rooflineFt} ft ${l.rooflineColour}${e}`);
       if (l.rooflineEst) est.push(tagOf(j));
+      if (l.rooflineSim) check.push(`${who(j)} (footage only from similar jobs)`);
     } else if (j.rooflineBought !== false || l.rooflineFt || l.rooflineColour) {
       check.push(`${who(j)} (${!l.rooflineFt && !l.rooflineColour ? "no footage or colour yet" : !l.rooflineFt ? `no footage yet, ${colourWords(l.rooflineColour!)}` : `no colour yet, approx ${l.rooflineFt} ft${e}`})`);
       byJob.push(`${tagOf(j)} ${l.rooflineFt ? `${l.rooflineFt} ft` : "? ft"} ${l.rooflineColour ?? "?"}${e}`);
@@ -331,6 +335,10 @@ export type LlRec = {
   pre?: { at: string; load: Load; lines?: { name: string; quantity?: number | null }[]; learnIds?: string[] };
   /** The lessons (src/joblearn.ts) the current load was read with. */
   learnIds?: string[];
+  /** The job's city and 5 digit ZIP (for similar jobs nearby). */
+  city?: string; zip?: string;
+  /** Suggestions from similar finished jobs (src/similar.ts): shown over unknown footage only, never part of `load`. */
+  sim?: import("./similar").SimFields;
 };
 type Row = { id: number; body: LlRec };
 /** CompanyCam, read once a day: the photo notes of every project at the address, and up to 4 photo links with their lasting keys. */
@@ -604,13 +612,13 @@ const remember = (past: string[] | undefined, line: string) => [...(past ?? []).
 /** How many open visits get their line written in one run; the rest follow on the next check (call limit). */
 const VISIT_CAP = 2;
 
-async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: boolean, now: number, ref: { id: number | null }, all: LlRec[], learn: Learn | null | undefined = undefined): Promise<{ rec: LlRec; did: string }> {
+async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: boolean, now: number, ref: { id: number | null }, all: LlRec[], learn: Learn | null | undefined = undefined, hist: import("./similar").HistJob[] | null = null): Promise<{ rec: LlRec; did: string }> {
   const nowIso = new Date(now).toISOString();
   const kind = isPermanent(j.title) ? "permanent" : "seasonal";
   const ph = j.client?.phones.find((p) => p.primary) ?? j.client?.phones[0];
   const phone = normalizePhone(ph?.number ?? "") ?? null;
   const open = j.visits.nodes.filter((v) => !v.isComplete);
-  const r: LlRec = { ...(row?.body ?? {}), jobId: j.id, jobNumber: j.jobNumber, client: (j.client?.name ?? "").trim(), first: firstOf(j), phone, street: j.property?.address.street1 ?? "", title: (j.title ?? "").trim(), kind,
+  const r: LlRec = { ...(row?.body ?? {}), jobId: j.id, jobNumber: j.jobNumber, client: (j.client?.name ?? "").trim(), first: firstOf(j), phone, street: j.property?.address.street1 ?? "", city: (j.property?.address.city ?? "").trim(), zip: /\b(\d{5})/.exec(j.property?.address.postalCode ?? "")?.[1] ?? "", title: (j.title ?? "").trim(), kind,
     dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), open: open.length > 0 || !j.visits.nodes.length,
     rooflineBought: kind === "seasonal" && rooflineBoughtOf(j.lineItems.nodes), checkedAt: nowIso, ranAs: mode };
   if (r.phone !== row?.body.phone) r.contactId = undefined;
@@ -643,7 +651,13 @@ async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: 
   // Frozen once a visit is complete or a visit's Pacific day has come (the crew's photos and notes can be in before the visit
   // is closed). It keeps the job's lines it read and the lessons it was read with (src/joblearn.ts).
   if (r.load && (await import("./joblearn")).preOpen(j.visits.nodes, now)) r.pre = { at: nowIso, load: r.load, lines: j.lineItems.nodes.map((l) => ({ name: l.name, quantity: l.quantity ?? null })), learnIds: r.learnIds ?? [] };
-  const line = loadLine(r.load);
+  // Similar finished jobs (src/similar.ts): in code, not in the read hash, kept beside the load (r.sim), never in it. The line
+  // shows the footage tagged; a suggestion is kept for the day and only moves on a real change, so the line does not flip.
+  const S = await import("./similar");
+  const today = pacific(now).date;
+  if (S.simMode(env) === "off") r.sim = undefined;
+  else if (hist && r.load) r.sim = S.stick(r.sim, S.suggest(hist, S.probeOfLoad(r, r.load), S.fieldsForLoad(r.load, !!r.rooflineBought), today), today);
+  const line = loadLine(S.simMode(env) === "on" ? S.loadWithSimilar(r.load, r.sim) : r.load);
   r.line = line;
   // An app line still in Jobber when there is nothing to write now: shown on the page, never deleted.
   r.staleLine = !line ? appLineOf(j.instructions) : null;
@@ -739,6 +753,7 @@ async function workStep(env: Env, s: State, mode: LlMode, write: boolean, now: n
   if (!pick.length) return { jobs: out };
   const got = await readJobs(env, pick.map((c) => c.id));
   const learn = await (await import("./joblearn")).learnFor(env, "lights").catch(() => null);
+  const hist = await (await import("./similar")).histFor(env, "lights").catch(() => null);
   for (const c of pick) {
     const j = got[c.id];
     const row = byJob.get(c.id) ?? null;
@@ -751,7 +766,7 @@ async function workStep(env: Env, s: State, mode: LlMode, write: boolean, now: n
     }
     try {
       const ref = { id: row?.id ?? null };
-      const { rec, did } = await workJob(env, row, j, mode, write, now, ref, [...recs.values()], learn);
+      const { rec, did } = await workJob(env, row, j, mode, write, now, ref, [...recs.values()], learn, hist);
       await saveRec(env, ref.id, rec);
       recs.set(c.id, rec);
       out.push({ job: c.n, did });
@@ -782,10 +797,12 @@ async function tomorrowJobs(env: Env, now: number): Promise<{ date: string; labe
     after = r.visits.pageInfo.endCursor;
   }
   const recs = new Map((await loadRecs(env)).map((x) => [x.body.jobId, x.body]));
+  const S = await import("./similar");
+  const sim = S.simMode(env) === "on";
   const jobs = [...seen.values()].sort((a, b) => a.jobNumber - b.jobNumber).map((j) => {
     const rec = recs.get(j.id);
     const f = (j.client?.firstName ?? "").trim() || (j.client?.name ?? "").trim().split(/\s+/)[0] || "";
-    return { jobNumber: j.jobNumber, first: rec?.first || f, load: rec?.load ?? null, rooflineBought: rec?.rooflineBought };
+    return { jobNumber: j.jobNumber, first: rec?.first || f, load: sim ? S.loadWithSimilar(rec?.load, rec?.sim) : rec?.load ?? null, rooflineBought: rec?.rooflineBought };
   });
   return { date, label, jobs };
 }
@@ -852,8 +869,11 @@ export async function llTick(env: Env, now = Date.now(), o: { force?: boolean; o
 // ---------- The dashboard ----------
 export async function llPage(env: Env, now = Date.now()) {
   const mode = llMode(env);
-  const [{ s }, rows, ty] = await Promise.all([loadState(env), loadRecs(env), loadTyler(env)]);
-  const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
+  const S = await import("./similar");
+  const simOn = S.simMode(env) === "on";
+  const [{ s }, rows, ty, hist] = await Promise.all([loadState(env), loadRecs(env), loadTyler(env), simOn ? S.loadHist(env, "lights").catch(() => null) : Promise.resolve(null)]);
+  // Shown with footage from similar finished jobs where it is unknown (the record keeps the load as read).
+  const recs = new Map(rows.map((x) => [x.body.jobId, simOn && x.body.load ? { ...x.body, load: S.loadWithSimilar(x.body.load, x.body.sim) } : x.body]));
   const tm = tomorrowOf(now);
   const cands = s.cands.filter((c) => !isTestJob(c.client, c.title));
   const jobs = cands.map((c) => {
@@ -861,7 +881,7 @@ export async function llPage(env: Env, now = Date.now()) {
     const l = r?.load ?? null;
     return { jobId: c.id, job: c.n, client: c.client, title: c.title, dates: c.dates, unscheduled: c.unscheduled, kind: r?.kind ?? (isPermanent(c.title) ? "permanent" : "seasonal"),
       feet: l ? (l.kind === "permanent" ? l.permanentFt : l.rooflineFt) : null, colour: l ? (l.kind === "permanent" ? l.trackColour : l.rooflineColour) : null,
-      feetEst: l ? !!(l.kind === "permanent" ? l.permanentEst : l.rooflineEst) : false, suggested: l?.kind === "permanent" && !l.trackColour ? l.trackSuggested ?? null : null, photos: r?.photos?.length ?? 0,
+      feetEst: l ? !!(l.kind === "permanent" ? l.permanentEst : l.rooflineEst) : false, feetSim: l ? !!(l.kind === "permanent" ? l.permanentSim : l.rooflineSim) : false, suggested: l?.kind === "permanent" && !l.trackColour ? l.trackSuggested ?? null : null, photos: r?.photos?.length ?? 0,
       extras: l?.items.map((i) => `${i.count ? i.count + " " : ""}${i.what}${i.colour ? " " + i.colour : ""}`) ?? [], sources: l?.sources ?? "", changed: l?.changed ?? "", unsure: l?.unsure ?? null,
       line: r?.line ?? null, handsOff: r?.handsOff ?? null, staleLine: r?.staleLine ?? null, written: r?.written ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null,
       status: r ? statusOf(r, mode) : "not read yet", checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [],
@@ -870,6 +890,8 @@ export async function llPage(env: Env, now = Date.now()) {
   }).sort((a, b) => (a.dates[0] ?? "9999").localeCompare(b.dates[0] ?? "9999") || a.job - b.job);
   // Tomorrow's text as it would read now, from the job list (the 5pm text reads tomorrow's visits from Jobber again).
   const tj: TJob[] = cands.filter((c) => c.dates.includes(tm.date)).sort((a, b) => a.n - b.n).map((c) => ({ jobNumber: c.n, first: recs.get(c.id)?.first || c.client.split(/\s+/)[0] || "", load: recs.get(c.id)?.load ?? null, rooflineBought: recs.get(c.id)?.rooflineBought }));
-  return { mode, at: llAt(env), extra: llExtra(env), lead: leadOf(env, "lights"), tomorrow: tm, preview: tylerText(leadOf(env, "lights"), tm.label, tj, llExtra(env)), tyler: ty.t.tyler ?? null, tylerLog: ty.t.tylerLog ?? [],
+  const hs = S.histStats(S.histOf(hist?.s));
+  const similar = { on: simOn, values: jobs.filter((j) => j.feetSim).length, jobs: jobs.filter((j) => j.feetSim).length, hist: hs, at: hist?.s.at ?? null, done: !!hist?.s.back.done };
+  return { mode, at: llAt(env), extra: llExtra(env), similar, lead: leadOf(env, "lights"), tomorrow: tm, preview: tylerText(leadOf(env, "lights"), tm.label, tj, llExtra(env)), tyler: ty.t.tyler ?? null, tylerLog: ty.t.tylerLog ?? [],
     scannedAt: s.scannedAt ?? null, scanning: !!s.scan, jobs };
 }

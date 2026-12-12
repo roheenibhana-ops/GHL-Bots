@@ -108,9 +108,13 @@ export function kindOf(lines: string[], title?: string | null): MatKind | null {
 /** "call": what the customer or the team said on a phone call (a Quo call summary or voicemail); it counts as written,
  * below Clark's notes and team updates, above photos, estimates and defaults (owner, 2026-12-11: "you def need to read ghl
  * and quo to pick up on job details"). Its value carries the call's date. */
-export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown" | "clark_form" | "team" | "call";
+/** "similar": what similar finished jobs really had (src/similar.ts). Only ever shown as an overlay on an unknown field, never
+ * stored in the checklist the app keeps. */
+export type Src = "quote" | "clark" | "customer" | "photo" | "estimate" | "default" | "unknown" | "clark_form" | "team" | "call" | "similar";
 /** A value and where it came from; a team note's value also carries who wrote it (first name) and when. */
-export type F<T> = { v: T | null; src: Src; by?: string; at?: string };
+export type F<T> = { v: T | null; src: Src; by?: string; at?: string;
+  /** A "similar" value only: how many finished jobs it came from and their spread. */
+  n?: number; lo?: number; hi?: number };
 export type Checklist = {
   kind: MatKind;
   // 01 Job
@@ -128,7 +132,7 @@ export type Checklist = {
   notes: string[]; sources: string; unsure: string | null;
 };
 const none = <T>(): F<T> => ({ v: null, src: "unknown" });
-export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known", clark_form: "Clark's paper form", team: "a team note in Jobber", call: "a phone call" };
+export const SRC_WORDS: Record<Src, string> = { quote: "quote line", clark: "Clark's note", customer: "the customer", photo: "photo (please check)", estimate: "estimate (Clark to check)", default: "owner's default", unknown: "not known", clark_form: "Clark's paper form", team: "a team note in Jobber", call: "a phone call", similar: "similar finished jobs (check)" };
 
 const srcOf = (x: unknown): Src => {
   const s = typeof x === "string" ? x.toLowerCase() : "";
@@ -499,10 +503,10 @@ export function withDefaults(c: Checklist, w: Written = {}): Checklist {
  * team note, below Clark's form. Anything not written (photo, estimate, default, unknown) is 0. Pure. */
 export const writtenRank = (s: Src): number => ({ customer: 1, call: 1, quote: 2, clark: 2, team: 3, clark_form: 4 } as Partial<Record<Src, number>>)[s] ?? 0;
 /** What a value's source adds after it in Jobber. Pure. */
-export const tag = (s: Src) => (s === "photo" ? " (photo, check)" : s === "estimate" ? " (estimate, Clark to check)" : s === "default" ? " (default)" : "");
+export const tag = (s: Src) => (s === "photo" ? " (photo, check)" : s === "estimate" ? " (estimate, Clark to check)" : s === "default" ? " (default)" : s === "similar" ? " (similar jobs, check)" : "");
 const val = <T>(f: F<T>, show: (v: T) => string = (v) => String(v)) => (f.v === null ? "?" : `${show(f.v)}${tag(f.src)}`);
 /** Gutter feet as the supplier wants them: what was measured, plus 20 (the supplier adds it). Never a summed number. Pure. */
-export const feetPlus = (ft: number | null, src: Src = "clark") => (ft === null ? "Gutter ? ft" : `Gutter ${src === "estimate" ? "approx " : ""}${ft} ft + 20${tag(src)}`);
+export const feetPlus = (ft: number | null, src: Src = "clark") => (ft === null ? "Gutter ? ft" : `Gutter ${src === "estimate" || src === "similar" ? "approx " : ""}${ft} ft + 20${tag(src)}`);
 const yn = (b: boolean) => (b ? "yes" : "no");
 const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -689,6 +693,12 @@ export type MatRec = {
   pre?: { at: string; list: Checklist; lines?: { name: string; quantity?: number | null }[]; learnIds?: string[] };
   /** The lessons (src/joblearn.ts) the current list was read with. */
   learnIds?: string[];
+  /** The job's city and 5 digit ZIP (for similar jobs nearby). */
+  city?: string; zip?: string;
+  /** Suggestions from similar finished jobs (src/similar.ts): shown over unknown fields only, never part of `list`. */
+  sim?: import("./similar").SimFields;
+  /** The checklist kind the suggestions were made for (a kind change clears them). */
+  simKind?: MatKind;
 };
 /** The customer's Quo calls and texts, as cached on the record. */
 export type QuoInfo = { at: string; calls: CallNote[]; texts: string[] };
@@ -1062,14 +1072,14 @@ const VISIT_CAP = 2;
 /** Bumped into the read hash of jobs with photos so each is read once for Clark's paper form. */
 export const FORM_READ = "form-v1";
 
-async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null, learn: Learn | null | undefined = undefined): Promise<{ rec: MatRec; did: string }> {
+async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null, learn: Learn | null | undefined = undefined, hist: import("./similar").HistJob[] | null = null): Promise<{ rec: MatRec; did: string }> {
   const nowIso = new Date(now).toISOString();
   const kind = kindOf(j.lineItems.nodes.map((l) => l.name), j.title) ?? kindHint;
   const ph = j.client?.phones.find((p) => p.primary) ?? j.client?.phones[0];
   const phone = normalizePhone(ph?.number ?? "") ?? null;
   const open = j.visits.nodes.filter((v) => !v.isComplete);
   const name = (j.client?.name ?? "").trim();
-  const r: MatRec = { ...(row?.body ?? {}), jobId: j.id, jobNumber: j.jobNumber, client: name, last: lastOf(name, j.client?.lastName), first: firstOf(j), phone, street: j.property?.address.street1 ?? "", address: fullAddress(j.property?.address), title: (j.title ?? "").trim(), kind,
+  const r: MatRec = { ...(row?.body ?? {}), jobId: j.id, jobNumber: j.jobNumber, client: name, last: lastOf(name, j.client?.lastName), first: firstOf(j), phone, street: j.property?.address.street1 ?? "", address: fullAddress(j.property?.address), city: (j.property?.address.city ?? "").trim(), zip: /\b(\d{5})/.exec(j.property?.address.postalCode ?? "")?.[1] ?? "", title: (j.title ?? "").trim(), kind,
     dates: [...new Set(open.filter((v) => v.startAt).map((v) => pDate(v.startAt!)))].sort(), open: open.length > 0 || !j.visits.nodes.length, checkedAt: nowIso, ranAs: mode, createdAt: j.createdAt };
   if (r.phone !== row?.body.phone) { r.contactId = undefined; r.quo = undefined; }
   const did: string[] = [];
@@ -1141,22 +1151,33 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   // Frozen once a visit is complete or a visit's Pacific day has come (the crew's photos and story can be in before the visit is
   // closed). It keeps the job's lines it read and the lessons it was read with (src/joblearn.ts).
   if (r.list && r.list.kind === kind && (await import("./joblearn")).preOpen(j.visits.nodes, now)) r.pre = { at: nowIso, list: r.list, lines: j.lineItems.nodes.map((l) => ({ name: l.name, quantity: l.quantity ?? null })), learnIds: r.learnIds ?? [] };
-  const block = blockOf(r.list, await cardUrl(env, j.jobNumber).catch(() => null));
+  // Similar finished jobs (src/similar.ts): in code, no model call, not in the read hash. Kept beside the list (r.sim), never in
+  // it, so the question to the customer, the snapshot above and Sam's change key never see it. With the history unread this
+  // run, the last suggestions stay.
+  const S = await import("./similar");
+  const today = pacific(now).date;
+  // A job whose kind changed (a clean quoted again as an install) drops the old kind's suggestions at once.
+  if (S.simMode(env) === "off" || !r.list || r.list.kind !== kind || (r.sim && r.simKind !== r.list.kind)) { r.sim = undefined; r.simKind = undefined; }
+  if (S.simMode(env) === "on" && hist && r.list && r.list.kind === kind) { r.sim = S.stick(r.sim, S.suggest(hist, S.probeOfList(r, r.list), S.fieldsForList(r.list), today), today); r.simKind = r.list.kind; }
+  const link = await cardUrl(env, j.jobNumber).catch(() => null);
+  const block = blockOf(r.list, link);
+  // What Jobber gets: the block with any suggestions shown (with a card link that is only the marker and the link anyway).
+  const shown = r.sim && r.list ? blockOf(S.withSimilar(r.list, r.sim), link) : block;
   if (block && blockCore(block) !== blockCore(r.block)) { if (!r.madeAt) r.madeAt = nowIso; else r.changedAt = nowIso; }
   r.block = block;
   if (!block || r.handsOff) r.wouldWrite = null;
   if (block && !r.handsOff) {
-    const jb = jobberBlock(block);
+    const jb = jobberBlock(shown);
     const jobNew = withBlock(j.instructions, jb);
     const visits = open.filter((v) => withBlock(v.instructions, jb) !== norm(v.instructions));
     const needed = jobNew !== norm(j.instructions) || visits.length > 0;
-    if (!needed) { r.written = { at: r.written?.block === block ? r.written.at : nowIso, block, visits: open.length }; r.wouldWrite = null; r.past = remember(r.past, jb ?? block); }
+    if (!needed) { r.written = { at: r.written?.block === block ? r.written.at : nowIso, block, visits: open.length }; r.wouldWrite = null; r.past = remember(r.past, jb ?? shown ?? block); }
     else if (!write) r.wouldWrite = jb;
     else {
       try {
         // Saved as the app's before it goes on, so a run cut short is never taken for Clark's edit. A first write that fails
         // leaves no block on the job; with no write ever gone through (r.written unset) that is not read as Clark taking it off.
-        r.past = remember(r.past, jb ?? block);
+        r.past = remember(r.past, jb ?? shown ?? block);
         ref.id = await saveRec(env, ref.id, r);
         if (jobNew !== norm(j.instructions)) {
           const m = await gql<{ jobEdit: { job: { id: string } | null; userErrors: { message: string }[] } }>(env, "dunzo",
@@ -1240,6 +1261,8 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
   const got = await readJobs(env, pick.map((c) => c.id));
   // null when the lessons cannot be read: jobs already read wait (see workJob), so the read hash never drops them.
   const learn = await (await import("./joblearn")).learnFor(env, "dunzo").catch(() => null);
+  // Similar finished jobs: one read of the history row (null when off or unread: the records keep their last suggestions).
+  const hist = await (await import("./similar")).histFor(env, "dunzo").catch(() => null);
   for (const c of pick) {
     const j = got[c.id];
     const row = byJob.get(c.id) ?? null;
@@ -1255,7 +1278,7 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
     }
     try {
       const ref = { id: row?.id ?? null };
-      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()], s.liveAt ?? null, learn);
+      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()], s.liveAt ?? null, learn, hist);
       await saveRec(env, ref.id, rec);
       recs.set(c.id, rec);
       out.push({ job: c.n, did });
@@ -1360,13 +1383,13 @@ export async function matTick(env: Env, now = Date.now(), o: { force?: boolean; 
 }
 
 // ---------- The dashboard ----------
-const short = <T>(f: F<T> | undefined, show: (v: T) => string = (v) => String(v)) => (!f || f.v === null ? "?" : show(f.v) + (f.src === "photo" ? " (photo)" : f.src === "estimate" ? " (est.)" : ""));
+const short = <T>(f: F<T> | undefined, show: (v: T) => string = (v) => String(v)) => (!f || f.v === null ? "?" : show(f.v) + (f.src === "photo" ? " (photo)" : f.src === "estimate" ? " (est.)" : f.src === "similar" ? " (sim.)" : ""));
 /** The few fields the table shows for a job. Pure. */
 export function keyFields(c: Checklist | null | undefined): string {
   if (!c) return "";
   if (c.kind === "parts") return [`parts: ${c.partsSold.join(", ") || "?"}`, ...(c.filters.v !== null ? [`filters ${short(c.filters)}`] : [])].join(", ");
   if (c.kind === "clean") return [`guards ${short(c.guardsOn, (v) => (v ? "on" : "off"))}`, c.clean.v ?? "standard", `${short(c.stories)} stor.`, `${short(c.downspouts)} downspouts`, `filters ${short(c.filters)}`].join(", ");
-  return [`${c.size.v ? c.size.v + '"' : '?"'} ${short(c.profile)}`, short(c.gutterColour), c.gutterFt.v !== null ? `${c.gutterFt.v} ft + 20${c.gutterFt.src === "estimate" ? " (est.)" : ""}` : "? ft", `${short(c.downspouts)} x ${short(c.downspoutSize)}`].join(", ");
+  return [`${c.size.v ? c.size.v + '"' : '?"'} ${short(c.profile)}`, short(c.gutterColour), c.gutterFt.v !== null ? `${c.gutterFt.v} ft + 20${c.gutterFt.src === "estimate" ? " (est.)" : c.gutterFt.src === "similar" ? " (sim.)" : ""}` : "? ft", `${short(c.downspouts)} x ${short(c.downspoutSize)}`].join(", ");
 }
 
 /**
@@ -1385,7 +1408,9 @@ export function workDay(j: { dates: string[]; planned: string | null }, today: s
 export async function matPage(env: Env, now = Date.now()) {
   const mode = matMode(env);
   const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-  const [{ s }, rows, sam] = await Promise.all([loadState(env), loadRecs(env), loadSam(env)]);
+  const S = await import("./similar");
+  const simOn = S.simMode(env) === "on";
+  const [{ s }, rows, sam, hist] = await Promise.all([loadState(env), loadRecs(env), loadSam(env), simOn ? S.loadHist(env, "dunzo").catch(() => null) : Promise.resolve(null)]);
   const recs = new Map(rows.map((x) => [x.body.jobId, x.body]));
   const links = new Map(await Promise.all(s.cands.map(async (c) => [c.id, await cardUrl(env, c.n).catch(() => null)] as const)));
   // The day the scheduler (src/dzsched.ts) has planned for a job not booked in Jobber yet, or held for Clark.
@@ -1398,10 +1423,12 @@ export async function matPage(env: Env, now = Date.now()) {
     // The go live rule is applied as the page is shown too, so a record read before the rule (or before going live) never
     // shows a question that would not be sent.
     const r = r0 && r0.wouldAsk && !r0.askedAt && bookedBeforeLive(c.createdAt ?? r0.createdAt, s.liveAt) ? { ...r0, wouldAsk: null, noAsk: r0.noAsk ?? "booked before go live" } : r0;
-    const l = r?.list ?? null;
+    // Shown with any suggestions from similar finished jobs over the unknown fields (the record keeps the list as read).
+    const l = simOn ? S.withSimilar(r?.list ?? null, S.simOf(r)) : r?.list ?? null;
+    const sim = simOn && l ? S.simCount(l) : 0;
     const used = l ? [...new Set((Object.values(l) as unknown[]).filter((v): v is F<unknown> => !!v && typeof v === "object" && "src" in (v as object) && (v as F<unknown>).v !== null).map((f) => SRC_WORDS[f.src]))] : [];
     return { jobId: c.id, job: c.n, client: c.client, title: c.title, kind: r?.kind ?? c.kind, dates: c.dates, unscheduled: c.unscheduled, planned: c.dates.length ? null : planned.get(c.id) ?? null, createdAt: c.createdAt,
-      fields: keyFields(l), block: r?.block ?? null, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
+      fields: keyFields(l), block: sim && r?.block ? blockOf(l, links.get(c.id) ?? null) : r?.block ?? null, sim, written: r?.written ?? null, wouldWrite: r?.wouldWrite ?? null, handsOff: r?.handsOff ?? null, photos: r?.photos?.length ?? 0,
       used, sources: l?.sources ?? "", unsure: l?.unsure ?? null, asked: r?.askedAt ? { at: r.askedAt, text: r.asked, result: r.askResult } : null, wouldAsk: r?.wouldAsk ?? null, askBlocked: r?.askBlocked ?? null, noAsk: r?.noAsk ?? null,
       status: r ? statusOf(r, mode) : "not read yet", card: r ? links.get(c.id) ?? null : null, form: !!r?.form, checkedAt: r?.checkedAt ?? null, readAt: r?.readAt ?? null, errors: r?.errors ?? [],
       // For the day by day board (src/loadboard.ts): the checklist itself and where the job is.
@@ -1412,6 +1439,8 @@ export async function matPage(env: Env, now = Date.now()) {
   const lead = leadOf(env, "dunzo"), first = samFirst(sam.t);
   // Before going live: what Sam's first text in approve or live would be (the backfill line when more than 5 are new).
   const firstText = !acts(mode) && first ? samPlan(onList, {}, "approve", true, lead).text : null;
-  return { mode, at: matAt(env), lead, preview: samPlan(onList, told, mode, first, lead).text, firstText, liveAt: s.liveAt ?? null, sam: sam.t.sam ?? null, samLog: sam.t.log ?? [],
+  const hs = S.histStats(S.histOf(hist?.s));
+  const similar = { on: simOn, values: jobs.reduce((t, j) => t + j.sim, 0), jobs: jobs.filter((j) => j.sim > 0).length, hist: hs, at: hist?.s.at ?? null, done: !!hist?.s.back.done };
+  return { mode, at: matAt(env), lead, similar, preview: samPlan(onList, told, mode, first, lead).text, firstText, liveAt: s.liveAt ?? null, sam: sam.t.sam ?? null, samLog: sam.t.log ?? [],
     scannedAt: s.scannedAt ?? null, scanning: !!s.scan, other: s.other ?? 0, jobs, now: new Date(now).toISOString() };
 }

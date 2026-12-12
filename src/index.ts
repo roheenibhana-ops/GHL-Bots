@@ -1257,6 +1257,14 @@ export default {
       if (await (await import("./crewsheet")).sheetTick(env, event.scheduledTime).catch(() => false)) return;
       // Unhappy customers (owner, 2026-12-12): on minutes ending 4, the conversations of up to 3 open customers read again (oldest read first, about 25 calls at most, GoHighLevel without retries), so the page shows the latest happening. Reads only. When it reads someone, the flows and Quote draft's lead search skip that minute (1 flow run in 10; leads are found on the next even minute): accepted.
       if (await (await import("./complaints")).uhTick(env, event.scheduledTime).catch(() => false)) return;
+      // Similar finished jobs (SIMILAR_JOBS, owner 2026-12-12): on minute 30 (UTC, no other run owns it), one step for one
+      // company (Dunzo on even hours, Lights on odd): once a Pacific day the app's records are folded in (two reads), else one
+      // page of 25 finished Jobber jobs' final lines (one call) until the history is back to July 2025, then one new page a day.
+      // About 4 calls. Reads only. When a step ran (the fold or a page read), everything after it in this minute waits a minute
+      // (once an hour). On minute 30 that means Quote draft's step and the flow watcher and runner (watchFlows, runFlowQueue);
+      // Tinsel, Rivet, Kip, booking texts, joblearn and call grading own other minutes. Accepted, as for uhTick. Throttled or a problem, it returns false and the minute carries on;
+      // after 3 problems in a row it rests 24 hours.
+      if (await (await import("./similar")).simTick(env, event.scheduledTime).catch(() => false)) return;
       // Dunzo Quote draft: new leads nobody has picked up in 5 minutes get asked what the quote needs, then a draft in Jobber (Roheeni, 2026-12-11). One lead a run. Preview writes it down only.
       if (await (await import("./quotebot")).qbTick(env, event.scheduledTime).catch(() => false)) return;
       // Santa's Lights load (Tinsel, 2026-12-11): footage and colour onto each install job in Jobber, the colour asked when unknown, and at 5pm Pacific tomorrow's load texted to Tyler. Preview writes it down only.

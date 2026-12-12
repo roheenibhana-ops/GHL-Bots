@@ -592,6 +592,14 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       try { return json({ ran: await JL.jlTick(env, Date.now(), { force: true, co: b.co === "lights" ? "lights" : b.co === "dunzo" ? "dunzo" : undefined, only: b.job ? String(b.job).slice(0, 40) : undefined, rebuild: !!b.rebuild }) }); }
       catch (e) { return json({ error: errorText(e) }, 500); }
     }
+    // Similar finished jobs (src/similar.ts): one history step now for a company (fold in the records, or one page of 25
+    // finished Jobber jobs). Reads only: no Jobber writes, no texts.
+    if (p === "/admin/dash/similar-run" && req.method === "POST") {
+      const SJ = await import("./similar");
+      const b = (await req.json().catch(() => ({}))) as { co?: string };
+      try { return json({ ran: await SJ.simTick(env, Date.now(), { force: b.co === "lights" ? "lights" : "dunzo" }) }); }
+      catch (e) { return json({ error: errorText(e) }, 500); }
+    }
     if (p === "/admin/dash/materials-run" && req.method === "POST") {
       const M = await import("./materials");
       try { const b = (await req.json().catch(() => ({}))) as { job?: string }; return json({ ran: await M.matTick(env, Date.now(), { force: true, only: b.job ? String(b.job).slice(0, 40) : undefined }) }); }

@@ -580,7 +580,10 @@ const CLARK_PRODUCT: Partial<Record<NeedKey, (f: QbFacts) => string | null>> = {
 
 export interface DraftPlan { title: string; lines: QuoteLineIn[]; total: number; options: number; deposit: number; clark: string[]; notes: string[]; missing: string[]; priced: string[];
   /** What past jobs taught us (src/joblearn.ts quoteHints), for the team only. Never changes a price. */
-  learned?: string[] }
+  learned?: string[];
+  /** What similar finished jobs really had (src/similar.ts simHints), for the team only: never in the facts, the asks, the
+   * lines or a price, never to the customer. */
+  similar?: string[] }
 /** How the price book priced it, with every number, for the team only (the pinned note and Kristina's email). Pure. */
 export function pricedLines(p: PricedCard): string[] {
   const m = (n: number) => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -715,6 +718,7 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
     d.clark.length || d.notes.length ? "Clark to check or price:\n" + [...d.notes, ...d.clark].map((x) => "- " + x).join("\n") : "",
     d.priced?.length ? "How the price book priced it (the quote shows one price per line, no measurements):\n" + d.priced.map((x) => "- " + x).join("\n") : "",
     d.learned?.length ? "What past jobs taught us:\n" + d.learned.map((x) => "- " + x).join("\n") : "",
+    d.similar?.length ? "Similar finished jobs (a suggestion, check):\n" + d.similar.map((x) => "- " + x).join("\n") : "",
     `Photos: ${l.photos.length}${l.otherPhotos ? `, plus ${l.otherPhotos} the app could not open (see the conversation)` : ""}.`,
   ].filter(Boolean).join("\n\n").slice(0, 9000);
 }
@@ -761,7 +765,7 @@ export function takeoverEmail(l: Pick<QbLead, "name" | "source" | "phone" | "cal
   };
 }
 /** The email when the Jobber draft is made: the number, the total, the link, and what Clark still has to check or price. Internal. Pure. */
-export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[]; priced?: string[]; learned?: string[] }): { subject: string; lines: string[] } {
+export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[]; priced?: string[]; learned?: string[]; similar?: string[] }): { subject: string; lines: string[] } {
   const subject = `Draft quote #${q.quoteNumber} ready for ${name}, ${money(q.total)}: check and send from Jobber`;
   const check = [...d.notes, ...d.clark, ...d.missing.map((m) => `Not answered by the customer: ${m}`)];
   return {
@@ -773,6 +777,7 @@ export function draftEmail(name: string, q: { quoteNumber: string; total: number
       ...(check.length ? ["What Clark still needs to check or price:", ...check.map((x) => "- " + x)] : ["Nothing left for Clark to price: everything the price book needs was answered."]),
       ...(d.priced?.length ? ["How it was priced (kept off the quote, which shows one price per line):", ...d.priced.map((x) => "- " + x)] : []),
       ...(d.learned?.length ? ["What past jobs taught us:", ...d.learned.map((x) => "- " + x)] : []),
+      ...(d.similar?.length ? ["Similar finished jobs (a suggestion for Clark to check):", ...d.similar.map((x) => "- " + x)] : []),
       "Nothing has been sent to the customer.",
     ],
   };
@@ -1502,6 +1507,11 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     const ls = await JL.lessonsNow(env).catch(() => null);
     const learned = ls ? JL.quoteHints(ls.lessons, ls.off, JL.qbHintFrom(l.facts)) : [];
     const d = buildDraft(l.facts, products, { pastJobs, photos: l.photos.length + (l.otherPhotos ?? 0), learned });
+    // What similar finished jobs really had (one read, code only): team lines only. Added after the draft is built, so the
+    // facts, the questions, the lines and the prices are exactly as without it.
+    const SJ = await import("./similar");
+    const hist = await SJ.histFor(env, "dunzo").catch(() => null);
+    if (hist) { const sl = SJ.simHints(hist, SJ.probeOfFacts(l.facts), SJ.fieldsForFacts(l.facts), pacificDay(now)).slice(0, 3); if (sl.length) d.similar = sl; }
     if (!d.lines.length) { l.status = nextStatus(l.status, "handoff"); if (acts) await alertTeam(env, `Quote draft: nothing to quote for ${l.name} yet. Over to you.`).catch(() => undefined); return save("Nothing to quote: handed to the team."); }
     const note = teamNote(l, d, x.said);
     const summaryLines = d.lines.map((x2) => ({ name: x2.name, qty: x2.quantity, price: x2.unitPrice, recommended: x2.recommended }));

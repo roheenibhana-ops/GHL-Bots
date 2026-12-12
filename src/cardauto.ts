@@ -457,6 +457,18 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     const home = (rc.card as { home?: { stories?: number | null } }).home;
     return JL.quoteHints(ls.lessons, ls.off, { gutterFt: recs.some((x) => x.feet) ? "photo or estimate" : undefined, stories: home?.stories ? "photo or estimate" : undefined, storiesN: home?.stories ?? null });
   })() : [];
+  // What similar finished jobs really had (src/similar.ts), only when the card came from notes: team lines in this email.
+  // Never on the quote, its note or a price.
+  const similar = notes ? await (async () => {
+    const SJ = await import("./similar");
+    const hist = await SJ.histFor(env, "dunzo").catch(() => null);
+    if (!hist) return [] as string[];
+    const home = (rc.card as { home?: { stories?: number | null; homeSqft?: number | null } }).home;
+    const recs = (rc.card as { recommendations?: { feet?: number | null }[] }).recommendations ?? [];
+    const a = SJ.splitAddress(rc.address);
+    const probe: import("./similar").Probe = { co: "dunzo", kind: recs.some((x) => x.feet) ? "install" : "clean", jobId: "", street: a.street, zip: a.zip, city: a.city, stories: home?.stories ?? null, sqft: home?.homeSqft ?? null, gutterFt: null, guardsOn: null };
+    return SJ.simHints(hist, probe, ["downspouts"], new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())).slice(0, 2);
+  })() : [];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
@@ -467,6 +479,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     ...(r.plan.boughtCheck ? [`Check: the app could not read what this customer already bought (${r.plan.boughtCheck}), so nothing was taken off. Make sure the quote does not offer work they have.`] : []),
     ...fromNotes,
     ...(learned.length ? ["What past jobs taught us:", ...learned.map((x) => "- " + x)] : []),
+    ...(similar.length ? ["Similar finished jobs (a suggestion, check):", ...similar.map((x) => "- " + x)] : []),
     ...spokenLines(rc.card),
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),

@@ -41,7 +41,8 @@ export type FieldCmp = {
 export type JlKind = MatKind | "seasonal" | "permanent";
 export type JlRec = {
   company: Account; jobId: string; jobNumber: number; client: string; kind: JlKind;
-  ctx: { stories: number | null; est?: boolean };
+  /** storiesAct: the stories came from what was really found (report card, Clark's form, team notes), not the prediction. */
+  ctx: { stories: number | null; est?: boolean; storiesAct?: boolean };
   status: "not done" | "settling" | "compared" | "never done" | "no prediction" | "gone" | "error";
   doneAt?: string; predFrom?: "pre" | "list" | "late"; weak?: boolean; predAt?: string; checkedAt: string; nextAt?: string; final: boolean; looks: number;
   fields: FieldCmp[]; sources: string[]; invoice?: string; error?: string; v: 1;
@@ -887,14 +888,16 @@ export function workDone(company: Account, rec: { body: Record<string, unknown> 
     if (!list) return { ...withDone, status: "no prediction", final: true };
     pred = dzPred(list);
     act = dzActuals(j, day, b.form?.values ?? null, extra.cc, extra.card, readLines);
-    const st = typeof act.stories?.v === "number" ? act.stories.v : Number(act.stories?.v) || (typeof pred.stories?.v === "number" ? pred.stories.v : null);
-    ctx = { stories: st || null };
+    const actSt = typeof act.stories?.v === "number" ? act.stories.v : Number(act.stories?.v) || null;
+    const st = actSt || (typeof pred.stories?.v === "number" ? pred.stories.v : null);
+    ctx = { stories: st || null, ...(actSt ? { storiesAct: true } : {}) };
   } else {
     const load = b.pre?.load ?? b.load;
     if (!load) return { ...withDone, status: "no prediction", final: true };
     pred = llPred(load);
     act = llActuals(j, day, load.kind, extra.cc, readLines, load.rooflineColour ?? null);
-    ctx = { stories: llStories(load) ?? extra.card, est: !!(load.rooflineEst || load.permanentEst) };
+    const ls = llStories(load);
+    ctx = { stories: ls ?? extra.card, est: !!(load.rooflineEst || load.permanentEst), ...(!ls && extra.card ? { storiesAct: true } : {}) };
   }
   const fields = compareFields(kind, pred, act);
   const sources = [...new Set(fields.map((f) => f.actSrc).filter((x): x is ActSrc => !!x).map((x) => ACT_SHORT[x]))];

@@ -14,6 +14,7 @@ import { isThrottled, JOBBER_BUSY } from "./jobber";
 import type { Checklist, F, MatKind } from "./materials";
 import { addDays, colourWords, extraKey, extraLabel, isTestJob, pDate, withExtra, type Item, type Load } from "./lightsload";
 import { lfText, tagWords } from "./matcard";
+import { simChecks } from "./similar";
 
 const TZ = "America/Los_Angeles";
 const CACHE_MS = 10 * 60_000;
@@ -138,7 +139,8 @@ const known = <T>(f: F<T> | undefined): f is F<T> & { v: T } => !!f && f.v !== n
 const bit = <T>(f: F<T> & { v: T }, show: (v: T) => string = (v) => String(v)): Bit => { const tag = tagWords(f); return { t: show(f.v), src: f.src, ...(tag ? { tag } : {}) }; };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Values to check before ordering: read off a photo or estimated (the owner's defaults are tagged, not counted). */
-const LOOSE = new Set(["photo", "estimate"]);
+/** "similar": suggested from similar finished jobs (src/similar.ts), to check like a photo read or an estimate. */
+const LOOSE = new Set(["photo", "estimate", "similar"]);
 /** Is any value on the checklist read off a photo or an estimate (to check)? Pure. */
 export const hasLoose = (c: Checklist | null | undefined) => !!c && (Object.values(c) as unknown[]).some((v) => !!v && typeof v === "object" && "src" in (v as object) && (v as F<unknown>).v !== null && LOOSE.has((v as F<unknown>).src));
 
@@ -215,26 +217,28 @@ export function dzCard(c: Checklist | null | undefined): DzCard | null {
   if (c.kind === "clean") house.push(tile("High roof", c.highRoof, (v) => (v ? "Yes" : "No")));
   for (const h of house) if (h.v === null) check.push(h.label === "High roof" ? "High roof: yes or no" : h.label);
   const unsure = (c.unsure ?? "").split(/;\s*|\.\s+/).map((x) => x.trim().replace(/\.$/, "")).filter(Boolean).map(cap);
-  return { kind: c.kind, bring, chips, house, check: [...new Set([...check, ...unsure])], notes: c.notes.map(cap), sources: c.sources, est: hasLoose(c) };
+  return { kind: c.kind, bring, chips, house, check: [...new Set([...simChecks(c), ...check, ...unsure])], notes: c.notes.map(cap), sources: c.sources, est: hasLoose(c) };
 }
 
 export type DzTotals = {
   jobs: number; installs: number; cleans: number; parts: number; notRead: number;
   /** Measured gutter feet per size, profile and colour (the supplier adds 20 a job: shown, never summed in). */
-  gutter: { what: string; ft: number; jobs: number; est: boolean }[]; gutterToMeasure: number;
-  downspouts: { what: string; n: number; est: boolean }[]; downspoutsToCount: number;
+  /** est: a photo read or an estimate in it; sim: a value from similar finished jobs in it (both to check). */
+  gutter: { what: string; ft: number; jobs: number; est: boolean; sim?: boolean }[]; gutterToMeasure: number;
+  downspouts: { what: string; n: number; est: boolean; sim?: boolean }[]; downspoutsToCount: number;
   /** filtersEst: some of the filters are the owner's default (one per downspout with no guards on). */
-  filters: number; filtersEst: boolean; guards: { what: string; ft: number; jobs: number; est: boolean }[];
+  filters: number; filtersEst: boolean; filtersSim?: boolean; guards: { what: string; ft: number; jobs: number; est: boolean; sim?: boolean }[];
 };
 /** A day's totals for Dunzo from the jobs' checklists. Pure. */
 export function dzTotals(lists: (Checklist | null | undefined)[]): DzTotals {
   const t: DzTotals = { jobs: lists.length, installs: 0, cleans: 0, parts: 0, notRead: 0, gutter: [], gutterToMeasure: 0, downspouts: [], downspoutsToCount: 0, filters: 0, filtersEst: false, guards: [] };
   const g = new Map<string, DzTotals["gutter"][number]>(), d = new Map<string, DzTotals["downspouts"][number]>(), gd = new Map<string, DzTotals["guards"][number]>();
-  const loose = (...fs: F<unknown>[]) => fs.some((f) => f.v !== null && LOOSE.has(f.src));
+  const loose = (...fs: F<unknown>[]) => fs.some((f) => f.v !== null && (f.src === "photo" || f.src === "estimate"));
+  const sim = (...fs: F<unknown>[]) => fs.some((f) => f.v !== null && f.src === "similar");
   for (const c of lists) {
     if (!c) { t.notRead++; continue; }
     if (c.kind === "install") t.installs++; else if (c.kind === "clean") t.cleans++; else t.parts++;
-    if (c.filters.v) { t.filters += c.filters.v; if (c.filters.src === "default") t.filtersEst = true; }
+    if (c.filters.v) { t.filters += c.filters.v; if (c.filters.src === "default") t.filtersEst = true; if (c.filters.src === "similar") t.filtersSim = true; }
     if (c.kind !== "install") continue;
     const work = c.work.v ?? [];
     const gutters = work.includes("new install") || work.includes("replacement");
@@ -243,7 +247,7 @@ export function dzTotals(lists: (Checklist | null | undefined)[]): DzTotals {
       else {
         const what = [c.size.v ? `${c.size.v}"` : "size ?", c.profile.v, c.gutterColour.v ?? "colour ?"].filter(Boolean).join(" ");
         const x = g.get(what) ?? { what, ft: 0, jobs: 0, est: false };
-        x.ft += c.gutterFt.v; x.jobs++; x.est = x.est || loose(c.gutterFt, c.size, c.profile, c.gutterColour);
+        x.ft += c.gutterFt.v; x.jobs++; x.est = x.est || loose(c.gutterFt, c.size, c.profile, c.gutterColour); if (sim(c.gutterFt)) x.sim = true;
         g.set(what, x);
       }
     }
@@ -252,14 +256,14 @@ export function dzTotals(lists: (Checklist | null | undefined)[]): DzTotals {
       else if (c.downspouts.v > 0) {
         const what = [c.downspoutSize.v ?? "size ?", c.downspoutColour.v].filter(Boolean).join(" ");
         const x = d.get(what) ?? { what, n: 0, est: false };
-        x.n += c.downspouts.v; x.est = x.est || loose(c.downspouts, c.downspoutSize, c.downspoutColour);
+        x.n += c.downspouts.v; x.est = x.est || loose(c.downspouts, c.downspoutSize, c.downspoutColour); if (sim(c.downspouts)) x.sim = true;
         d.set(what, x);
       }
     }
     if (work.includes("guards") || c.guardProduct.v !== null) {
       const what = c.guardProduct.v ?? "Guards, product ?";
       const x = gd.get(what) ?? { what, ft: 0, jobs: 0, est: false };
-      x.ft += c.guardFt.v ?? 0; x.jobs++; x.est = x.est || loose(c.guardFt, c.guardProduct);
+      x.ft += c.guardFt.v ?? 0; x.jobs++; x.est = x.est || loose(c.guardFt, c.guardProduct); if (sim(c.guardFt)) x.sim = true;
       gd.set(what, x);
     }
   }
@@ -270,7 +274,9 @@ export function dzTotals(lists: (Checklist | null | undefined)[]): DzTotals {
 }
 
 // ---------- Santa's Lights: the card and the day's totals (pure) ----------
-export type LlCard = { kind: "seasonal" | "permanent"; feet: number | null; est: boolean; colour: string | null; colourWords: string | null; track: string | null; suggested: string | null; extras: string[]; check: string[]; sources: string; changed: string };
+export type LlCard = { kind: "seasonal" | "permanent"; feet: number | null; est: boolean;
+  /** The footage came from similar finished jobs (count and spread), shown with its tag. */
+  sim: { n: number; lo: number; hi: number } | null; colour: string | null; colourWords: string | null; track: string | null; suggested: string | null; extras: string[]; check: string[]; sources: string; changed: string };
 /** The compact card for a Lights job from its load. Null when it has not been read yet. Pure. */
 export function llCard(l: Load | null | undefined, rooflineBought?: boolean): LlCard | null {
   if (!l) return null;
@@ -278,16 +284,18 @@ export function llCard(l: Load | null | undefined, rooflineBought?: boolean): Ll
   if (l.kind === "permanent") {
     if (!l.permanentFt) check.push("Footage: not known yet");
     else if (l.permanentEst) check.push("Footage is an estimate from photos");
+    else if (l.permanentSim) check.push(`Footage: measure (similar jobs say about ${l.permanentFt} ft)`);
     if (!l.trackColour) check.push(l.trackSuggested ? "Track colour only suggested from photos" : "Track colour: not known yet");
   } else if (rooflineBought !== false || l.rooflineFt || l.rooflineColour) {
     if (!l.rooflineFt) check.push("Roofline footage: not known yet");
     else if (l.rooflineEst) check.push("Roofline footage is an estimate from photos");
+    else if (l.rooflineSim) check.push(`Roofline footage: measure (similar jobs say about ${l.rooflineFt} ft)`);
     if (!l.rooflineColour) check.push("Colour: not known yet");
   }
   const unsure = (l.unsure ?? "").split(/;\s*|\.\s+/).map((x) => x.trim().replace(/\.$/, "")).filter(Boolean).map(cap);
   const perm = l.kind === "permanent";
   return {
-    kind: l.kind, feet: perm ? l.permanentFt : l.rooflineFt, est: !!(perm ? l.permanentEst : l.rooflineEst),
+    kind: l.kind, feet: perm ? l.permanentFt : l.rooflineFt, est: !!(perm ? l.permanentEst : l.rooflineEst), sim: (perm ? l.permanentSim : l.rooflineSim) ?? null,
     colour: perm ? null : l.rooflineColour, colourWords: !perm && l.rooflineColour ? colourWords(l.rooflineColour) : null,
     track: perm ? l.trackColour : null, suggested: perm && !l.trackColour ? l.trackSuggested ?? null : null,
     extras: l.items.map((i) => extraLabel(i, i.count ?? 1)), check: [...new Set([...check, ...unsure])], sources: l.sources, changed: l.changed,
@@ -297,26 +305,26 @@ export function llCard(l: Load | null | undefined, rooflineBought?: boolean): Ll
 export type LlTotals = {
   jobs: number; notRead: number; extraPct: number; estJobs: number; toCheck: number;
   /** Roofline feet per colour as read, and with the extra percent in (rounded up to 10 ft, as in Tyler's text). */
-  colours: { code: string; words: string; ft: number; withExtra: number; est: boolean; jobs: number }[];
-  noFeet: number; permanent: { jobs: number; ft: number; est: boolean; noFeet: number; noTrack: number }; extras: string[];
+  colours: { code: string; words: string; ft: number; withExtra: number; est: boolean; sim?: boolean; jobs: number }[];
+  noFeet: number; permanent: { jobs: number; ft: number; est: boolean; sim?: boolean; noFeet: number; noTrack: number }; extras: string[];
 };
 /** A day's totals for Lights, with the same extra rule as Tyler's text (withExtra). Estimated footage counts in. Pure. */
 export function llTotals(jobs: { load: Load | null | undefined; rooflineBought?: boolean }[], extraPct: number): LlTotals {
   const t: LlTotals = { jobs: jobs.length, notRead: 0, extraPct, estJobs: 0, toCheck: 0, colours: [], noFeet: 0, permanent: { jobs: 0, ft: 0, est: false, noFeet: 0, noTrack: 0 }, extras: [] };
-  const by = new Map<string, { ft: number; est: boolean; jobs: number }>(), ex = new Map<string, { item: Item; n: number }>();
+  const by = new Map<string, { ft: number; est: boolean; sim?: boolean; jobs: number }>(), ex = new Map<string, { item: Item; n: number }>();
   for (const j of jobs) {
     const l = j.load;
     if (!l) { t.notRead++; t.toCheck++; continue; }
     if ((llCard(l, j.rooflineBought)?.check.length ?? 0) > 0) t.toCheck++;
     if (l.kind === "permanent") {
       t.permanent.jobs++;
-      if (l.permanentFt) { t.permanent.ft += l.permanentFt; if (l.permanentEst) { t.permanent.est = true; t.estJobs++; } } else t.permanent.noFeet++;
+      if (l.permanentFt) { t.permanent.ft += l.permanentFt; if (l.permanentEst) { t.permanent.est = true; t.estJobs++; } if (l.permanentSim) { t.permanent.sim = true; t.estJobs++; } } else t.permanent.noFeet++;
       if (!l.trackColour) t.permanent.noTrack++;
       continue;
     }
     if (l.rooflineFt && l.rooflineColour) {
       const x = by.get(l.rooflineColour) ?? { ft: 0, est: false, jobs: 0 };
-      x.ft += l.rooflineFt; x.jobs++; if (l.rooflineEst) { x.est = true; t.estJobs++; }
+      x.ft += l.rooflineFt; x.jobs++; if (l.rooflineEst) { x.est = true; t.estJobs++; } if (l.rooflineSim) { x.sim = true; t.estJobs++; }
       by.set(l.rooflineColour, x);
     } else if (j.rooflineBought !== false || l.rooflineFt || l.rooflineColour) t.noFeet++;
     for (const i of l.items) {
@@ -326,7 +334,7 @@ export function llTotals(jobs: { load: Load | null | undefined; rooflineBought?:
     }
   }
   const order = (c: string) => ({ WW: 0, CC: 1, MC: 2 } as Record<string, number>)[c] ?? 3;
-  t.colours = [...by.entries()].sort((a, b) => order(a[0]) - order(b[0])).map(([code, x]) => ({ code, words: colourWords(code), ft: x.ft, withExtra: withExtra(x.ft, extraPct), est: x.est, jobs: x.jobs }));
+  t.colours = [...by.entries()].sort((a, b) => order(a[0]) - order(b[0])).map(([code, x]) => ({ code, words: colourWords(code), ft: x.ft, withExtra: withExtra(x.ft, extraPct), est: x.est, ...(x.sim ? { sim: true } : {}), jobs: x.jobs }));
   t.extras = [...ex.values()].map((x) => extraLabel(x.item, x.n));
   return t;
 }
@@ -385,7 +393,7 @@ export function llBoard(jobs: LlPageJob[], visits: VisitSet | null, today: strin
   return {
     today, days, pastCount: past.length, extraPct,
     unbooked: unbooked.map((j) => ({ job: j.job, client: j.client || "Client", kind: j.load?.kind ?? j.kind, check: llCard(j.load, j.rooflineBought)?.check.length ?? null, ...(j.outside ? { note: OUTSIDE_NOTE } : {}) })),
-    kpis: kpisOf(all, week, (j) => !!(j.c?.est || j.c?.suggested)),
+    kpis: kpisOf(all, week, (j) => !!(j.c?.est || j.c?.sim || j.c?.suggested)),
   };
 }
 

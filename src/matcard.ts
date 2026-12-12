@@ -5,6 +5,7 @@
 // on the job in Jobber, or snap a photo of a piece of paper or the house onto a note, and the next check updates the card
 // (see materials.ts, team notes). Team only: served at /m/<job number>/<key> with an HMAC key, never linked to customers.
 import type { Checklist, F, MatRec, Src } from "./materials";
+import { simChecks, spreadWords, withSimilar, simOf } from "./similar";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 const TZ = "America/Los_Angeles";
@@ -20,8 +21,9 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The words of the small tag after a value, or "" for none: only where it matters (a photo read, an estimate, the
  * owner's default, a team note, a phone call). Clark's own words, the quote and his form carry none. Pure. */
-export function tagWords(f: Pick<F<unknown>, "src" | "by" | "at">): string {
+export function tagWords(f: Pick<F<unknown>, "src" | "by" | "at" | "n">): string {
   if (f.src === "photo") return "from photo, check";
+  if (f.src === "similar") return `similar jobs${f.n ? ` (${f.n})` : ""}, check`;
   if (f.src === "estimate") return "estimate";
   if (f.src === "default") return "default";
   if (f.src === "team") { const d = md(f.at); return `from ${f.by ? `${f.by}'s note` : "a team note"}${d ? `, ${d}` : ""}`; }
@@ -29,14 +31,16 @@ export function tagWords(f: Pick<F<unknown>, "src" | "by" | "at">): string {
   return "";
 }
 /** The small tag after a value, as HTML. Pure. */
-export function srcTag(s: Src | Pick<F<unknown>, "src" | "by" | "at">): string {
-  const f = typeof s === "string" ? { src: s } : s;
+export function srcTag(s: Src | Pick<F<unknown>, "src" | "by" | "at" | "n" | "lo" | "hi">): string {
+  const f: Pick<F<unknown>, "src" | "by" | "at" | "n" | "lo" | "hi"> = typeof s === "string" ? { src: s } : s;
   const t = tagWords(f);
-  return t ? ` <span class="tag t-${f.src}">${esc(t)}</span>` : "";
+  // A similar jobs value carries their spread on hover ("4 to 6").
+  const title = f.src === "similar" && spreadWords(f.lo, f.hi) ? ` title="${esc(`Similar finished jobs had ${spreadWords(f.lo, f.hi)}`)}"` : "";
+  return t ? ` <span class="tag t-${f.src}"${title}>${esc(t)}</span>` : "";
 }
 
 /** Gutter feet as Clark writes them: measured plus 20 ("40 + 20"); the supplier knows the 20. Pure. */
-export const lfText = (f: F<number>) => (f.v === null ? "" : `${f.src === "estimate" ? "approx " : ""}${f.v} + 20`);
+export const lfText = (f: F<number>) => (f.v === null ? "" : `${f.src === "estimate" || f.src === "similar" ? "approx " : ""}${f.v} + 20`);
 
 const known = <T>(f: F<T> | undefined): f is F<T> & { v: T } => !!f && f.v !== null;
 /** One value in big type with its tag. */
@@ -45,7 +49,7 @@ const big = <T>(f: F<T>, show: (v: T) => string = (v) => String(v)) => `<b>${esc
 const item = (label: string, parts: string[], sub = "") => `<li class="it"><span class="lb">${esc(label)}</span><span class="vl">${parts.filter(Boolean).map((x) => `<span class="pt${x.startsWith('<b class="ft">') ? " full" : ""}">${x}</span>`).join("")}</span>${sub ? `<span class="sb">${sub}</span>` : ""}</li>`;
 const chip = (html: string, cls = "") => `<span class="chip${cls ? " " + cls : ""}">${html}</span>`;
 const tile = (label: string, f: F<unknown> | undefined, show: (v: never) => string) => known(f)
-  ? `<div class="tile"><span class="tl">${esc(label)}</span><b>${esc(show(f.v as never))}</b>${f.src === "photo" || f.src === "estimate" || f.src === "default" || f.src === "team" || f.src === "call" ? `<span class="tt">${esc(tagWords(f))}</span>` : ""}</div>`
+  ? `<div class="tile"><span class="tl">${esc(label)}</span><b>${esc(show(f.v as never))}</b>${f.src === "photo" || f.src === "estimate" || f.src === "default" || f.src === "team" || f.src === "call" || f.src === "similar" ? `<span class="tt">${esc(tagWords(f))}</span>` : ""}</div>`
   : `<div class="tile no"><span class="tl">${esc(label)}</span><b>?</b><span class="tt">check on site</span></div>`;
 const roofWord = (v: string) => (v === "other" ? "Other" : cap(v));
 const storyWord = (v: number) => (v >= 3 ? "3+ stories" : v === 1 ? "1 story" : `${v} stories`);
@@ -173,7 +177,7 @@ h2{font-size:21px;font-weight:900;margin:26px 4px 10px;color:var(--navy)}
 .sb{grid-column:2;color:var(--mute);font-size:15px}
 .none{padding:16px 0;font-size:19px;font-weight:800;color:var(--mute)}
 .tag{display:inline-block;font-size:12px;font-weight:800;padding:2px 9px;border-radius:99px;white-space:nowrap;vertical-align:3px;letter-spacing:.1px;background:var(--greysoft);color:var(--grey)}
-.t-photo{background:var(--ambersoft);color:var(--amber)}.t-estimate{background:var(--orangesoft);color:var(--orange)}.t-team{background:var(--teamsoft);color:var(--teamink)}.t-call{background:var(--teamsoft);color:var(--teamink)}
+.t-photo{background:var(--ambersoft);color:var(--amber)}.t-estimate{background:var(--orangesoft);color:var(--orange)}.t-team{background:var(--teamsoft);color:var(--teamink)}.t-call{background:var(--teamsoft);color:var(--teamink)}.t-similar{background:var(--ambersoft);color:var(--amber);border:1px dashed currentColor}
 .house{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .tile{background:var(--card);border-radius:20px;padding:14px 12px;text-align:center;border:3px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tile .tl{font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
@@ -206,8 +210,9 @@ const MARK = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h24v5a5 5
 const KIND_WORD = { install: "Gutter install", clean: "Gutter clean", parts: "Parts" } as const;
 
 /** The crew's card for a job's checklist: a read only summary, nothing to fill in. Pure. */
-export function matCardHtml(r: MatRec, now = Date.now()): string {
-  const c = r.list ?? null;
+export function matCardHtml(r: MatRec, now = Date.now(), useSim = true): string {
+  // Suggestions from similar finished jobs fill only the unknown fields, tagged (src/similar.ts).
+  const c = (useSim ? withSimilar(r.list ?? null, simOf(r)) : r.list) ?? null;
   const kind = c?.kind ?? r.kind ?? "install";
   const fromForm = !!r.form;
   const pb = (r.form?.values.preparedBy ?? "").trim().split(/\s+/)[0] ?? "";
@@ -227,7 +232,7 @@ export function matCardHtml(r: MatRec, now = Date.now()): string {
   const access: string[] = [];
   for (const n of c?.notes ?? []) (ACCESS.test(n) ? access : notes).push(`<li>${esc(cap(n))}${formNotes.has(n) ? ` <span class="tag">${esc(formBy)}'s form</span>` : ""}</li>`);
   const unsure = (c?.unsure ?? "").split(/;\s*|\.\s+/).map((x) => x.trim().replace(/\.$/, "")).filter(Boolean);
-  const checkAll = [...p.check, ...unsure.map(cap)];
+  const checkAll = [...simChecks(c), ...p.check, ...unsure.map(cap)];
   // Every house tile that shows "?" is on the list too.
   if (c) {
     if (c.stories.v === null) checkAll.push("Stories");
@@ -236,6 +241,10 @@ export function matCardHtml(r: MatRec, now = Date.now()): string {
     if (kind === "clean" && c.highRoof.v === null) checkAll.push("High roof: yes or no");
   }
   const check = [...new Set(checkAll)];
+  // The legend for a similar jobs tag: what it means and how many jobs it came from.
+  const sims = c ? (Object.values(c) as unknown[]).filter((v): v is F<unknown> => !!v && typeof v === "object" && (v as F<unknown>).src === "similar" && (v as F<unknown>).v !== null) : [];
+  const simN = Math.max(0, ...sims.map((f) => f.n ?? 0));
+  const simNote = sims.length ? `<p class="how"><span class="tag t-similar">similar jobs</span> what ${simN ? `${simN} ` : ""}finished jobs on similar houses nearby really had. A suggestion only: check on site.</p>` : "";
   const visits = (r.dates ?? []).length ? `Visit ${(r.dates ?? []).map(dayOf).join(", ")}` : "Not scheduled yet";
   const title = r.title && r.title !== r.client ? r.title : KIND_WORD[kind];
   const houseTiles = !c ? "" : [
@@ -249,7 +258,8 @@ export function matCardHtml(r: MatRec, now = Date.now()): string {
 <h2>The house</h2>
 <section><div class="house">${houseTiles}</div>${access.length ? `<div class="access"><b>Getting in</b><div class="panel"><ul>${access.join("")}</ul></div></div>` : ""}</section>
 ${notes.length ? `<h2>Notes for the crew</h2><section class="panel"><ul>${notes.join("")}</ul></section>` : ""}
-${check.length ? `<h2>Still to check on site</h2><section class="check"><ul>${check.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}`;
+${check.length ? `<h2>Still to check on site</h2><section class="check"><ul>${check.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}
+${simNote}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Job #${esc(r.jobNumber)} crew card</title><style>${CSS}</style></head><body><input type="checkbox" id="dk" class="dk" aria-label="Switch dark mode"><main class="wrap"><label for="dk" class="dkb"></label>
 <header class="top"><div class="brand">${MARK}<span class="co">Dunzo Gutters</span><span class="crew">Crew card</span></div>
 <h1>${esc(r.client || "Customer")}</h1><p class="addr">${esc(r.address || r.street || (r.form?.values.address ?? "") || "Address not on the job")}</p>
@@ -282,5 +292,6 @@ export async function serveMatCard(env: import("./types").Env, path: string): Pr
   if (!(await M.cardKeyOk(env, num ?? "", key ?? ""))) return notFound();
   const r = await M.recByNumber(env, num).catch(() => null);
   if (!r) return notFound();
-  return new Response(matCardHtml(r), { headers: CARD_HEADERS });
+  const { simMode } = await import("./similar");
+  return new Response(matCardHtml(r, Date.now(), simMode(env) === "on"), { headers: CARD_HEADERS });
 }
