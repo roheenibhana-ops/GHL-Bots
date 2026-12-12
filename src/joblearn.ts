@@ -15,6 +15,7 @@ import type { Item, Load } from "./lightsload";
 import { normDownspout, normProfile, ROUND_ANY, teamBy, writtenFacts, type WText } from "./materials";
 import { extraKey, hashOf, isTestJob, normColour, pDate } from "./lightsload";
 import { pacOffset } from "./crewsheet";
+import { OTHER_COMPANY } from "./companycam";
 
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -809,18 +810,23 @@ async function readDone(env: Env, company: Account, ids: string[], inv: boolean)
     return { jobs: Object.fromEntries(ids.map((id, k) => [id, r[`j${k}`] ?? null])), inv: false };
   }
 }
-/** Words that mark a note (or a CompanyCam project name) as the other company's: the two share addresses (Lights customers
- * are copied into Dunzo), so a Lights note "160 lf warm white" must never be read as Dunzo gutter feet, nor a Dunzo
- * "gutter 140 ft" as Lights roofline feet. */
-const OTHER: Record<Account, RegExp> = {
-  dunzo: /\blights?\b|lighting|bulbs?|\bWW\b|\bCC\b|\bMC\b|warm white|cool white|multi ?colou?r|candy cane|wreaths?|\bC9\b|minleon|christmas|santa/i,
-  lights: /gutters?|down ?spouts?|\bguards?\b|miters?|fascia|\bclean(?:ing|ed)?\b|dunzo/i,
-};
+/** Words that mark a note (or a CompanyCam project name) as the other company's (kept in src/companycam.ts, where Tinsel's
+ * walkthrough filter uses it too). */
+const OTHER: Record<Account, RegExp> = OTHER_COMPANY;
 /** Keeps only the notes that belong to this company. Pure. */
 export const ownNotes = (company: Account, notes: CcNote[]) => notes.filter((n) => !OTHER[company].test(n.t));
+/**
+ * A CompanyCam walkthrough as notes: one note a section ("Heading: item; item"), each with the walkthrough's time and its
+ * maker's first name, so the company filter (`ownNotes`) drops only the other company's sections of a walk round a house
+ * both companies work on. Pure.
+ */
+export function walkCcNotes(walks: { at: string; by: string | null; text: string }[]): CcNote[] {
+  return walks.filter((w) => w.text && w.at).flatMap((w) => w.text.split(/\n+/).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).map((t) => ({ at: w.at, t, ...(w.by ? { by: w.by.split(/\s+/)[0] } : {}) })));
+}
 /** CompanyCam photo notes at the address (1 call, plus 1 for each of at most 2 projects): every project at the street that is
- * not plainly the other company's, their photos' descriptions with their time, the other company's notes left out. */
-async function ccNotes(env: Env, street: string, company: Account): Promise<CcNote[]> {
+ * not plainly the other company's, their photos' descriptions with their time, the other company's notes left out. Their
+ * walkthroughs too (owner, 2026-12-12), within `walkCalls` more calls; `used` counts the calls they took. */
+async function ccNotes(env: Env, street: string, company: Account, walkCalls = 0, used: { calls: number } = { calls: 0 }): Promise<CcNote[]> {
   const C = await import("./companycam");
   if (!C.ccToken(env) || !street.trim()) return [];
   const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -834,6 +840,11 @@ async function ccNotes(env: Env, street: string, company: Account): Promise<CcNo
       const n = { at: iso, t: String(x.description?.plain_text_content ?? "").replace(/\s+/g, " ").trim(), by: (x.creator_name ?? "").split(/\s+/)[0] || undefined };
       if (n.t && n.at) out.push(n);
     }
+  }
+  if (walkCalls > 0 && ps.length) {
+    const w = await C.projectWalks(env, ps.map((p) => String(p.id)), { maxFetch: 1, maxCalls: walkCalls }).catch(() => ({ walks: [], calls: 0 }));
+    used.calls += w.calls;
+    out.push(...walkCcNotes(w.walks));
   }
   return ownNotes(company, out);
 }
@@ -959,8 +970,10 @@ export async function jlTick(env: Env, now = Date.now(), o: { force?: boolean; o
       if (j && d?.done && d.doneAt && lookPlan(d.doneAt, false, now, company).compare) {
         const street = j.property?.address.street1 ?? "";
         const day = visitDayOf(j, d.doneAt);
-        extra = { cc: await ccNotes(env, street, company).catch(() => []), card: await cardStories(env, street, day) };
-        calls += 4;
+        // Walkthroughs only with calls to spare beyond this job's usual cost and the store save (at most 4).
+        const used = { calls: 0 };
+        extra = { cc: await ccNotes(env, street, company, Math.min(4, JL_BUDGET - calls - PER_JOB - 3), used).catch(() => []), card: await cardStories(env, street, day) };
+        calls += 4 + used.calls;
       }
       const r = workDone(company, rec, j, prevRow?.body ?? null, now, extra, got.inv);
       await saveJl(env, prevRow?.id ?? null, r); calls += 1;

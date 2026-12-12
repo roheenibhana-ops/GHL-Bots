@@ -5,8 +5,8 @@
  * full. These helpers are pure.
  */
 
-export interface CrewNote { text: string; by?: string | null; at?: number | null }
-export interface PickedNote { index: number; text: string; by: string | null; whole: boolean }
+export interface CrewNote { text: string; by?: string | null; at?: number | null; /** Kept whole like the longest note: a CompanyCam walkthrough. */ keep?: boolean; /** How the note is named to the reader ("CompanyCam Walkthrough ..."). */ label?: string }
+export interface PickedNote { index: number; text: string; by: string | null; whole: boolean; label?: string }
 
 /** A photo's time in ms: CompanyCam gives an ISO string or unix seconds. 0 when unknown. */
 export function photoTime(x: unknown): number {
@@ -23,27 +23,50 @@ export function firstName(s: unknown): string | null {
 }
 
 /**
- * The notes to read: each cut at perCap, the longest (the spoken story) kept whole, and the rest fitted into what is
- * left of total in their original order. Empty notes and repeats are dropped. Returned in the original order.
+ * The notes to read: each cut at perCap, the longest photo note (the spoken story) first, then the walkthroughs (keep), each
+ * up to what is left of their share (half of total when there are photo notes too, all of it when there are none; perCap does
+ * not cut a walkthrough), then the rest fitted into what is left of total in their original order. So walkthroughs never push
+ * the spoken story out. Empty notes and repeats are dropped. Returned in the original order. With no walkthrough it is
+ * exactly as it was before walkthroughs.
  */
 export function pickNotes(notes: CrewNote[], perCap = 3000, total = 8000): PickedNote[] {
   const seen = new Set<string>();
-  const list = notes.map((n, index) => ({ index, text: String(n.text ?? "").replace(/\s+/g, " ").trim(), by: firstName(n.by) }))
+  const list = notes.map((n, index) => ({ index, text: String(n.text ?? "").replace(/\s+/g, " ").trim(), by: firstName(n.by), keep: !!n.keep, label: n.label }))
     .filter((n) => { const k = n.text.toLowerCase(); if (!n.text || seen.has(k)) return false; seen.add(k); return true; });
   if (!list.length) return [];
-  const long = list.reduce((a, b) => (b.text.length > a.text.length ? b : a));
   const out = new Map<number, PickedNote>();
-  const first = long.text.slice(0, Math.min(perCap, total));
-  out.set(long.index, { index: long.index, text: first, by: long.by, whole: first.length === long.text.length });
-  let left = total - first.length;
-  for (const n of list) {
-    if (n.index === long.index) continue;
+  const put = (n: (typeof list)[number], t: string) => out.set(n.index, { index: n.index, text: t, by: n.by, whole: t.length === n.text.length, ...(n.label ? { label: n.label } : {}) });
+  const plain = list.filter((x) => !x.keep);
+  let left = total;
+  if (plain.length) {
+    const long = plain.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    const first = long.text.slice(0, Math.min(perCap, total));
+    put(long, first);
+    left -= first.length;
+  }
+  let walkLeft = Math.min(left, plain.length ? Math.floor(total / 2) : total);
+  for (const n of list.filter((x) => x.keep)) {
+    if (walkLeft < 40) break;
+    const t = n.text.slice(0, walkLeft);
+    put(n, t);
+    walkLeft -= t.length;
+    left -= t.length;
+  }
+  for (const n of plain) {
+    if (out.has(n.index)) continue;
     if (left < 40) break;
     const t = n.text.slice(0, Math.min(perCap, left));
-    out.set(n.index, { index: n.index, text: t, by: n.by, whole: t.length === n.text.length });
+    put(n, t);
     left -= t.length;
   }
   return [...out.values()].sort((a, b) => a.index - b.index);
+}
+
+/** A CompanyCam walkthrough as one note: its name, who made it, and its summary with the sections on one line. Pure. */
+export function walkNote(w: { title?: string | null; by?: string | null; text: string }): CrewNote {
+  const by = firstName(w.by);
+  const label = `CompanyCam Walkthrough${w.title ? ` "${String(w.title).replace(/"/g, "'")}"` : ""}${by ? ` by ${by}` : ""}`;
+  return { text: String(w.text ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean).join(" | "), by: w.by ?? null, keep: true, label };
 }
 
 /** Who spoke the notes: the writer of the longest note, else of any note, else null. */
@@ -60,11 +83,12 @@ export function notesText(picked: PickedNote[], max = 1500): string {
 }
 
 /**
- * The photo notes for Sam's material checklist: each note up to perCap, total in all, the longest (the spoken story) kept
- * whole, then put back in the order given (CompanyCam's, newest first), each line headed by its photo's day. Pure.
+ * The photo notes for Sam's material checklist: each note up to perCap, total in all, the longest (the spoken story) and
+ * any walkthrough (keep) kept whole, then put back in the order given (CompanyCam's, newest first), each line headed by its
+ * photo's day and a walkthrough by its name. Pure.
  */
-export function ccNotesText(notes: { at: unknown; t: string }[], label: (at: unknown) => string, perCap = 2000, total = 4000): string {
+export function ccNotesText(notes: { at: unknown; t: string; keep?: boolean; label?: string }[], label: (at: unknown) => string, perCap = 2000, total = 4000): string {
   const withText = notes.filter((n) => n.t);
-  const picked = pickNotes(withText.map((n) => ({ text: n.t })), perCap, total);
-  return picked.map((p) => `${label(withText[p.index].at)}: ${p.text}`).join("\n");
+  const picked = pickNotes(withText.map((n) => ({ text: n.t, keep: n.keep, label: n.label })), perCap, total);
+  return picked.map((p) => `${label(withText[p.index].at)}${p.label ? ` ${p.label}` : ""}: ${p.text}`).join("\n");
 }

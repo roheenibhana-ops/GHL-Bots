@@ -219,6 +219,8 @@ export async function noCardEmail(env: Env, now = Date.now()): Promise<Record<st
   const N = await import("./cardnotes");
   // A job that already had its report card and quote gets no second one and no email: the crew is back doing the work (owner, 2026-12-07).
   if (await N.jobHadCard(env, j.project, (j.address ?? "").split(",")[0]).catch(() => false)) return { job: j.name, skipped: "already had its report card and quote" };
+  // This runs NO_CARD_WAIT (30 minutes) after the last photo, longer than LATE_NOTES_WAIT, so a spoken story or a CompanyCam
+  // walkthrough finished after the photos is already there when the stand in card reads them (owner, 2026-12-12).
   const draft = await N.draftFromNotes(env, j.project).catch(() => null);
   if (!draft) {
     const paid = j.inspection ? [`This was a paid inspection${j.job ? ` (${j.job})` : ""}: the customer paid for the visit and is owed a report. Please follow up.`] : [];
@@ -670,7 +672,10 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
  * notes themselves so she can check them (owner, 2026-12-12). Nothing when no spoken notes were used. Pure.
  */
 export function spokenLines(card: unknown): string[] {
-  const c = (card ?? {}) as { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean };
+  const c = (card ?? {}) as { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean; walks?: { title?: string; url?: string | null; by?: string | null; shared?: boolean }[] };
+  return [...spokenBase(c), ...walkLines(c.walks)];
+}
+function spokenBase(c: { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean }): string[] {
   const text = (c.crewNotes?.text ?? "").trim();
   const from = c.fromCrewNotes ?? [];
   // A stand in card is already described above; its notes are shown only when one is a long spoken story, not short captions.
@@ -679,6 +684,17 @@ export function spokenLines(card: unknown): string[] {
   const said = text ? [`What ${who} said in CompanyCam (speech to text, so some words may be wrong): "${text.length > 1500 ? text.slice(0, 1497) + "..." : text}"`] : [];
   if (!from.length) return ["The crew's notes on the job photos, for checking:", ...said];
   return [`Filled in or added from ${who}'s spoken notes on the job photos, not the paper card. Check these:`, ...from.map((x) => "- " + x), ...said];
+}
+/**
+ * For Kristina only: the CompanyCam walkthroughs the app looked at for the card (owner, 2026-12-12), each with its name and
+ * share link. Only the itemised summary can be read, never the recording's transcript. One that is not shared could not be
+ * read at all. Nothing when there were none. Pure.
+ */
+export function walkLines(walks: { title?: string; url?: string | null; by?: string | null; shared?: boolean }[] | undefined): string[] {
+  const ws = (walks ?? []).slice(0, 3);
+  if (!ws.length) return [];
+  const name = (w: (typeof ws)[number]) => `${w.title ? `"${w.title}"` : "(no title)"}${w.by ? ` by ${w.by}` : ""}`;
+  return ["CompanyCam walkthroughs read with the crew's notes (only CompanyCam's itemised summary can be read, not the recording):", ...ws.map((w) => (w.shared && w.url ? `- ${name(w)}: ${w.url}` : `- ${name(w)}: walkthrough not shared, so the app could not read it. Open it in CompanyCam.`))];
 }
 
 export function crewNotes(card: unknown): string[] {

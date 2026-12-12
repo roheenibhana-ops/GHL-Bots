@@ -1,7 +1,7 @@
 import { runAgent, type Turn } from "./agents";
 import { sb } from "./db";
-import { addressLine, ccProject, ccProjectPhotos, photoUrl } from "./companycam";
-import { notesBy, notesText, photoTime, pickNotes } from "./crewnotes";
+import { addressLine, ccProject, ccProjectPhotos, photoUrl, projectWalks, shareToken, type Walk } from "./companycam";
+import { notesBy, notesText, photoTime, pickNotes, walkNote } from "./crewnotes";
 import type { Env } from "./types";
 
 /**
@@ -43,7 +43,11 @@ export interface CardData {
   fromCrewNotes?: string[];
   /** The crew's spoken notes that were used, trimmed, and who spoke them. Team only, never shown to the customer. */
   crewNotes?: { by: string | null; text: string } | null;
+  /** The CompanyCam walkthroughs looked at for this card (owner, 2026-12-12): name, share link (null when not shared, so not
+   * read), who made it. Team only, never shown to the customer. */
+  walks?: CardWalk[];
 }
+export interface CardWalk { title: string; url: string | null; by: string | null; shared: boolean }
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
 
@@ -88,12 +92,27 @@ export function cleanCard(x: Record<string, unknown>): CardData {
 }
 
 /** The spoken notes fields, kept only when they hold something. Pure. */
-function cleanCrew(x: Record<string, unknown>): Pick<CardData, "fromCrewNotes" | "crewNotes"> {
+function cleanCrew(x: Record<string, unknown>): Pick<CardData, "fromCrewNotes" | "crewNotes" | "walks"> {
   const from = (Array.isArray(x.fromCrewNotes) ? x.fromCrewNotes : []).map(str).filter((s): s is string => !!s).slice(0, 16);
   const cn = (x.crewNotes && typeof x.crewNotes === "object" ? x.crewNotes : null) as { by?: unknown; text?: unknown } | null;
   const text = typeof cn?.text === "string" ? cn.text.replace(/\s+/g, " ").trim().slice(0, 1500) : "";
   const by = typeof cn?.by === "string" && cn.by.trim() ? cn.by.trim().slice(0, 40) : null;
-  return { ...(from.length ? { fromCrewNotes: from } : {}), ...(text ? { crewNotes: { by, text } } : {}) };
+  const walks = cleanWalks(x.walks);
+  return { ...(from.length ? { fromCrewNotes: from } : {}), ...(text ? { crewNotes: { by, text } } : {}), ...(walks.length ? { walks } : {}) };
+}
+/** The walkthroughs on a card: at most 3, a share link only when it is CompanyCam's own. Pure. */
+export function cleanWalks(v: unknown): CardWalk[] {
+  return (Array.isArray(v) ? v : []).filter((w): w is Record<string, unknown> => !!w && typeof w === "object").map((w) => {
+    const url = typeof w.url === "string" && w.url.length <= 400 && shareToken(w.url) ? w.url : null;
+    return { title: typeof w.title === "string" ? w.title.replace(/\s+/g, " ").trim().slice(0, 160) : "", url, by: typeof w.by === "string" && w.by.trim() ? w.by.trim().slice(0, 40) : null, shared: w.shared === true && !!url };
+  }).slice(0, 3);
+}
+/** The card with the walkthroughs looked at noted on it (so Kristina's email can name them). The same card when nothing
+ * changes. Pure. */
+export function withWalks(card: CardData, walks: Pick<Walk, "title" | "url" | "by" | "shared">[]): CardData {
+  const w = cleanWalks(walks);
+  if (!w.length || JSON.stringify(w) === JSON.stringify(card.walks ?? [])) return card;
+  return { ...card, walks: w };
 }
 
 /** The home's size as written on the card: stories (1 or 2), home square feet and roof square feet. Pure. */
@@ -106,7 +125,8 @@ export function cleanHome(v: unknown): NonNullable<CardData["home"]> {
 
 /** Things a person should look at before the card is used: grades and recommendations that disagree, and gaps. Pure. */
 export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): string[] {
-  if (c.fromNotes) return ["Made from the crew's photos and notes: no paper card was photographed. The customer is sent this report one hour after the job is closed, unless the paper card comes in first.", ...(!c.home?.stories && !c.home?.homeSqft ? ["No home size, so prices that depend on it are at the minimum."] : [])];
+  const unshared = (c.walks ?? []).filter((w) => !w.shared).map((w) => `A CompanyCam walkthrough${w.title ? ` ("${w.title}")` : ""} is not shared, so the app could not read it: open it in CompanyCam.`);
+  if (c.fromNotes) return ["Made from the crew's photos and notes: no paper card was photographed. The customer is sent this report one hour after the job is closed, unless the paper card comes in first.", ...(!c.home?.stories && !c.home?.homeSqft ? ["No home size, so prices that depend on it are at the minimum."] : []), ...unshared];
   const out: string[] = [];
   if (!hasFront) out.push("No photo of the front of the card, so there are no grades.");
   if (!hasBack) out.push("No photo of the back of the card, so there are no recommendations.");
@@ -122,6 +142,7 @@ export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): str
   if (hasBack && c.photoOfBothSidesTaken === false) out.push("Photo of both sides taken is not ticked.");
   if ((hasFront || hasBack) && !c.home?.stories && !c.home?.homeSqft) out.push("No home size on the card (stories and square feet). The price needs it: ask the tech, or type it in at the Price step.");
   if (c.fromCrewNotes?.length) out.push(`From ${c.crewNotes?.by ?? "the crew"}'s spoken notes, not the paper card (check): ${c.fromCrewNotes.join("; ")}.`);
+  out.push(...unshared);
   const seen = new Set(out.map((x) => x.toLowerCase().slice(0, 30)));
   return [...out, ...c.unclear.filter((u) => !seen.has(u.toLowerCase().slice(0, 30)))];
 }
@@ -261,7 +282,7 @@ export function mergeCrewNotes(card: CardData, notes: Record<string, unknown> | 
 
 function notesSystem(): string {
   return [
-    "You work for Dunzo Gutters. The crew filled in the paper Gutter Health Report Card, and the app has read it. The crew lead also spoke notes about the job into the descriptions of the job photos with his phone's microphone, often the whole story of the job in one long note. Find what the notes add to the card.",
+    "You work for Dunzo Gutters. The crew filled in the paper Gutter Health Report Card, and the app has read it. The crew lead also spoke notes about the job into the descriptions of the job photos with his phone's microphone, often the whole story of the job in one long note. A note named CompanyCam Walkthrough is the itemised summary CompanyCam made from what the crew said while walking around the job taking photos: read it the same way, as the crew's notes. Find what the notes add to the card.",
     "",
     "THE CARD has six areas, each with a grade (A best, then B, C, D, F worst) and things Dunzo can recommend:",
     ...AREAS.map((a) => `- ${a.name}: ${a.actions.join(", ")}`),
@@ -289,14 +310,18 @@ function cardForNotes(c: CardData): string {
 /**
  * The crew's notes on the job's photos taken around the card's visit: within 2.5 days of the card's photos (or its date).
  * With no time for the card, the newest photo in the project stands in, so notes from earlier visits to the same house are
- * left out; with no time on any photo, no notes are taken. Pure.
+ * left out; with no time on any photo, no notes are taken. CompanyCam walkthroughs made in the same window are notes too,
+ * each kept whole (owner, 2026-12-12); one that is not shared has no text but is still returned in walks. Pure.
  */
-export function notesAround(all: { description?: { plain_text_content?: string | null } | null; captured_at?: unknown; creator_name?: string }[], at: number): { by: string | null; text: string; notes: ReturnType<typeof pickNotes> } | null {
+export function notesAround(all: { description?: { plain_text_content?: string | null } | null; captured_at?: unknown; creator_name?: string }[], at: number, walks: Walk[] = []): { by: string | null; text: string; notes: ReturnType<typeof pickNotes>; walks: Walk[] } | null {
+  // Only photo times stand in for the card's: a walkthrough's time never anchors the window.
   const when = at || Math.max(0, ...all.map((p) => photoTime(p.captured_at)));
   if (!when) return null;
   const near = all.filter((p) => (p.description?.plain_text_content ?? "").trim() && (!photoTime(p.captured_at) || Math.abs(photoTime(p.captured_at) - when) <= 2.5 * 86_400_000));
-  const picked = pickNotes(near.map((p) => ({ text: p.description?.plain_text_content ?? "", by: p.creator_name ?? null })));
-  return picked.length ? { by: notesBy(picked), text: notesText(picked), notes: picked } : null;
+  const ws = walks.filter((w) => photoTime(w.at) && Math.abs(photoTime(w.at) - when) <= 2.5 * 86_400_000);
+  const picked = pickNotes([...near.map((p) => ({ text: p.description?.plain_text_content ?? "", by: p.creator_name ?? null })), ...ws.filter((w) => w.text).map(walkNote)]);
+  if (!picked.length && !ws.length) return null;
+  return { by: notesBy(picked), text: notesText(picked), notes: picked, walks: ws };
 }
 
 /** When a card's visit was: its front or back photo's time, else its date at noon, else 0. Pure. */
@@ -306,8 +331,10 @@ export function cardTime(all: { id: string; captured_at?: unknown }[], front: { 
 }
 
 /** One text read: what the crew's notes add to a card read from paper, merged in. The card as it was when the read fails. */
-async function withNotes(env: Env, card: CardData, said: NonNullable<ReturnType<typeof notesAround>>): Promise<CardData> {
-  const text = [`THE CARD as read from paper: ${cardForNotes(card)}`, "", "THE CREW'S NOTES on the job photos:", ...said.notes.map((n, k) => `Note ${k + 1}${n.by ? ` (${n.by})` : ""}: "${n.text}"`), "", "What do the notes add?"].join("\n");
+async function withNotes(env: Env, card0: CardData, said: NonNullable<ReturnType<typeof notesAround>>): Promise<CardData> {
+  const card = withWalks(card0, said.walks);
+  if (!said.notes.length) return card;
+  const text = [`THE CARD as read from paper: ${cardForNotes(card)}`, "", "THE CREW'S NOTES on the job photos:", ...said.notes.map((n, k) => `${n.label ?? `Note ${k + 1}${n.by ? ` (${n.by})` : ""}`}: "${n.text}"`), "", "What do the notes add?"].join("\n");
   const got = await runAgent(env, { name: "report", system: notesSystem(), maxTokens: 2000, model: env.BOT_MODEL }, [{ role: "user", content: text }]).catch(() => "");
   const m = got.match(/\{[\s\S]*\}/);
   let parsed: Record<string, unknown> | null = null;
@@ -342,15 +369,18 @@ export async function lateNotes(env: Env, id: string): Promise<string> {
   if (!rc) return "card not found";
   if (!lateNotesDue(rc)) return "not needed";
   const all = await ccProjectPhotos(env, rc.project_id, 60);
-  const said = notesAround(all, cardTime(all, rc.front, rc.back, rc.card.date));
+  // A walkthrough is often finished after the photos, so it is looked for here too (at most 4 more calls).
+  const { walks } = await projectWalks(env, [rc.project_id], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as Walk[] }));
+  const said = notesAround(all, cardTime(all, rc.front, rc.back, rc.card.date), walks);
   if (!said) return "no crew notes";
   const card = await withNotes(env, rc.card, said);
   if (card === rc.card) return "notes added nothing";
+  const fromWalk = said.walks.some((w) => w.text) ? ` (with ${said.walks.filter((w) => w.text).length} walkthrough)` : "";
   const h = card.home;
   const facts = h && (h.stories || h.homeSqft || h.roofSqft) ? { quote_facts: fillFacts(rc.quote_facts ?? {}, h) } : {};
   // Only while nobody has checked it or quoted it in the meantime.
   await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}&status=eq.draft&quote=is.null`, { card, flags: cardFlags(card, !!rc.front, !!rc.back), updated_at: new Date().toISOString(), ...facts }, "return=minimal");
-  return `${card.fromCrewNotes?.length ?? 0} things taken from the crew's notes`;
+  return `${card.fromCrewNotes?.length ?? 0} things taken from the crew's notes${fromWalk}`;
 }
 
 /** Reads the report cards in a CompanyCam project (its newest photos, or the ones chosen) and saves each card as a draft. */
@@ -376,13 +406,15 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
   const cards = pairs.map((pr) => joinSides(pr.front, pr.back));
   // The crew lead's spoken notes on the job's photos fill what the paper card left blank (owner, 2026-12-12). One text
   // read per card that has notes, at most two cards a read (call limit). With no notes, or a failed read, the card is as read.
+  // CompanyCam walkthroughs of the job are the crew's notes too (owner, 2026-12-12): looked for once for all the cards.
+  const { walks } = pairs.length ? await projectWalks(env, [projectId], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as Walk[] })) : { walks: [] as Walk[] };
   let reads = 0;
   for (let i = 0; i < pairs.length && reads < 2; i++) {
     const pr = pairs[i];
     const at = (pr.front ? taken(pr.front.photo) : 0) || (pr.back ? taken(pr.back.photo) : 0) || (cards[i].date ? Date.parse(cards[i].date + "T12:00:00Z") : 0);
-    const said = notesAround(all, at);
+    const said = notesAround(all, at, walks);
     if (!said) continue;
-    reads++;
+    if (said.notes.length) reads++;
     cards[i] = await withNotes(env, cards[i], said);
   }
   const rows = pairs.map((pr, i) => {
