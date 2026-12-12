@@ -38,7 +38,7 @@ export async function tryVideo(env: Env, raw: Env, o: { project: string; video: 
   out.raw = { keys: Object.keys(v), thumbnail_urls: v.thumbnail_urls, description: v.description };
   if (!v.playback_url) return { ...out, error: "no playback_url" };
   // Another file to try: only CompanyCam's own hosts, or the fixed public sample the Workers AI docs use.
-  const SAMPLE = "https://github.com/Azure-Samples/cognitive-services-speech-sdk/raw/master/samples/cpp/windows/console/samples/enrollment_audio_katie.wav";
+  const SAMPLE = "https://raw.githubusercontent.com/openai/whisper/main/tests/jfk.flac";
   let src = v.playback_url;
   if (o.sample) src = SAMPLE;
   else if (o.url) {
@@ -84,6 +84,7 @@ export async function tryVideo(env: Env, raw: Env, o: { project: string; video: 
     out.info = r?.transcription_info ?? null;
     out.wordCount = r?.word_count ?? null;
     out.segments = Array.isArray(r?.segments) ? r.segments.length : null;
+    out.usage = (r as { usage?: unknown })?.usage ?? null;
     out.keys = r && typeof r === "object" ? Object.keys(r) : typeof r;
   } catch (e) {
     out.aiMs = Date.now() - t1;
