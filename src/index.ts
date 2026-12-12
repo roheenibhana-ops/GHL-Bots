@@ -979,6 +979,17 @@ export default {
       const res = await fetch(`https://api.companycam.com/v2/projects/${b.id}`, { method, headers: { Authorization: `Bearer ${tok}`, Accept: "application/json", "content-type": "application/json" }, ...(method === "PUT" ? { body: JSON.stringify(b.body ?? {}) } : {}) });
       return json({ status: res.status, body: (await res.text()).slice(0, 3000) });
     }
+    // Read only probe of CompanyCam paths under one project (or a document), to find where walkthrough transcripts live.
+    if (url.pathname === "/admin/flows/cc-get" && req.method === "POST") {
+      if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
+      const b = (await req.json()) as { path?: string; v?: string };
+      const tok = (await import("./companycam")).ccToken(env);
+      const path = String(b.path ?? "");
+      if (!tok || !/^\/(projects|documents|walkthroughs|checklists|reports)(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]*)?$/.test(path)) return json({ error: "not connected, or path not allowed" }, 400);
+      const base = b.v === "v1" ? "https://api.companycam.com/public_api/v1" : "https://api.companycam.com/v2";
+      const res = await fetch(base + path, { headers: { Authorization: `Bearer ${tok}`, Accept: "application/json" } });
+      return json({ status: res.status, body: (await res.text()).slice(0, 6000) });
+    }
     // A trial: can a photo already on a quote's note be put on one of its lines? Shows exactly what Jobber answers.
     if (url.pathname === "/admin/jobber/line-image-try" && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
