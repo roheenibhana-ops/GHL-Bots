@@ -185,6 +185,17 @@ export function sameCustomer(clients: JValClient[], who: { phone?: string; name?
  * made on or before the complaint day (both in Pacific time), else the newest job, else the newest approved or converted
  * quote. Pure.
  */
+/**
+ * Which company the complaint is really about, from what was said (the two share customers, and a Lights customer can
+ * text the Dunzo line: James wrote to Dunzo about his permanent lights). Undefined when the words point both ways or nowhere.
+ */
+export function subjectCompany(text: string): Account | undefined {
+  const t = String(text ?? "").toLowerCase();
+  const lights = /\b(christmas|holiday|lights?|lighting|minleon|pixel ?dancer|twinkly|c9|takedown|take down|wreath|bistro)\b/.test(t);
+  const dunzo = /\b(gutters?|downspouts?|guards?|gutter clean|roof wash|solar|fascia|clog|filters?)\b/.test(t);
+  return lights && !dunzo ? "lights" : dunzo && !lights ? "dunzo" : undefined;
+}
+
 export function valueFrom(found: Partial<Record<Account, JValClient[]>>, complaint: { company: Account | "unknown"; day?: string }): Pick<UhValue, "job" | "lifetime"> {
   const lifetime = { dunzo: 0, lights: 0, total: 0 };
   const jobs: ValJob[] = [], quotes: ValJob[] = [];

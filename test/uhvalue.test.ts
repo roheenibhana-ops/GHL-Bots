@@ -242,3 +242,13 @@ describe("for the reader", () => {
     expect(parseIdeas("nonsense")).toEqual([]);
   });
 });
+
+import { subjectCompany } from "../src/uhvalue";
+describe("subjectCompany", () => {
+  it("reads the company from what the complaint is about", () => {
+    expect(subjectCompany("He paid about $10,000 for permanent Minleon lights and says the brightness is worse")).toBe("lights");
+    expect(subjectCompany("Never heard back about the downspouts")).toBe("dunzo");
+    expect(subjectCompany("Gutters clogged again and the lights fell down")).toBeUndefined();
+    expect(subjectCompany("Nobody called back")).toBeUndefined();
+  });
+});

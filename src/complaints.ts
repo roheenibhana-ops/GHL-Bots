@@ -9,7 +9,7 @@ import { runAgent } from "./agents";
 import { quoChunk, quoGet, quoKey, quoNumbers, quoTextsWith, quoUsers, pacDay, QUO_LINE_ID, type QuoCall, type QuoMessage } from "./quo";
 import { companyOf } from "./library";
 import { credsFor, conversationMessages, ghlOnce, ghlRaw } from "./ghl";
-import { budgetLine, budgetText, gestureBudget, gestureRules, parseIdeas, pickValuesWhy, readValue, rulesText, saveValue, usd, valueDue, valueMap, valueOf, UV_COST, UV_MAX, type UhValue, type ValueWhy } from "./uhvalue";
+import { subjectCompany, budgetLine, budgetText, gestureBudget, gestureRules, parseIdeas, pickValuesWhy, readValue, rulesText, saveValue, usd, valueDue, valueMap, valueOf, UV_COST, UV_MAX, type UhValue, type ValueWhy } from "./uhvalue";
 
 export type Grade = "A" | "B" | "C" | "D" | "F";
 export interface Finding {
@@ -621,7 +621,7 @@ export async function valuePlan(env: Env, cands: (Cust & { resolved: boolean })[
 }
 /** Reads and saves one customer's value (at most UV_COST outside calls). Throttled or a failure: the old value is kept. */
 export async function valueRead(env: Env, x: Cust, prev: UhValue | undefined, now: number): Promise<void> {
-  await saveValue(env, await readValue(env, { ck: x.ck, phone: x.phone, name: x.name, company: x.company, day: complaintDay(x) || undefined }, now), prev);
+  await saveValue(env, await readValue(env, { ck: x.ck, phone: x.phone, name: x.name, company: subjectCompany(x.what ?? "") ?? x.company, day: complaintDay(x) || undefined }, now), prev);
 }
 
 /** The gesture budget for one customer line, from the cached value and the settings. */
@@ -642,7 +642,7 @@ export async function complaintsGestures(env: Env, ck: string): Promise<{ fix: s
   const prev = await valueOf(env, ck).catch(() => null);
   let v = prev;
   if (valueDue({ day: complaintDay(x), newest: newestAt(x) }, v ?? undefined, Date.now(), 24 * 3600_000)) {
-    v = await readValue(env, { ck, phone: x.phone, name: x.name, company: x.company, day: complaintDay(x) || undefined });
+    v = await readValue(env, { ck, phone: x.phone, name: x.name, company: subjectCompany(x.what ?? "") ?? x.company, day: complaintDay(x) || undefined });
   }
   const b = budgetOf(env, x, v ?? undefined);
   const system = [
