@@ -985,7 +985,7 @@ export default {
       const b = (await req.json()) as { path?: string; v?: string };
       const tok = (await import("./companycam")).ccToken(env);
       const path = String(b.path ?? "");
-      if (!tok || !/^\/(projects|documents|walkthroughs|checklists|reports)(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]*)?$/.test(path)) return json({ error: "not connected, or path not allowed" }, 400);
+      if (!tok || !/^\/(projects|documents|walkthroughs|checklists|reports|pages)(\/[A-Za-z0-9_-]+)*(\?[A-Za-z0-9_=&-]*)?$/.test(path)) return json({ error: "not connected, or path not allowed" }, 400);
       const base = b.v === "v1" ? "https://api.companycam.com/public_api/v1" : "https://api.companycam.com/v2";
       const res = await fetch(base + path, { headers: { Authorization: `Bearer ${tok}`, Accept: "application/json" } });
       return json({ status: res.status, body: (await res.text()).slice(0, 6000) });
