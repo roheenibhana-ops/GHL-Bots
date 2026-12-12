@@ -447,7 +447,11 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
   if (optIds.length && (await sb<unknown[]>(env, "GET", `optouts?contact_id=in.(${[...new Set(optIds)].map(encodeURIComponent).join(",")})&select=contact_id&limit=1`).catch(() => [])).length) { await finish(env, id, it, "skipped", "opted out"); return "opted out"; }
   // The recent conversation, the same read as the page's Check messages now.
   const { msgs } = await convFor(env, { phone, ghlId, company, name }, ctx.users);
-  const found = (await readBatch(env, WATCH_LABEL, watchBlock(msgs, { text: it.text, at: it.at, via: VIA[it.source] }, company)))[0];
+  // The gesture budget for this customer when their value is already known (read by uhTick, at most daily; no Jobber read
+  // here), so the ideas in the email fit the job. Unknown: the reader uses the bands in its rules by grade.
+  const known = matchCk(ctx.customers, { phone, ghlId });
+  const budgetHint = known.exists ? await watchBudget(env, known.ck, company).catch(() => "") : "";
+  const found = (await readBatch(env, budgetHint ? `${WATCH_LABEL}\n${budgetHint}` : WATCH_LABEL, watchBlock(msgs, { text: it.text, at: it.at, via: VIA[it.source] }, company)))[0];
   if (!found) { await finish(env, id, it, "done", "not a complaint"); return "not a complaint"; }
   // Something the reader says was already put right is not a new complaint: nothing reopened, nobody emailed.
   if (found.open !== true) { await finish(env, id, it, "done", `not open (grade ${found.grade}, already put right)`); return "not open"; }
@@ -485,6 +489,14 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
   s.lastFoundAt = nowIso; s.lastFoundName = name || fmtPhone(phone ?? "");
   await finish(env, id, it, "done", `complaint (${plan.kind}, grade ${found.grade}, ${ck}); email: ${emailed}`);
   return `complaint ${plan.kind} ${ck}`;
+}
+
+/** One line for the reader with this customer's gesture budget by grade, from the cached value (none cached: empty). */
+async function watchBudget(env: Env, ck: string, company: Account | "unknown"): Promise<string> {
+  const { valueOf, watchBudgetLine, gestureRules } = await import("./uhvalue");
+  const v = await valueOf(env, ck);
+  // The job only when it is with the company this message came to (the two companies share customers).
+  return v ? watchBudgetLine(v, gestureRules(env), company) : "";
 }
 
 /** The only way out of this file: the team email through GoHighLevel to UNHAPPY_EMAILS (staff addresses). Never a customer. */

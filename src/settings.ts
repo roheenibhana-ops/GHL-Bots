@@ -1,4 +1,5 @@
 import { sb } from "./db";
+import { GESTURE_DEFAULTS, validGesture } from "./uhvalue";
 import type { Env } from "./types";
 
 export interface SettingDef {
@@ -47,6 +48,11 @@ export const SETTINGS: SettingDef[] = [
   { key: "UNHAPPY_WATCH", group: "Flows", label: "Unhappy customers: watch new messages", help: "on: every new customer message (GoHighLevel texts to either company, and Quo texts, calls and voicemails the app already writes down) that sounds like trouble is read with the same reader as the full scan. A new complaint goes on Unhappy customers (a resolved customer is opened again), is given to the person below when nobody has them, and they are emailed. Internal only: nothing goes to the customer. off: nothing is read or emailed; only the Read now scan finds complaints.", type: "select", options: ["on", "off"] },
   { key: "UNHAPPY_ASSIGN", group: "Flows", label: "Unhappy customers: new complaints go to", help: "Who a complaint found by the watch is given to when nobody has that customer yet. Someone who already has the customer keeps them.", type: "select", options: ["Kristina", "Vic"] },
   { key: "UNHAPPY_EMAILS", group: "Flows", label: "Unhappy customers: who is emailed", help: "Email addresses, separated by commas, emailed when the watch finds a new complaint, and at most once a day when a customer already open writes again upset. Empty: the Quote draft addresses (Kristina). Internal only, sent through GoHighLevel.", type: "text" },
+  { key: "GESTURE_AB", group: "Flows", label: "Unhappy customers: gesture budget, grade A or B", help: "How much the gesture to make it right should cost for a small problem that was sorted: percent of the job value (one number, or a range like 4-6), then the smallest and the biggest dollar amount, separated by commas. Default 4-6,25,75 (about 5%, $25 to $75: a handwritten card from Clark with coffee or cookies). For the team only, to change once Clark confirms.", type: "text" },
+  { key: "GESTURE_C", group: "Flows", label: "Unhappy customers: gesture budget, grade C", help: "The same for a problem only partly put right: percent, smallest $, biggest $. Default 8-12,50,200 (about 10%, $50 to $200: a dinner gift card, a free filter install).", type: "text" },
+  { key: "GESTURE_DF", group: "Flows", label: "Unhappy customers: gesture budget, grade D or F", help: "The same for a customer still unhappy or a serious problem: percent, smallest $, biggest $. Default 15-25,100,500 (15 to 25%, up to $500: the job redone free plus something big and personal). A top customer at D or F can go to twice the biggest amount.", type: "text" },
+  { key: "GESTURE_TOP_SPEND", group: "Flows", label: "Unhappy customers: top customer spend", help: "A customer who has spent more than this many dollars with both companies together (job totals in Jobber) moves up one gesture budget. Default 5000.", type: "text" },
+  { key: "GESTURE_CLARK_OVER", group: "Flows", label: "Unhappy customers: Clark decides over", help: "A gesture budget over this many dollars is marked Clark to decide. Default 500.", type: "text" },
   { key: "QUOTE_BOT_PING", group: "Flows", label: "Quote draft: extra text when a draft is ready", help: "Optional: a mobile number that also gets a text when a draft quote is ready, on top of the email. Leave empty for no text.", type: "text" },
   { key: "DZ_SCHEDULE", group: "Flows", label: "Dunzo scheduling", help: "plan: every evening from the time below (4:05pm Pacific) the app works out a day and time for every approved Dunzo job and shows it on Schedule plan, without changing Jobber. live: it also books those visits in Jobber and puts the usual crew on them (Jobber's reminder goes the day before, and with Booking texts on below the customer is also told their day). off: nothing.", type: "select", options: ["plan", "live", "off"] },
   { key: "DZ_BOOK_TEXT", group: "Flows", label: "Dunzo booking texts", help: "Only while Dunzo scheduling is live. When the app puts a job on a day in Jobber, or has to move one of its own visits to a different day (a new time on the same day sends nothing), the customer gets one text once the evening run is done: that the job is pencilled in for that day (or has had to move to it), that we will be in touch if it rains or anything changes, and that we will confirm the day before. Written from a fixed wording with the day and the kind of work, never a time or a price. Checked again right before it goes (opted out in either company, do not contact, the team's own numbers, test jobs, and the visit still on that day). approve: the texts wait on Approvals. live: they send by themselves, in sending hours. off: nothing.", type: "select", options: ["off", "approve", "live"] },
@@ -121,7 +127,7 @@ export function mergeSettings(env: Env, map: Record<string, string>): Env {
   if (map.LEAD_ALERT_PHONES !== undefined) (o as unknown as Record<string, string>).LEAD_ALERT_PHONES = map.LEAD_ALERT_PHONES;
   if (map.AGENTS_MODE !== undefined) o.AGENTS_MODE = map.AGENTS_MODE;
   for (const k of ["TAKEDOWN_FROM", "TAKEDOWN_WORDS"]) if (map[k]) (o as unknown as Record<string, string>)[k] = map[k];
-  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_SCHED_AT", "DZ_BOOK_TEXT", "DZ_BOOK_TEXT_BLACKOUT", "CHECKIN", "CHECKIN_LIGHTS", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "UNHAPPY_WATCH", "UNHAPPY_ASSIGN", "UNHAPPY_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "MATERIALS", "MATERIALS_AT", "JOB_LEARN", "SIMILAR_JOBS", "CC_VIDEO", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
+  for (const k of ["TAKEDOWN_DAYS_OFF", "TAKEDOWN_ADJUST", "TAKEDOWN_ADJUST_AT", "DZ_SCHEDULE", "DZ_SCHED_AT", "DZ_BOOK_TEXT", "DZ_BOOK_TEXT_BLACKOUT", "CHECKIN", "CHECKIN_LIGHTS", "DZ_DAYS_OFF", "DZ_DAY_END", "DZ_MAX_MIN", "OTW_MODE", "QUOTE_BOT", "QUOTE_BOT_PING", "QUOTE_DRAFT_EMAILS", "UNHAPPY_WATCH", "UNHAPPY_ASSIGN", "UNHAPPY_EMAILS", "CREW_SHEET", "CREW_SHEET_AT", "LIGHTS_LOAD", "LIGHTS_LOAD_AT", "LIGHTS_LOAD_EXTRA", "MATERIALS", "MATERIALS_AT", "JOB_LEARN", "SIMILAR_JOBS", "CC_VIDEO", "CREW_LEAD_DUNZO", "CREW_PHONE_DUNZO", "CREW_LEAD_LIGHTS", "CREW_PHONE_LIGHTS", "GESTURE_AB", "GESTURE_C", "GESTURE_DF", "GESTURE_TOP_SPEND", "GESTURE_CLARK_OVER"]) if (map[k] !== undefined) (o as unknown as Record<string, string>)[k] = map[k];
   if (map.NEWSLETTER_SKIP !== undefined) o.NEWSLETTER_SKIP = map.NEWSLETTER_SKIP;
   // Report card checkups to customers: "any" sends at any hour (testing before go live), anything else keeps 8am to 8pm.
   if (map.CARD_SEND_HOURS !== undefined) (o as unknown as Record<string, string>).CARD_SEND_HOURS = map.CARD_SEND_HOURS;
@@ -290,6 +296,11 @@ export function effectiveValues(env: Env, map: Record<string, string>): Record<s
     UNHAPPY_WATCH: map.UNHAPPY_WATCH ?? "on",
     UNHAPPY_ASSIGN: map.UNHAPPY_ASSIGN ?? "Kristina",
     UNHAPPY_EMAILS: map.UNHAPPY_EMAILS ?? "",
+    GESTURE_AB: map.GESTURE_AB ?? GESTURE_DEFAULTS.GESTURE_AB,
+    GESTURE_C: map.GESTURE_C ?? GESTURE_DEFAULTS.GESTURE_C,
+    GESTURE_DF: map.GESTURE_DF ?? GESTURE_DEFAULTS.GESTURE_DF,
+    GESTURE_TOP_SPEND: map.GESTURE_TOP_SPEND ?? GESTURE_DEFAULTS.GESTURE_TOP_SPEND,
+    GESTURE_CLARK_OVER: map.GESTURE_CLARK_OVER ?? GESTURE_DEFAULTS.GESTURE_CLARK_OVER,
     CREW_SHEET: map.CREW_SHEET ?? "off",
     LIGHTS_LOAD: map.LIGHTS_LOAD ?? "preview",
     LIGHTS_LOAD_AT: map.LIGHTS_LOAD_AT ?? "17:00",
@@ -336,6 +347,7 @@ export function validSetting(key: string, value: string): string | null {
   if (key === "BLACKOUT_DATES") return value === "" || /^\d{4}-\d{2}-\d{2}(,\s*\d{4}-\d{2}-\d{2}){0,30}$/.test(value) ? null : "Use dates like 2026-11-26, separated by commas";
   if (key === "QUOTE_DRAFT_EMAILS") return validEmailList(value) ? null : "Use one or more email addresses, separated by commas";
   if (key === "UNHAPPY_EMAILS") return value.trim() === "" || validEmailList(value) ? null : "Use one or more email addresses, separated by commas, or leave it empty";
+  if (key.startsWith("GESTURE_")) return validGesture(key, value);
   if (key === "QUOTE_BOT_PING") return value === "" || /^\+?[0-9 ()-]{10,16}$/.test(value) ? null : "Use a mobile number like +19165551234, or leave it empty";
   // Times, day lists, names and phones for the schedule and crew settings, which the general rule below would refuse.
   if (key === "DZ_SCHED_AT") return value === "" || /^(15:[0-5]\d|16:([01]\d|2[0-5]))$/.test(value.trim()) ? null : "Use a time between 15:00 and 16:25";

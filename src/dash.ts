@@ -701,6 +701,9 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/unhappy-assign" && req.method === "POST") { const b = await req.json() as { ck?: string; name?: string; who?: string }; return json(await C.complaintsAssign(env, b.ck ?? "", b.name ?? "", b.who)); }
         if (p === "/admin/dash/unhappy-note" && req.method === "POST") { const b = await req.json() as { ck?: string; text?: string; who?: string }; return json(await C.complaintsNote(env, b.ck ?? "", String(b.text ?? ""), b.who)); }
         if (p === "/admin/dash/unhappy-refresh" && req.method === "POST") { const b = await req.json() as { ck?: string }; return json(await C.complaintsRefresh(env, b.ck ?? "")); }
+        // Suggest gestures again: one customer's value (read from Jobber when not read today) and one small model call for
+        // new ideas that fit the gesture budget. Team only; nothing goes to the customer.
+        if (p === "/admin/dash/unhappy-gestures" && req.method === "POST") { const b = await req.json() as { ck?: string }; return json(await C.complaintsGestures(env, b.ck ?? "")); }
         // The live watch now, out of its minute (the same as the cron: a complaint found is saved, assigned and emailed to the team).
         if (p === "/admin/dash/unhappy-watch" && req.method === "POST") return json(await (await import("./uhwatch")).uwTick(env, Date.now(), { force: true }));
       } catch (e) { return json({ error: errorText(e) }, 502); }
