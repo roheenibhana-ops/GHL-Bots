@@ -1,6 +1,7 @@
 import { runAgent, type Turn } from "./agents";
 import { sb } from "./db";
 import { addressLine, ccProject, ccProjectPhotos, photoUrl } from "./companycam";
+import { notesBy, notesText, photoTime, pickNotes } from "./crewnotes";
 import type { Env } from "./types";
 
 /**
@@ -38,6 +39,10 @@ export interface CardData {
   home?: { stories: 1 | 2 | null; homeSqft: number | null; roofSqft: number | null };
   /** Made from the crew's photo notes because no paper card was photographed. Held until the real card comes in or a person approves it. */
   fromNotes?: boolean;
+  /** What the app filled in or added from the crew's spoken notes on the job photos (the paper card always wins). Team only. */
+  fromCrewNotes?: string[];
+  /** The crew's spoken notes that were used, trimmed, and who spoke them. Team only, never shown to the customer. */
+  crewNotes?: { by: string | null; text: string } | null;
 }
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
@@ -78,7 +83,17 @@ export function cleanCard(x: Record<string, unknown>): CardData {
     unclear: (Array.isArray(x.unclear) ? x.unclear : []).map(str).filter((s): s is string => !!s).slice(0, 8),
     home: cleanHome(x.home ?? x),
     ...(x.fromNotes === true ? { fromNotes: true } : {}),
+    ...cleanCrew(x),
   };
+}
+
+/** The spoken notes fields, kept only when they hold something. Pure. */
+function cleanCrew(x: Record<string, unknown>): Pick<CardData, "fromCrewNotes" | "crewNotes"> {
+  const from = (Array.isArray(x.fromCrewNotes) ? x.fromCrewNotes : []).map(str).filter((s): s is string => !!s).slice(0, 16);
+  const cn = (x.crewNotes && typeof x.crewNotes === "object" ? x.crewNotes : null) as { by?: unknown; text?: unknown } | null;
+  const text = typeof cn?.text === "string" ? cn.text.replace(/\s+/g, " ").trim().slice(0, 1500) : "";
+  const by = typeof cn?.by === "string" && cn.by.trim() ? cn.by.trim().slice(0, 40) : null;
+  return { ...(from.length ? { fromCrewNotes: from } : {}), ...(text ? { crewNotes: { by, text } } : {}) };
 }
 
 /** The home's size as written on the card: stories (1 or 2), home square feet and roof square feet. Pure. */
@@ -106,6 +121,7 @@ export function cardFlags(c: CardData, hasFront: boolean, hasBack: boolean): str
   if (c.nextVisit === "Both" || c.nextVisit === "unclear") out.push("Next visit is unclear.");
   if (hasBack && c.photoOfBothSidesTaken === false) out.push("Photo of both sides taken is not ticked.");
   if ((hasFront || hasBack) && !c.home?.stories && !c.home?.homeSqft) out.push("No home size on the card (stories and square feet). The price needs it: ask the tech, or type it in at the Price step.");
+  if (c.fromCrewNotes?.length) out.push(`From ${c.crewNotes?.by ?? "the crew"}'s spoken notes, not the paper card (check): ${c.fromCrewNotes.join("; ")}.`);
   const seen = new Set(out.map((x) => x.toLowerCase().slice(0, 30)));
   return [...out, ...c.unclear.filter((u) => !seen.has(u.toLowerCase().slice(0, 30)))];
 }
@@ -186,6 +202,157 @@ function system(): string {
   ].join("\n");
 }
 
+/**
+ * The model's why for a recommendation added from the notes reaches the customer as "What our tech saw", so it is held to
+ * code too, not only the prompt: one short plain sentence, at most 160 characters, no digits, no dashes, no names (a capital
+ * letter after the first word) and no words about people or blame. Anything else is dropped (null). Pure.
+ */
+export function safeWhy(x: unknown): string | null {
+  const t = String(x ?? "").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 160) return null;
+  if (/[0-9]|[-\u2010-\u2015]/.test(t)) return null;
+  if (/\b(tenant|owner|landlord|renter|neighbou?r|lazy|fault|blame|complain|dirty|messy|careless|idiot|crap|damn)/i.test(t)) return null;
+  if (t.split(" ").slice(1).some((w) => /^[A-Z]/.test(w) && w !== "I")) return null;
+  return t;
+}
+
+/**
+ * Puts what the crew's spoken notes add onto the card read from paper. The paper card always wins: the notes only fill
+ * what it left blank (buckets, home size, an ungraded area, feet or count on a recommendation) and add a recommendation
+ * the card does not have, never for an area the card graded A or N/A. Each thing taken from the notes is listed in
+ * fromCrewNotes. With nothing taken, the card comes back as it was. Pure.
+ */
+export function mergeCrewNotes(card: CardData, notes: Record<string, unknown> | null, said: { by: string | null; text: string } | null): CardData {
+  if (!notes) return card;
+  const from: string[] = [];
+  const out: CardData = { ...card, grades: { ...card.grades }, recommendations: card.recommendations.map((r) => ({ ...r, actions: [...r.actions] })), home: { ...(card.home ?? { stories: null, homeSqft: null, roofSqft: null }) } };
+  const add = cleanCard({ grades: notes.grades, recommendations: notes.recommendations, home: notes.home ?? {}, bucketsRemoved: notes.bucketsRemoved });
+  if (out.bucketsRemoved == null && add.bucketsRemoved != null && add.bucketsRemoved > 0 && add.bucketsRemoved <= 100) { out.bucketsRemoved = add.bucketsRemoved; from.push(`buckets removed ${add.bucketsRemoved}`); }
+  const h = out.home!, nh = add.home!;
+  if (!h.stories && nh.stories) { h.stories = nh.stories; from.push(`${nh.stories} story home`); }
+  if (!h.homeSqft && nh.homeSqft) { h.homeSqft = nh.homeSqft; from.push(`home ${nh.homeSqft} sq ft`); }
+  if (!h.roofSqft && nh.roofSqft) { h.roofSqft = nh.roofSqft; from.push(`roof ${nh.roofSqft} sq ft`); }
+  const closed = (k: AreaKey) => card.grades[k] === "A" || card.grades[k] === "NA";
+  for (const r of add.recommendations) {
+    const a = AREAS.find((x) => x.name === r.area)!;
+    if (closed(a.key) || !r.actions.length) continue;
+    const have = out.recommendations.find((x) => x.area === r.area);
+    if (!have) {
+      out.recommendations.push({ area: r.area, actions: r.actions, feet: r.feet ?? null, count: r.count ?? null, why: safeWhy(r.why) });
+      from.push(`${r.area}: ${r.actions.join(", ")} added${r.feet ? `, ${r.feet} ft` : ""}${r.count ? `, ${r.count} of them` : ""}`);
+      continue;
+    }
+    const extra = r.actions.filter((x) => !have.actions.includes(x));
+    if (extra.length) { have.actions.push(...extra); from.push(`${r.area}: ${extra.join(", ")} added`); }
+    if (have.feet == null && r.feet) { have.feet = r.feet; from.push(`${r.area}: ${r.feet} ft`); }
+    if (have.count == null && r.count) { have.count = r.count; from.push(`${r.area}: count ${r.count}`); }
+  }
+  for (const a of AREAS) {
+    const g = add.grades[a.key];
+    if (card.grades[a.key] != null || !g || g === "NA") continue;
+    // An area with work recommended cannot be A.
+    if (g === "A" && out.recommendations.some((r) => r.area === a.name)) continue;
+    out.grades[a.key] = g;
+    from.push(`${a.name} graded ${g}`);
+  }
+  if (!from.length) return card;
+  return { ...out, fromCrewNotes: [...(card.fromCrewNotes ?? []), ...from].slice(0, 16), ...(said?.text ? { crewNotes: { by: said.by, text: said.text.slice(0, 1500) } } : {}) };
+}
+
+function notesSystem(): string {
+  return [
+    "You work for Dunzo Gutters. The crew filled in the paper Gutter Health Report Card, and the app has read it. The crew lead also spoke notes about the job into the descriptions of the job photos with his phone's microphone, often the whole story of the job in one long note. Find what the notes add to the card.",
+    "",
+    "THE CARD has six areas, each with a grade (A best, then B, C, D, F worst) and things Dunzo can recommend:",
+    ...AREAS.map((a) => `- ${a.name}: ${a.actions.join(", ")}`),
+    "",
+    "RULES:",
+    "- The paper card always wins. Never change or repeat anything already on it. Only give what it left blank, and new work it does not have.",
+    "- Fill a blank only when a note clearly states it: buckets of debris removed, one or two story, home or roof square feet, feet of gutter or a count (downspouts, filters, panels) for a recommendation.",
+    "- Grade an area the card left ungraded only if the notes clearly describe its condition. Never grade an area the card graded.",
+    "- Recommend work the card does not have only when a note clearly says the work is needed. Use the exact action labels above. An area you recommend work for cannot be A.",
+    "- The notes are spoken into a phone, so expect wrong words that sound like the right ones. Work out what a gutter tech most likely said when it is clear. If a note is garbled and you cannot tell what it means, ignore it.",
+    "- Never invent a number. Only numbers the notes state.",
+    "- why is one short plain sentence a homeowner will read, saying what was seen. Write it yourself in neutral words. Do not copy the crew's wording. No dashes or hyphens.",
+    "- Leave out anything about people: tenants, owners, neighbours, who is to blame, how anyone lives. Leave out complaints, jokes, slang and anything about the crew's own difficulty or safety.",
+    "- No prices, no dates for work, no promises.",
+    "",
+    'OUTPUT: one JSON object and nothing else, holding only what the notes add (empty when they add nothing): {"grades": {"area key": "A|B|C|D|F"}, "recommendations": [{"area": "exact area name", "actions": ["exact labels"], "feet": number or null, "count": number or null, "why": "one plain sentence"}], "home": {"stories": 1|2|null, "homeSqft": number or null, "roofSqft": number or null}, "bucketsRemoved": number or null}',
+  ].join("\n");
+}
+
+/** The card as the notes reader sees it: only what is on it. Pure. */
+function cardForNotes(c: CardData): string {
+  return JSON.stringify({ grades: c.grades, recommendations: c.recommendations.map((r) => ({ area: r.area, actions: r.actions, feet: r.feet ?? null, count: r.count ?? null })), home: c.home ?? null, bucketsRemoved: c.bucketsRemoved });
+}
+
+/**
+ * The crew's notes on the job's photos taken around the card's visit: within 2.5 days of the card's photos (or its date).
+ * With no time for the card, the newest photo in the project stands in, so notes from earlier visits to the same house are
+ * left out; with no time on any photo, no notes are taken. Pure.
+ */
+export function notesAround(all: { description?: { plain_text_content?: string | null } | null; captured_at?: unknown; creator_name?: string }[], at: number): { by: string | null; text: string; notes: ReturnType<typeof pickNotes> } | null {
+  const when = at || Math.max(0, ...all.map((p) => photoTime(p.captured_at)));
+  if (!when) return null;
+  const near = all.filter((p) => (p.description?.plain_text_content ?? "").trim() && (!photoTime(p.captured_at) || Math.abs(photoTime(p.captured_at) - when) <= 2.5 * 86_400_000));
+  const picked = pickNotes(near.map((p) => ({ text: p.description?.plain_text_content ?? "", by: p.creator_name ?? null })));
+  return picked.length ? { by: notesBy(picked), text: notesText(picked), notes: picked } : null;
+}
+
+/** When a card's visit was: its front or back photo's time, else its date at noon, else 0. Pure. */
+export function cardTime(all: { id: string; captured_at?: unknown }[], front: { id: string } | null | undefined, back: { id: string } | null | undefined, date: string | null | undefined): number {
+  const t = (ph: { id: string } | null | undefined) => (ph ? photoTime(all.find((p) => p.id === ph.id)?.captured_at) : 0);
+  return t(front) || t(back) || (date ? Date.parse(date + "T12:00:00Z") || 0 : 0);
+}
+
+/** One text read: what the crew's notes add to a card read from paper, merged in. The card as it was when the read fails. */
+async function withNotes(env: Env, card: CardData, said: NonNullable<ReturnType<typeof notesAround>>): Promise<CardData> {
+  const text = [`THE CARD as read from paper: ${cardForNotes(card)}`, "", "THE CREW'S NOTES on the job photos:", ...said.notes.map((n, k) => `Note ${k + 1}${n.by ? ` (${n.by})` : ""}: "${n.text}"`), "", "What do the notes add?"].join("\n");
+  const got = await runAgent(env, { name: "report", system: notesSystem(), maxTokens: 2000, model: env.BOT_MODEL }, [{ role: "user", content: text }]).catch(() => "");
+  const m = got.match(/\{[\s\S]*\}/);
+  let parsed: Record<string, unknown> | null = null;
+  try { parsed = m ? (JSON.parse(m[0]) as Record<string, unknown>) : null; } catch { parsed = null; }
+  return mergeCrewNotes(card, parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null, { by: said.by, text: said.text });
+}
+
+/** The home size from the card goes into the pricing facts only where they are still blank: a number a person typed stays. Pure. */
+export function fillFacts(facts: Record<string, unknown>, h: { stories: number | null; homeSqft: number | null; roofSqft: number | null }): Record<string, unknown> {
+  const out = { ...facts };
+  for (const k of ["stories", "homeSqft", "roofSqft"] as const) if ((out[k] == null || out[k] === "") && h[k]) out[k] = h[k];
+  return out;
+}
+
+/** How long after a paper card is read the crew's notes are looked at again before it is quoted. */
+export const LATE_NOTES_WAIT = 20 * 60_000;
+/**
+ * Whether a paper card should have the crew's notes looked at again before it is quoted: Sam uploads the photos first and
+ * speaks the story afterwards, so the notes are often not there when the card is read 60 seconds after the last photo
+ * (owner, 2026-12-12). Not for a stand in card, one that already took notes, or one a person checked. Pure.
+ */
+export function lateNotesDue(rc: { card: CardData; status: string; quote?: unknown }): boolean {
+  return !rc.card.fromNotes && !rc.card.crewNotes && !rc.card.fromCrewNotes?.length && rc.status !== "checked" && !rc.quote;
+}
+
+/**
+ * Reads the crew's notes on the job's photos once more for a paper card read earlier, and saves what they add: the card,
+ * its flags and the home size in its pricing facts. One CompanyCam call, at most one text read and one write.
+ */
+export async function lateNotes(env: Env, id: string): Promise<string> {
+  const [rc] = await sb<(ReportCard & { quote?: unknown })[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(id)}&limit=1`);
+  if (!rc) return "card not found";
+  if (!lateNotesDue(rc)) return "not needed";
+  const all = await ccProjectPhotos(env, rc.project_id, 60);
+  const said = notesAround(all, cardTime(all, rc.front, rc.back, rc.card.date));
+  if (!said) return "no crew notes";
+  const card = await withNotes(env, rc.card, said);
+  if (card === rc.card) return "notes added nothing";
+  const h = card.home;
+  const facts = h && (h.stories || h.homeSqft || h.roofSqft) ? { quote_facts: fillFacts(rc.quote_facts ?? {}, h) } : {};
+  // Only while nobody has checked it or quoted it in the meantime.
+  await sb(env, "PATCH", `report_cards?id=eq.${encodeURIComponent(id)}&status=eq.draft&quote=is.null`, { card, flags: cardFlags(card, !!rc.front, !!rc.back), updated_at: new Date().toISOString(), ...facts }, "return=minimal");
+  return `${card.fromCrewNotes?.length ?? 0} things taken from the crew's notes`;
+}
+
 /** Reads the report cards in a CompanyCam project (its newest photos, or the ones chosen) and saves each card as a draft. */
 export async function readCards(env: Env, projectId: string, photoIds?: string[]): Promise<{ cards: ReportCard[]; looked: number }> {
   const project = await ccProject(env, projectId);
@@ -202,11 +369,24 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
   const agent = { name: "report", system: system(), maxTokens: 6000, model: env.BOT_MODEL };
   const raw = await runAgent(env, agent, [{ role: "user", content: look(true) }]).catch(() => runAgent(env, agent, [{ role: "user", content: look(false) }]));
   const sides = parseSides(raw, photos.length);
-  const taken = (n: number) => Date.parse(chosen.find((p) => p.id === photos[n - 1].id)?.captured_at ?? "") || 0;
+  const taken = (n: number) => photoTime(chosen.find((p) => p.id === photos[n - 1].id)?.captured_at);
   const ph = (s: Side | null): CardPhoto | null => (s ? { id: photos[s.photo - 1].id, thumb: photos[s.photo - 1].thumb, full: photos[s.photo - 1].full } : null);
   const now = new Date().toISOString();
-  const rows = pairSides(sides, taken).map((pr) => {
-    const card = joinSides(pr.front, pr.back);
+  const pairs = pairSides(sides, taken);
+  const cards = pairs.map((pr) => joinSides(pr.front, pr.back));
+  // The crew lead's spoken notes on the job's photos fill what the paper card left blank (owner, 2026-12-12). One text
+  // read per card that has notes, at most two cards a read (call limit). With no notes, or a failed read, the card is as read.
+  let reads = 0;
+  for (let i = 0; i < pairs.length && reads < 2; i++) {
+    const pr = pairs[i];
+    const at = (pr.front ? taken(pr.front.photo) : 0) || (pr.back ? taken(pr.back.photo) : 0) || (cards[i].date ? Date.parse(cards[i].date + "T12:00:00Z") : 0);
+    const said = notesAround(all, at);
+    if (!said) continue;
+    reads++;
+    cards[i] = await withNotes(env, cards[i], said);
+  }
+  const rows = pairs.map((pr, i) => {
+    const card = cards[i];
     const front = ph(pr.front), back = ph(pr.back);
     // The home size the tech wrote goes straight into the pricing facts, so nobody types it in again.
     const h = card.home;

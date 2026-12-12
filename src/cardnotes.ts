@@ -2,6 +2,7 @@ import { runAgent, type Turn } from "./agents";
 import { sb } from "./db";
 import { addressLine, ccProject, ccProjectPhotos, photoUrl } from "./companycam";
 import { AREAS, cardFlags, cleanCard, type CardData, type ReportCard, personName } from "./reportcard";
+import { notesBy, notesText, photoTime, pickNotes } from "./crewnotes";
 import type { Env } from "./types";
 
 /**
@@ -13,12 +14,13 @@ export const notesId = (projectId: string) => `${projectId}-notes`;
 
 function system(): string {
   return [
-    "You work for Dunzo Gutters. A crew finished a job and took photos, some with a short note typed on them, but did not fill in the paper Gutter Health Report Card. From the photos and notes, fill in the card the way a careful office person would, so the customer can still get a report.",
+    "You work for Dunzo Gutters. A crew finished a job and took photos, some with a note typed or spoken on them, but did not fill in the paper Gutter Health Report Card. From the photos and notes, fill in the card the way a careful office person would, so the customer can still get a report.",
     "",
     "THE CARD has six areas, each with a grade (A best, then B, C, D, F worst) and things Dunzo can recommend:",
     ...AREAS.map((a) => `- ${a.name}: ${a.actions.join(", ")}`),
     "",
     "RULES:",
+    "- One note may be the crew lead's spoken walkthrough of the whole job, often long and sitting on just one photo. It covers several areas and several photos, not only the photo it is on. Read all of it and use it for every area it describes. Numbers he says (how many downspouts or filters, feet of gutter, one or two story, home or roof square feet, buckets of debris removed) go in count, feet, home or bucketsRemoved.",
     "- Only what the photos and notes clearly show. Fewer details is fine. Never invent a number: no feet, no counts, no sizes unless a note states one.",
     "- The notes are often spoken into the phone, so expect wrong words that sound like the right ones. Work out what a gutter tech most likely said when it is clear from the photo, and use it. When a note states a number (how many downspouts or filters, feet of gutter, one or two story, square feet of the home or roof, buckets of debris removed), put it in count, feet, home or bucketsRemoved.",
     "- Grade an area only when you can see or read its condition. Leave every other grade null. An area you recommend work for cannot be A.",
@@ -40,6 +42,15 @@ export function parseNotesCard(raw: string): Record<string, unknown> | null {
 }
 
 /** Whether there is enough to make a stand in card from: a typed note, or a few photos. Pure. */
+/**
+ * Which photos go to the reader as images (the first 20 with a picture) with their notes, and the notes on every other
+ * photo, which go as text only. Pure.
+ */
+export function notesLayout(hasPicture: boolean[], picked: { index: number; text: string }[], max = 20): { shown: { i: number; note: string }[]; extra: string[] } {
+  const shown = hasPicture.map((ok, i) => (ok ? i : -1)).filter((i) => i >= 0).slice(0, max).map((i) => ({ i, note: picked.find((n) => n.index === i)?.text ?? "" }));
+  const on = new Set(shown.map((s) => s.i));
+  return { shown, extra: picked.filter((n) => !on.has(n.index)).map((n) => n.text) };
+}
 export const enoughForNotes = (photos: number, notes: number) => notes >= 1 || photos >= 3;
 
 type Had = { id: string; status: string; quote?: unknown; created_at: string };
@@ -87,16 +98,26 @@ export async function draftFromNotes(env: Env, projectId: string): Promise<Repor
   if (hasCardAlready(have, id, Date.now())) return null; // the real card came in, or the job already had its report and quote
   if (have.some((c) => c.id === id && (c.status === "checked" || c.quote))) return null; // already approved: left alone
   const project = await ccProject(env, projectId);
-  const all = (await ccProjectPhotos(env, projectId, 60)).slice(0, 20);
-  const photos = all.map((p) => ({ url: photoUrl(p, "view") ?? photoUrl(p, "full") ?? "", note: (p.description?.plain_text_content ?? "").trim() })).filter((p) => p.url);
-  if (!enoughForNotes(photos.length, photos.filter((p) => p.note).length)) return null;
+  const fetched = await ccProjectPhotos(env, projectId, 60);
+  // Notes are read from every photo fetched, not only the 20 sent as images: in a big upload the spoken story can sit on
+  // an older photo (owner, 2026-12-12).
+  // Notes from an earlier visit to the same house are left out: only photos within 2.5 days of the newest one.
+  const newest = Math.max(0, ...fetched.map((p) => photoTime(p.captured_at)));
+  const recent = (p: { captured_at?: unknown }) => !newest || !photoTime(p.captured_at) || newest - photoTime(p.captured_at) <= 2.5 * 86_400_000;
+  const raw = fetched.map((p) => ({ url: photoUrl(p, "view") ?? photoUrl(p, "full") ?? "", note: recent(p) ? (p.description?.plain_text_content ?? "").trim() : "", by: p.creator_name ?? null }));
+  // A long spoken note is read in full: each note up to 3000 characters, 8000 in all, the longest kept whole (owner, 2026-12-12).
+  const picked = pickNotes(raw.map((p) => ({ text: p.note, by: p.by })));
+  const { shown, extra } = notesLayout(raw.map((p) => !!p.url), picked);
+  const photos = shown.map((s) => ({ url: raw[s.i].url, note: s.note }));
+  if (!enoughForNotes(photos.length, picked.length)) return null;
   const content: Exclude<Turn["content"], string> = [];
-  photos.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}${p.note ? `. The crew's note: "${p.note.slice(0, 300)}"` : ". No note."}` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
+  photos.forEach((p, i) => { content.push({ type: "text", text: `Photo ${i + 1}${p.note ? `. The crew's note: "${p.note}"` : ". No note."}` }); content.push({ type: "image", source: { type: "url", url: p.url } }); });
+  for (const n of extra) content.push({ type: "text", text: `Note on a photo not shown: "${n}"` });
   content.push({ type: "text", text: "That is every photo. Fill in the card." });
   const out = parseNotesCard(await runAgent(env, { name: "report", system: system(), maxTokens: 3000, model: env.BOT_MODEL }, [{ role: "user", content }]));
   if (!out) return null;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-  const card: CardData = cleanCard({ ...out, date: today, tech: null, fromNotes: true });
+  const card: CardData = cleanCard({ ...out, date: today, tech: null, fromNotes: true, ...(picked.length ? { crewNotes: { by: notesBy(picked), text: notesText(picked) } } : {}) });
   if (!card.recommendations.length && !Object.values(card.grades).some(Boolean)) return null;
   const now = new Date().toISOString();
   await sb(env, "POST", "report_cards?on_conflict=id", [{ id, project_id: projectId, project_name: personName(project.name ?? "") || null, address: addressLine(project) || null, front: null, back: null, card, flags: cardFlags(card, false, false), status: "draft", updated_at: now }], "resolution=merge-duplicates,return=minimal");

@@ -15,7 +15,7 @@ import type { Env } from "./types";
  * The one thing that reaches a customer by itself is the checkup link, by text and email: once Jobber says their job is
  * closed, or straight away when the visit was only to quote (owner's instruction, 2026-12-02). It goes before the quote.
  */
-interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number>; /** Stand in cards from before the one hour rule that the owner said to send. */ notesOk?: string[]; /** Stand in card id to when its job was last looked up. */ notesTried?: Record<string, number>; /** Card id to the Dunzo client it was matched to through Santa's Lights. */ picks?: Record<string, { clientId: string; propertyId: string; fromLights?: boolean }>; /** Cards already looked up in Santa's Lights. */ brought?: string[] }
+interface Watch { since: number; pending: Record<string, { last: number; photos: string[] }>; reminded?: string; queue?: string[]; /** Jobber client id to when their job was closed. */ closed?: Record<string, number>; /** Card id to the customer its checkup is waiting to go to. */ awaiting?: Record<string, { client: string; at: number; wait?: boolean }>; /** Card id to when its quote was made: photos waiting to go on the quote's lines. */ linePhotos?: Record<string, number>; /** Card id to how many times its job photos have been sorted before quoting. */ photoTries?: Record<string, number>; /** Stand in cards from before the one hour rule that the owner said to send. */ notesOk?: string[]; /** Stand in card id to when its job was last looked up. */ notesTried?: Record<string, number>; /** Card id to the Dunzo client it was matched to through Santa's Lights. */ picks?: Record<string, { clientId: string; propertyId: string; fromLights?: boolean }>; /** Cards already looked up in Santa's Lights. */ brought?: string[]; /** Paper cards whose crew notes were looked at again before quoting. */ notesLate?: string[] }
 type Photo = CcPhoto & { project_id?: string | number; created_at?: string | number };
 const when = (v: string | number | undefined) => (typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v ?? "")) || 0);
 const QUIET = 60_000; // a short pause after the last upload, so both sides of the card are in before it is read
@@ -23,7 +23,7 @@ const QUIET = 60_000; // a short pause after the last upload, so both sides of t
 async function getWatch(env: Env): Promise<{ id: number | null; w: Watch }> {
   const rows = await sb<{ id: number; body: Watch }[]>(env, "GET", "library?kind=eq.cardwatch&select=id,body&order=id.desc&limit=1");
   // The first look starts from now: old photos are not read by themselves.
-  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {}, notesOk: rows[0].body.notesOk ?? [], notesTried: rows[0].body.notesTried ?? {}, picks: rows[0].body.picks ?? {}, brought: rows[0].body.brought ?? [] } } : { id: null, w: { since: Date.now(), pending: {} } };
+  return rows[0] ? { id: rows[0].id, w: { since: rows[0].body.since, pending: rows[0].body.pending ?? {}, reminded: rows[0].body.reminded, queue: rows[0].body.queue ?? [], closed: rows[0].body.closed ?? {}, awaiting: rows[0].body.awaiting ?? {}, linePhotos: rows[0].body.linePhotos ?? {}, photoTries: rows[0].body.photoTries ?? {}, notesOk: rows[0].body.notesOk ?? [], notesTried: rows[0].body.notesTried ?? {}, picks: rows[0].body.picks ?? {}, brought: rows[0].body.brought ?? [], notesLate: rows[0].body.notesLate ?? [] } } : { id: null, w: { since: Date.now(), pending: {} } };
 }
 async function putWatch(env: Env, id: number | null, w: Watch): Promise<void> {
   if (id) await sb(env, "PATCH", `library?id=eq.${id}`, { body: w }, "return=minimal");
@@ -456,6 +456,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     ...(r.plan.mayHave?.length ? [`Check: the customer may already have bought ${r.plan.mayHave.join(", ")}. Jobber does not say which options they picked.`] : []),
     ...(r.plan.boughtCheck ? [`Check: the app could not read what this customer already bought (${r.plan.boughtCheck}), so nothing was taken off. Make sure the quote does not offer work they have.`] : []),
     ...fromNotes,
+    ...spokenLines(rc.card),
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),
     ...(handPick && !(pick as { fromLights?: boolean } | undefined)?.fromLights && r.plan.property ? [`The client and property were picked by hand: the quote is on ${r.plan.client?.name ?? "the client"}'s property at ${r.plan.property.street}, and the crew's job says ${rc.address ?? "a different address"}. Check which address is right.`] : []),
@@ -487,6 +488,20 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
       await putWatch(env, id, { ...w, photoTries: { ...(w.photoTries ?? {}), [next]: tries + 1 } });
       const r = await (await import("./reportcard")).pickJobPhotos(env, next).then((x) => `${((x as { job_photos?: unknown[] } | null)?.job_photos ?? []).length} job photos sorted`, (e) => "photos not sorted: " + (e as Error).message.slice(0, 160));
       return { card: next, photos: r };
+    }
+  }
+  // Sam uploads the photos first and speaks the whole story into a photo's description afterwards (owner, 2026-12-12), so
+  // the notes are usually not there when the card is read a minute after the last photo. Before quoting, the card waits
+  // until LATE_NOTES_WAIT after it was read, then the notes are read once more in a run of their own. Once per card.
+  if (!(w.notesLate ?? []).includes(next)) {
+    const RC = await import("./reportcard");
+    const [c] = await sb<{ card: import("./reportcard").CardData; status: string; quote?: unknown; created_at?: string }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(next)}&select=card,status,quote,created_at&limit=1`);
+    if (c && RC.lateNotesDue(c)) {
+      const age = Date.now() - (Date.parse(c.created_at ?? "") || 0);
+      if (age < RC.LATE_NOTES_WAIT) return { card: next, notes: "waiting for the crew's notes" };
+      await putWatch(env, id, { ...w, notesLate: [...(w.notesLate ?? []), next].slice(-60) });
+      const r = await RC.lateNotes(env, next).catch((e) => "notes not read: " + (e as Error).message.slice(0, 160));
+      return { card: next, notes: r };
     }
   }
   const rest = { ...(w.photoTries ?? {}) }; delete rest[next];
@@ -626,6 +641,22 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
  * What the crew wrote by hand next to a recommendation, when it is words and not just a count. The quote is built from
  * the ticked boxes, so a note like "Missing 1 tile" is not on it: the team is told, so a person can add the line. Pure.
  */
+/**
+ * For Kristina only, never the customer: what the card took from the crew lead's spoken notes on the job photos, and the
+ * notes themselves so she can check them (owner, 2026-12-12). Nothing when no spoken notes were used. Pure.
+ */
+export function spokenLines(card: unknown): string[] {
+  const c = (card ?? {}) as { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean };
+  const text = (c.crewNotes?.text ?? "").trim();
+  const from = c.fromCrewNotes ?? [];
+  // A stand in card is already described above; its notes are shown only when one is a long spoken story, not short captions.
+  if (!from.length && !(c.fromNotes && text.length > 300)) return [];
+  const who = c.crewNotes?.by?.trim() || "the crew";
+  const said = text ? [`What ${who} said in CompanyCam (speech to text, so some words may be wrong): "${text.length > 1500 ? text.slice(0, 1497) + "..." : text}"`] : [];
+  if (!from.length) return ["The crew's notes on the job photos, for checking:", ...said];
+  return [`Filled in or added from ${who}'s spoken notes on the job photos, not the paper card. Check these:`, ...from.map((x) => "- " + x), ...said];
+}
+
 export function crewNotes(card: unknown): string[] {
   const recs = (card as { recommendations?: { why?: string | null; area?: string | null }[] } | null)?.recommendations ?? [];
   return recs.filter((r) => /[a-z]{3,}/i.test(r.why ?? "")).map((r) => `The crew wrote "${String(r.why).trim()}"${r.area ? ` under ${r.area}` : ""}. It is not on the quote: add a line if it needs one`);

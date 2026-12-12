@@ -41,6 +41,7 @@ import { chunk, leadOf, pacOffset, sendLeadTexts } from "./crewsheet";
 import { addDays, hashOf, pDate } from "./lightsload";
 import { workerOrigin } from "./links";
 import { pacDay, type CallNote } from "./quo";
+import { ccNotesText } from "./crewnotes";
 
 const TZ = "America/Los_Angeles";
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
@@ -969,9 +970,10 @@ async function ccOf(env: Env, street: string, name: string, nowIso: string): Pro
     p = (await C.ccSearchProjects(env, name)).find((x) => (x.address?.street_address_1 ?? "").toLowerCase().startsWith(pre));
   }
   if (!p) return { at: nowIso, text: "", urls: [], keys: [] };
-  const photos = await C.ccProjectPhotos(env, p.id, 30);
-  const text = photos.map((x) => ({ at: x.captured_at, t: clean(x.description?.plain_text_content) })).filter((x) => x.t)
-    .map((x) => `${day(typeof x.at === "number" ? new Date(Number(x.at) * 1000).toISOString() : x.at)}: ${x.t.slice(0, 300)}`).join("\n").slice(0, 1500);
+  const photos = await C.ccProjectPhotos(env, p.id, 60);
+  // A spoken walkthrough of the whole job can be long and can sit on an older photo in a big upload: up to 2000 characters
+  // a note and 4000 in all, the longest note kept whole, shown newest first (owner, 2026-12-12).
+  const text = ccNotesText(photos.map((x) => ({ at: x.captured_at, t: clean(x.description?.plain_text_content) })), (at) => day(typeof at === "number" ? new Date(Number(at) * 1000).toISOString() : (at as string | undefined)));
   const pics = photos.map((x) => ({ id: String(x.id), url: C.photoUrl(x, "view") ?? "" })).filter((x) => /^https:\/\/[a-z0-9.-]*companycam\.com\//i.test(x.url)).slice(0, 4);
   return { at: nowIso, text, urls: pics.map((x) => x.url), keys: pics.map((x) => `cc:${x.id}`) };
 }
