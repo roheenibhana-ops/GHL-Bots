@@ -730,6 +730,12 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const r = await CC.projectWalks(env, [url.searchParams.get("project") ?? ""].filter((x) => /^\d+$/.test(x)), { maxFetch: 3 });
           return json(r);
         }
+        // Feasibility probe: one CompanyCam video through Workers AI speech to text (reads only, admin only, returns the text).
+        if (p === "/admin/dash/cc-video-try" && req.method === "POST") {
+          const b = await req.json().catch(() => ({})) as { project?: string; video?: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean };
+          if (!/^\d+$/.test(String(b.project ?? "")) || !/^\d+$/.test(String(b.video ?? ""))) return json({ error: "project and video ids" }, 400);
+          return json(await (await import("./ccvideo")).tryVideo(env, rawEnv, { project: String(b.project), video: String(b.video), model: b.model, mode: b.mode, maxMb: b.maxMb, headOnly: !!b.headOnly }));
+        }
         if (p === "/admin/dash/cc-photos") {
           const list = await CC.ccProjectPhotos(env, url.searchParams.get("project") ?? "", 60);
           return json({ photos: list.map((x) => ({ id: x.id, thumb: CC.photoUrl(x, "thumb"), sizes: (x.uris ?? []).map((u) => u.type), note: x.description?.plain_text_content ?? "", taken: x.captured_at ?? null })).filter((x) => x.thumb) });

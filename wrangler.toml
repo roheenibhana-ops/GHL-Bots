@@ -8,6 +8,10 @@ compatibility_date = "2025-01-01"
 # The third one is the agents coming across from GoHighLevel (photos, quote follow up, reports), on their own call budget.
 crons = ["*/10 * * * *", "* * * * *", "5,15,25,35,45,55 * * * *", "7,22,37,52 * * * *"]
 
+# Workers AI (speech to text for CompanyCam videos). A binding, not a secret.
+[ai]
+binding = "AI"
+
 [vars]
 # Safety switches. Keep sending OFF until the pilot is approved.
 SENDING_ENABLED = "false"
