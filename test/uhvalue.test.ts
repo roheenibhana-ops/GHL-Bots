@@ -21,7 +21,7 @@ vi.mock("../src/jobber", () => ({
   errorText: (e: unknown) => String((e as Error)?.message ?? e),
 }));
 
-import { bandFor, budgetText, gestureBudget, gestureRules, parseBand, parseIdeas, pickValues, readValue, saveValue, validGesture, valueFrom, valueMap, watchBudgetLine, GESTURE_DEFAULTS, type UhValue } from "../src/uhvalue";
+import { bandFor, budgetText, gestureBudget, gestureRules, parseBand, parseIdeas, pickValues, pickValuesWhy, readValue, saveValue, validGesture, valueFrom, valueMap, watchBudgetLine, GESTURE_DEFAULTS, type UhValue } from "../src/uhvalue";
 import { mergeSettings, validSetting, SETTINGS } from "../src/settings";
 import type { Env } from "../src/types";
 
@@ -69,7 +69,9 @@ describe("gestureBudget", () => {
   it("grade A or B: about 5% of the job, between $25 and $75", () => {
     expect(gestureBudget({ grade: "A", jobValue: 1000, rules: R })).toMatchObject({ lo: 40, hi: 60, level: 1, bumped: false, clarkDecides: false, known: true });
     expect(gestureBudget({ grade: "B", jobValue: 200, rules: R })).toMatchObject({ lo: 25, hi: 25 });
-    expect(gestureBudget({ grade: "B", jobValue: 9000, rules: R })).toMatchObject({ lo: 75, hi: 75 });
+    expect(gestureBudget({ grade: "B", jobValue: 5000, rules: R })).toMatchObject({ lo: 75, hi: 75, clarkDecides: false });
+    // 6% of a $9,000 job is over $500: the percent decides it is Clark's, whatever the band.
+    expect(gestureBudget({ grade: "B", jobValue: 9000, rules: R })).toMatchObject({ lo: 360, hi: 540, clarkDecides: true });
   });
   it("grade C: about 10%, $50 to $200", () => {
     expect(gestureBudget({ grade: "C", jobValue: 1000, rules: R })).toMatchObject({ lo: 80, hi: 120, level: 2 });
@@ -77,7 +79,20 @@ describe("gestureBudget", () => {
   });
   it("grade D or F: 15 to 25%, up to $500", () => {
     expect(gestureBudget({ grade: "D", jobValue: 1200, rules: R })).toMatchObject({ lo: 180, hi: 300, level: 3, clarkDecides: false });
-    expect(gestureBudget({ grade: "F", jobValue: 10000, rules: R })).toMatchObject({ lo: 500, hi: 500, clarkDecides: false });
+  });
+  it("an ordinary D or F customer whose percent of the job goes over $500 is Clark to decide, with the raw range", () => {
+    const b = gestureBudget({ grade: "D", jobValue: 4000, rules: R });
+    expect(b).toMatchObject({ level: 3, bumped: false, lo: 600, hi: 1000, clarkDecides: true, over: true });
+    expect(budgetText(b)).toBe("$600 to $1,000");
+    expect(b.why).toMatch(/past the band's \$500/);
+    expect(b.why).toMatch(/Clark to decide/);
+    expect(gestureBudget({ grade: "F", jobValue: 10000, rules: R })).toMatchObject({ lo: 1500, hi: 2500, clarkDecides: true });
+    // Past the band but not over the Clark amount: kept inside the band, not Clark's.
+    expect(gestureBudget({ grade: "C", jobValue: 3000, rules: R })).toMatchObject({ lo: 200, hi: 200, clarkDecides: false });
+    expect(gestureBudget({ grade: "D", jobValue: 2000, rules: R })).toMatchObject({ lo: 300, hi: 500, clarkDecides: false });
+  });
+  it("found by name: the reason says to check it is the same person", () => {
+    expect(gestureBudget({ grade: "C", jobValue: 1000, rules: R, byName: true }).why).toMatch(/by name/);
   });
   it("unknown job value uses the band's dollar range", () => {
     expect(gestureBudget({ grade: "C", rules: R })).toMatchObject({ lo: 50, hi: 200, known: false });
@@ -114,6 +129,22 @@ describe("job value and lifetime spend", () => {
     { jobNumber: 411, title: "Test job", total: 999, createdAt: "2026-12-02T10:00:00Z" },
   ] }, quotes: { nodes: [] } }];
   const lt = [{ id: "c9", name: "Ann Lee", jobs: { nodes: [{ jobNumber: 77, title: "Christmas lights", total: 3100, createdAt: "2025-11-01T10:00:00Z" }, { jobNumber: 78, title: "Removal", total: 0, createdAt: "2026-01-05T10:00:00Z" }] } }];
+  it("the day cut is in Pacific time, and jobs archived with no work done are left out", () => {
+    // 2026-12-02T05:00Z is the evening of Dec 1 in Sacramento: on or before a Dec 1 complaint.
+    const late = [{ id: "c1", name: "Ann Lee", jobs: { nodes: [
+      { jobNumber: 1, total: 500, createdAt: "2026-11-01T10:00:00Z" },
+      { jobNumber: 2, total: 700, createdAt: "2026-12-02T05:00:00Z" },
+      { jobNumber: 3, total: 900, createdAt: "2026-12-02T09:00:00Z" },
+    ] } }];
+    expect(valueFrom({ dunzo: late }, { company: "dunzo", day: "2026-12-01" }).job?.number).toBe(2);
+    const arch = [{ id: "c1", name: "Ann Lee", jobs: { nodes: [
+      { jobNumber: 4, total: 1000, jobStatus: "archived", createdAt: "2026-10-01T10:00:00Z" },
+      { jobNumber: 5, total: 400, jobStatus: "archived", completedAt: "2026-09-02T10:00:00Z", createdAt: "2026-09-01T10:00:00Z" },
+    ] } }];
+    const v = valueFrom({ dunzo: arch }, { company: "dunzo" });
+    expect(v.lifetime.total).toBe(400);
+    expect(v.job?.number).toBe(5);
+  });
   it("the job is the newest made on or before the complaint day, in the complaint's company", () => {
     const v = valueFrom({ dunzo: dz, lights: lt }, { company: "dunzo", day: "2026-11-15" });
     expect(v.job).toMatchObject({ value: 2400, number: 320, company: "dunzo", kind: "job" });
@@ -132,7 +163,7 @@ describe("job value and lifetime spend", () => {
 
 describe("the value cache", () => {
   beforeEach(() => { store.length = 0; calls.length = 0; });
-  it("picks open customers never read first (newest complaint first), then values over a day old", () => {
+  it("picks open customers never read first (newest complaint first), then values a week old", () => {
     const now = Date.parse("2026-12-12T12:00:00Z");
     const cands = [
       { ck: "a", resolved: false, day: "2026-12-01", phone: "9165550001" },
@@ -142,9 +173,20 @@ describe("the value cache", () => {
       { ck: "e", resolved: false, day: "2026-12-11", phone: "9165550005" },
       { ck: "f", resolved: false, day: "2026-12-11" },
     ];
-    const cache = { d: { at: "2026-12-12T01:00:00Z" }, e: { at: "2026-12-10T01:00:00Z" } };
+    const cache = { d: { at: "2026-12-12T01:00:00Z" }, e: { at: "2026-12-04T01:00:00Z" } };
     expect(pickValues(cands, cache, now, 5)).toEqual(["b", "a", "e"]);
     expect(pickValues(cands, cache, now, 1)).toEqual(["b"]);
+    // Read two days ago: not again (the old rule read it daily).
+    expect(pickValues(cands, { ...cache, e: { at: "2026-12-10T01:00:00Z" } }, now, 5)).toEqual(["b", "a"]);
+  });
+  it("a newer complaint after the read makes it due; a rescan of an old complaint does not", () => {
+    const now = Date.parse("2026-12-12T20:00:00Z");
+    const cache = { a: { at: "2026-12-11T18:00:00Z" }, b: { at: "2026-12-11T18:00:00Z" } };
+    const cands = [
+      { ck: "a", resolved: false, day: "2026-12-12", newest: "2026-12-12T19:00:00Z", phone: "9165550001" },
+      { ck: "b", resolved: false, day: "2026-11-01", newest: "2026-12-12T19:00:00Z", phone: "9165550002" },
+    ];
+    expect(pickValuesWhy(cands, cache, now, 5)).toEqual([{ ck: "a", why: "newer" }]);
   });
   it("saves one row per customer and keeps ideas asked for earlier", async () => {
     const env = {} as Env;
@@ -168,6 +210,14 @@ describe("the value cache", () => {
     jobber = (account) => { if (account === "lights") throw new Error("boom"); return { clients: { nodes: [] } }; };
     expect((await readValue({} as Env, { ck: "x", name: "Ann Lee", company: "dunzo" })).error).toMatch(/Lights: boom/);
   });
+  it("by name: a company with two clients of that name is not counted", async () => {
+    jobber = (account) => ({ clients: { nodes: account === "dunzo"
+      ? [{ id: "1", name: "John Smith", jobs: { nodes: [{ total: 300, createdAt: "2026-11-01" }] } }, { id: "2", name: "John Smith", jobs: { nodes: [{ total: 9000, createdAt: "2026-10-01" }] } }]
+      : [{ id: "3", name: "John Smith", jobs: { nodes: [{ jobNumber: 7, total: 800, createdAt: "2025-11-01" }] } }] } });
+    const v = await readValue({} as Env, { ck: "x", name: "John Smith", company: "dunzo" });
+    expect(v).toMatchObject({ by: "name", matched: { dunzo: 0, lights: 1 }, lifetime: { dunzo: 0, lights: 800, total: 800 } });
+    expect(v.note).toMatch(/Dunzo: 2 clients with this name/);
+  });
   it("no phone and no full name: nothing is read", async () => {
     jobber = () => { throw new Error("should not be called"); };
     expect((await readValue({} as Env, { ck: "x", name: "Ann", company: "dunzo" })).error).toMatch(/No phone/);
@@ -181,6 +231,11 @@ describe("for the reader", () => {
     expect(line).toContain("grade C $80 to $120");
     expect(line).toContain("grade D or F $150 to $250");
     expect(watchBudgetLine({ ck: "x", at: "", lifetime: { dunzo: 0, lights: 0, total: 0 }, matched: {} }, R)).toBe("");
+    // A message to the other company: that job is not used.
+    const lt = { ck: "x", at: "", job: { value: 4000, company: "lights" as const, kind: "job" as const }, lifetime: { dunzo: 0, lights: 4000, total: 4000 }, matched: {} };
+    expect(watchBudgetLine(lt, R, "dunzo")).toContain("the job value is not known");
+    expect(watchBudgetLine(lt, R, "lights")).toContain("their last job was $4,000");
+    expect(watchBudgetLine({ ...lt, lifetime: { dunzo: 0, lights: 0, total: 0 } }, R, "dunzo")).toBe("");
   });
   it("ideas: two to four lines, no em dashes", () => {
     expect(parseIdeas('{"fix":["Fix the leak — Clark calls","A card from Clark, about $30"]}')).toEqual(["Fix the leak, Clark calls", "A card from Clark, about $30"]);

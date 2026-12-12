@@ -9,7 +9,7 @@ import { runAgent } from "./agents";
 import { quoChunk, quoGet, quoKey, quoNumbers, quoTextsWith, quoUsers, pacDay, QUO_LINE_ID, type QuoCall, type QuoMessage } from "./quo";
 import { companyOf } from "./library";
 import { credsFor, conversationMessages, ghlOnce, ghlRaw } from "./ghl";
-import { budgetLine, budgetText, gestureBudget, gestureRules, parseIdeas, pickValues, readValue, rulesText, saveValue, usd, valueMap, valueOf, UV_COST, UV_MAX, type UhValue } from "./uhvalue";
+import { budgetLine, budgetText, gestureBudget, gestureRules, parseIdeas, pickValuesWhy, readValue, rulesText, saveValue, usd, valueDue, valueMap, valueOf, UV_COST, UV_MAX, type UhValue, type ValueWhy } from "./uhvalue";
 
 export type Grade = "A" | "B" | "C" | "D" | "F";
 export interface Finding {
@@ -582,15 +582,17 @@ export async function uhTick(env: Env, now: number, o: { force?: boolean } = {})
   const latest = await latestMap(env);
   const cands = customers.map((x) => ({ ...x, resolved: isResolved(marks[x.ck], x.open) }));
   let used = 0, did = 0;
-  // What the job and the customer are worth (job value, lifetime spend in both companies), for the gesture budget: up to
-  // UV_MAX open customers, newest first, each read at most once a day, inside the same budget. Never breaks the run.
-  used += await valuesStep(env, cands, now).catch(() => 0);
-  if (used) did++;
+  // What the job and the customer are worth (job value, lifetime spend in both companies), for the gesture budget. Read
+  // once when a customer first appears, again on a newer complaint, else weekly at most. A first read or a newer complaint
+  // has its calls set aside before the conversation refresh; a weekly re read only uses what the refresh left over.
+  used += 1; // the value cache read (counted even when it fails)
+  const vPick = await valuePlan(env, cands, now).catch(() => null);
+  const reserve = vPick && vPick.why !== "stale" ? UV_COST : 0;
   const picks = pickRefresh(cands, latest, now, UH_MAX);
   for (const ck of picks) {
     const x = customers.find((c) => c.ck === ck)!;
     const cost = refreshCost(x);
-    if (used + cost > UH_BUDGET) break;
+    if (used + cost > UH_BUDGET - reserve) break;
     used += cost;
     try { await refreshCustomer(env, x, st?.users ?? {}); }
     catch (e) {
@@ -599,44 +601,47 @@ export async function uhTick(env: Env, now: number, o: { force?: boolean } = {})
     }
     did++;
   }
+  if (vPick && used + UV_COST <= UH_BUDGET) {
+    used += UV_COST;
+    await valueRead(env, vPick.x, vPick.prev, now).catch(() => undefined);
+    did++;
+  }
   return did > 0;
 }
 
 /**
- * Reads the value of up to UV_MAX open customers (newest complaint first, never read first, else oldest over a day), and
- * returns the outside calls set aside for them. Jobber busy (Throttled): stops for this run, the old value is kept.
+ * The customer whose value is read this run (UV_MAX, one): never read first, then a newer complaint, then a week old, or
+ * null. One Supabase read (the value cache).
  */
-export async function valuesStep(env: Env, cands: (Cust & { resolved: boolean })[], now: number): Promise<number> {
+export async function valuePlan(env: Env, cands: (Cust & { resolved: boolean })[], now: number): Promise<{ x: Cust; why: ValueWhy; prev?: UhValue } | null> {
   const cache = await valueMap(env);
-  const picks = pickValues(cands.map((c) => ({ ck: c.ck, resolved: c.resolved, day: complaintDay(c), phone: c.phone, name: c.name })), cache, now, UV_MAX);
-  let used = picks.length ? 1 : 0;
-  const { isThrottled } = await import("./jobber");
-  for (const ck of picks) {
-    const x = cands.find((c) => c.ck === ck)!;
-    used += UV_COST;
-    try { await saveValue(env, await readValue(env, { ck, phone: x.phone, name: x.name, company: x.company, day: complaintDay(x) || undefined }, now), cache[ck]); }
-    catch (e) { if (isThrottled(e)) break; }
-  }
-  return used;
+  const [p] = pickValuesWhy(cands.map((c) => ({ ck: c.ck, resolved: c.resolved, day: complaintDay(c), newest: newestAt(c), phone: c.phone, name: c.name })), cache, now, UV_MAX);
+  if (!p) return null;
+  return { x: cands.find((c) => c.ck === p.ck)!, why: p.why, prev: cache[p.ck] };
+}
+/** Reads and saves one customer's value (at most UV_COST outside calls). Throttled or a failure: the old value is kept. */
+export async function valueRead(env: Env, x: Cust, prev: UhValue | undefined, now: number): Promise<void> {
+  await saveValue(env, await readValue(env, { ck: x.ck, phone: x.phone, name: x.name, company: x.company, day: complaintDay(x) || undefined }, now), prev);
 }
 
 /** The gesture budget for one customer line, from the cached value and the settings. */
 function budgetOf(env: Env, x: { grade: Grade }, v: UhValue | undefined) {
-  const b = gestureBudget({ grade: x.grade, jobValue: v?.job?.value, lifetime: v?.lifetime.total, rules: gestureRules(env) });
+  const b = gestureBudget({ grade: x.grade, jobValue: v?.job?.value, lifetime: v?.lifetime.total, rules: gestureRules(env), byName: v?.by === "name" && !!(v.job || v.lifetime.total > 0) });
   return { ...b, text: budgetText(b) };
 }
 
 /**
- * "Suggest gestures again" for one customer: their value read now when the cache has none or it is over a day old, the
- * budget worked out, and one small model call for new ideas that fit it. Saved on the customer's value row; team only.
+ * "Suggest gestures again" for one customer: their value read now when the cache has none, a newer complaint came in, or
+ * it is over a day old, the budget worked out, and one small model call for new ideas that fit it. Saved on the customer's
+ * value row; team only. The budget comes back whole, so the card shows the one the ideas were made for.
  */
-export async function complaintsGestures(env: Env, ck: string): Promise<{ fix: string[]; budget: string; value: UhValue }> {
+export async function complaintsGestures(env: Env, ck: string): Promise<{ fix: string[]; budget: ReturnType<typeof budgetOf>; value: UhValue }> {
   const { customers } = await loadAll(env);
   const x = customers.find((c) => c.ck === ck);
   if (!x) throw new Error("That customer is not on the list.");
   const prev = await valueOf(env, ck).catch(() => null);
   let v = prev;
-  if (!v || Date.now() - (Date.parse(v.at) || 0) >= 24 * 3600_000) {
+  if (valueDue({ day: complaintDay(x), newest: newestAt(x) }, v ?? undefined, Date.now(), 24 * 3600_000)) {
     v = await readValue(env, { ck, phone: x.phone, name: x.name, company: x.company, day: complaintDay(x) || undefined });
   }
   const b = budgetOf(env, x, v ?? undefined);
@@ -658,7 +663,7 @@ export async function complaintsGestures(env: Env, ck: string): Promise<{ fix: s
   if (!fix.length) throw new Error("No ideas came back. Try again in a minute.");
   const saved: UhValue = { ...(v as UhValue), ideas: { at: new Date().toISOString(), fix, budget: b.text } };
   await saveValue(env, saved, prev);
-  return { fix, budget: b.text, value: saved };
+  return { fix, budget: b, value: saved };
 }
 
 /** The list for the dashboard: one line per customer, newest complaint first, with who has it and the latest happening. */
@@ -684,7 +689,7 @@ export async function complaintsList(env: Env, co = "all") {
     const fresh = v?.ideas && v.ideas.at >= (newestAt(x) || "") ? v.ideas : null;
     return {
       ...x, ...(fresh ? { fix: fresh.fix } : {}), ideasAt: fresh?.at ?? null,
-      value: v ? { at: v.at, job: v.job ?? null, lifetime: v.lifetime, error: v.error ?? null, matched: v.matched } : null,
+      value: v ? { at: v.at, job: v.job ?? null, lifetime: v.lifetime, error: v.error ?? null, matched: v.matched, by: v.by ?? null, note: v.note ?? null } : null,
       budget: budgetOf(env, x, v),
       mark, resolved, assignee: mark.assignee ?? null, day, ago: relDay(day, today) || "Date not known",
       latest: hap ? { ...hap, ago: relDay(pacDay(hap.at), today) } : null,

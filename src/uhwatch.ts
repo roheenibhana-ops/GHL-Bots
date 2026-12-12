@@ -450,7 +450,7 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
   // The gesture budget for this customer when their value is already known (read by uhTick, at most daily; no Jobber read
   // here), so the ideas in the email fit the job. Unknown: the reader uses the bands in its rules by grade.
   const known = matchCk(ctx.customers, { phone, ghlId });
-  const budgetHint = known.exists ? await watchBudget(env, known.ck).catch(() => "") : "";
+  const budgetHint = known.exists ? await watchBudget(env, known.ck, company).catch(() => "") : "";
   const found = (await readBatch(env, budgetHint ? `${WATCH_LABEL}\n${budgetHint}` : WATCH_LABEL, watchBlock(msgs, { text: it.text, at: it.at, via: VIA[it.source] }, company)))[0];
   if (!found) { await finish(env, id, it, "done", "not a complaint"); return "not a complaint"; }
   // Something the reader says was already put right is not a new complaint: nothing reopened, nobody emailed.
@@ -492,10 +492,11 @@ async function readOne(env: Env, id: number, it: UwItem, ctx: Ctx, s: UwState, n
 }
 
 /** One line for the reader with this customer's gesture budget by grade, from the cached value (none cached: empty). */
-async function watchBudget(env: Env, ck: string): Promise<string> {
+async function watchBudget(env: Env, ck: string, company: Account | "unknown"): Promise<string> {
   const { valueOf, watchBudgetLine, gestureRules } = await import("./uhvalue");
   const v = await valueOf(env, ck);
-  return v ? watchBudgetLine(v, gestureRules(env)) : "";
+  // The job only when it is with the company this message came to (the two companies share customers).
+  return v ? watchBudgetLine(v, gestureRules(env), company) : "";
 }
 
 /** The only way out of this file: the team email through GoHighLevel to UNHAPPY_EMAILS (staff addresses). Never a customer. */

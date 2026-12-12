@@ -48,7 +48,7 @@ export function gestureRules(src: Record<string, string | undefined> | Env): Ges
 // ---------- The budget for one customer ----------
 /** 1: A or B, 2: C, 3: D or F, 4: D or F and a top customer (bumped past the top band). */
 export type Level = 1 | 2 | 3 | 4;
-export interface Budget { lo: number; hi: number; level: Level; bumped: boolean; clarkDecides: boolean; why: string; known: boolean }
+export interface Budget { lo: number; hi: number; level: Level; bumped: boolean; clarkDecides: boolean; why: string; known: boolean; /** The grade's percent of the job went past the band and over the Clark amount: lo and hi are that raw range. */ over?: boolean }
 
 const LEVEL_OF: Record<Grade, Level> = { A: 1, B: 1, C: 2, D: 3, F: 3 };
 const LEVEL_NAME: Record<Level, string> = { 1: "A or B", 2: "C", 3: "D or F", 4: "D or F, top customer" };
@@ -66,9 +66,12 @@ export function bandFor(level: Level, r: GestureRules): Band {
 /**
  * How much the gesture should cost: the grade's percent of the job value, kept inside the band's dollars (rounded to $5).
  * With no job value known, the band's dollar range. Lifetime spend over the top spend (both companies) moves the customer
- * up one level. Anything over the Clark amount is "Clark to decide". Pure.
+ * up one level. Anything over the Clark amount is "Clark to decide" (owner: "anything over $500 is flagged"): that is
+ * judged on the grade's percent of the job BEFORE it is kept inside the band, and then the raw range is shown (a D on a
+ * $4,000 job is $600 to $1,000, Clark to decide), not the band's top. `byName`: the customer was found in Jobber by name
+ * only, so the reason says to check it is the same person. Pure.
  */
-export function gestureBudget(o: { grade: Grade; jobValue?: number | null; lifetime?: number | null; rules: GestureRules }): Budget {
+export function gestureBudget(o: { grade: Grade; jobValue?: number | null; lifetime?: number | null; rules: GestureRules; byName?: boolean }): Budget {
   const r = o.rules;
   const base = LEVEL_OF[o.grade] ?? 2;
   const bumped = (o.lifetime ?? 0) > r.topSpend;
@@ -76,18 +79,26 @@ export function gestureBudget(o: { grade: Grade; jobValue?: number | null; lifet
   const b = bandFor(level, r);
   const v = typeof o.jobValue === "number" && isFinite(o.jobValue) && o.jobValue > 0 ? o.jobValue : null;
   const clamp = (n: number) => Math.min(b.max, Math.max(b.min, n));
-  let lo: number, hi: number;
+  let lo: number, hi: number, over = false;
   if (v === null) { lo = b.min; hi = b.max; }
-  else { lo = clamp(round5(v * b.pctLo / 100)); hi = clamp(round5(v * b.pctHi / 100)); }
+  else {
+    const rawLo = round5(v * b.pctLo / 100), rawHi = round5(v * b.pctHi / 100);
+    lo = clamp(rawLo); hi = clamp(rawHi);
+    // Past the band's top and over the Clark amount: Clark decides, and he sees what the percent really comes to.
+    if (rawHi > b.max && rawHi > r.clarkOver) { over = true; lo = Math.max(b.min, rawLo); hi = rawHi; }
+  }
   if (lo > hi) [lo, hi] = [hi, lo];
-  const clarkDecides = hi > r.clarkOver;
+  const clarkDecides = over || hi > r.clarkOver;
   const pct = b.pctLo === b.pctHi ? `about ${b.pctLo}%` : `${b.pctLo} to ${b.pctHi}%`;
   const why = [
     `Grade ${o.grade}${bumped ? `, moved up to the ${LEVEL_NAME[level]} band (spent ${usd(o.lifetime ?? 0)} with us, over ${usd(r.topSpend)})` : ""}`,
-    v === null ? `job value not known, so the band's ${usd(b.min)} to ${usd(b.max)}` : `${pct} of the ${usd(v)} job, kept between ${usd(b.min)} and ${usd(b.max)}`,
+    v === null ? `job value not known, so the band's ${usd(b.min)} to ${usd(b.max)}`
+      : over ? `${pct} of the ${usd(v)} job comes to ${budgetText({ lo, hi })}, past the band's ${usd(b.max)}`
+      : `${pct} of the ${usd(v)} job, kept between ${usd(b.min)} and ${usd(b.max)}`,
     clarkDecides ? `over ${usd(r.clarkOver)}: Clark to decide` : "",
+    o.byName ? "found in Jobber by name, not phone: check it is the same person" : "",
   ].filter(Boolean).join("; ");
-  return { lo, hi, level, bumped, clarkDecides, why, known: v !== null };
+  return { lo, hi, level, bumped, clarkDecides, why, known: v !== null, ...(over ? { over } : {}) };
 }
 
 /** "$50 to $120", or "about $60" when both ends are the same. Pure. */
@@ -114,11 +125,13 @@ export function budgetLine(v: UhValue | null | undefined, b: Budget): string {
  * For the live watch, which grades the new message itself: this customer's budget at each grade, from their value. Empty
  * when nothing is known about the job or their spend. Pure.
  */
-export function watchBudgetLine(v: UhValue, r: GestureRules): string {
-  if (!v.job && !(v.lifetime?.total > 0)) return "";
-  const at = (g: Grade) => budgetText(gestureBudget({ grade: g, jobValue: v.job?.value, lifetime: v.lifetime.total, rules: r }));
+export function watchBudgetLine(v: UhValue, r: GestureRules, company?: Account | "unknown"): string {
+  // The job counts only when it is with the company the message came to (the two share customers); unknown: either.
+  const job = v.job && (!company || company === "unknown" || v.job.company === company) ? v.job : undefined;
+  if (!job && !(v.lifetime?.total > 0)) return "";
+  const at = (g: Grade) => budgetText(gestureBudget({ grade: g, jobValue: job?.value, lifetime: v.lifetime.total, rules: r }));
   const top = v.lifetime.total > r.topSpend;
-  const known = [v.job ? `their last job was ${usd(v.job.value)}` : "the job value is not known", v.lifetime.total > 0 ? `they have spent ${usd(v.lifetime.total)} with us in all${top ? " (a top customer, so one band up)" : ""}` : ""].filter(Boolean).join(", ");
+  const known = [job ? `their last job was ${usd(job.value)}` : "the job value is not known", v.lifetime.total > 0 ? `they have spent ${usd(v.lifetime.total)} with us in all${top ? " (a top customer, so one band up)" : ""}` : ""].filter(Boolean).join(", ");
   return `GESTURE BUDGET for this customer (${known}): grade A or B ${at("A")}, grade C ${at("C")}, grade D or F ${at("D")}, by the grade you give. Anything over ${usd(r.clarkOver)} is for Clark to decide. Fit the gesture ideas to it.`;
 }
 
@@ -130,21 +143,33 @@ export interface UhValue {
   lifetime: { dunzo: number; lights: number; total: number };
   /** Jobber clients matched in each company, and how (phone or name). */
   matched: Partial<Record<Account, number>>; by?: "phone" | "name";
+  /** What was left out and why (by name: more than one client with that name in a company). */
+  note?: string;
   error?: string;
   /** "Suggest gestures again": ideas asked for this customer with the budget. */
   ideas?: { at: string; fix: string[]; budget: string };
 }
 export const UV_KIND = "uhvalue";
-/** A customer's value is read again at most once a day. */
-export const UV_FRESH_MS = 24 * 3600_000;
+/**
+ * A customer's value is read once when they first appear, again when a newer complaint comes in, and otherwise at most
+ * once a week (job totals and spend change slowly; the reads must not starve the conversation refresh).
+ */
+export const UV_FRESH_MS = 7 * 86_400_000;
 
-type JJob = { jobNumber?: number; title?: string | null; total?: number | null; jobStatus?: string; createdAt?: string | null };
+type JJob = { jobNumber?: number; title?: string | null; total?: number | null; jobStatus?: string; createdAt?: string | null; completedAt?: string | null };
 type JQuote = { quoteNumber?: number; title?: string | null; quoteStatus?: string; createdAt?: string | null; amounts?: { total?: number | null } | null };
 export type JValClient = { id: string; name?: string | null; phones?: { number: string }[]; jobs?: { nodes: JJob[] }; quotes?: { nodes: JQuote[] } };
 
 const isTest = (...names: (string | null | undefined)[]) => names.some((n) => /\btest(s|ing)?\b/i.test(n ?? ""));
 const digits = (p?: string | null) => String(p ?? "").replace(/\D/g, "").slice(-10);
 const normName = (s?: string | null) => String(s ?? "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+/** The Pacific day (YYYY-MM-DD) of a time; a bare date is taken as it is. Pure. */
+export function pacDayOf(at?: string | null): string {
+  const s = String(at ?? "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const t = Date.parse(s);
+  return isFinite(t) ? new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }) : "";
+}
 
 /** The clients that really are this customer: the same phone (Jobber's search is fuzzy), else the same full name. Pure. */
 export function sameCustomer(clients: JValClient[], who: { phone?: string; name?: string }, by: "phone" | "name"): JValClient[] {
@@ -154,9 +179,11 @@ export function sameCustomer(clients: JValClient[], who: { phone?: string; name?
 }
 
 /**
- * The job value and lifetime spend from the clients found in each company. Lifetime: every job's total (any status, test
- * jobs and $0 jobs such as takedowns left out), both companies. The job: in the complaint's company (either when unknown),
- * the newest job made on or before the complaint day, else the newest job, else the newest approved or converted quote. Pure.
+ * The job value and lifetime spend from the clients found in each company. Lifetime: every job's total, both companies;
+ * test jobs, $0 jobs such as takedowns, and jobs archived with no work completed (cancelled) left out (Jobber archives a
+ * finished job too, so `completedAt` decides). The job: in the complaint's company (either when unknown), the newest job
+ * made on or before the complaint day (both in Pacific time), else the newest job, else the newest approved or converted
+ * quote. Pure.
  */
 export function valueFrom(found: Partial<Record<Account, JValClient[]>>, complaint: { company: Account | "unknown"; day?: string }): Pick<UhValue, "job" | "lifetime"> {
   const lifetime = { dunzo: 0, lights: 0, total: 0 };
@@ -167,6 +194,7 @@ export function valueFrom(found: Partial<Record<Account, JValClient[]>>, complai
       for (const j of c.jobs?.nodes ?? []) {
         const t = Number(j.total ?? 0);
         if (!(t > 0) || isTest(j.title)) continue;
+        if (String(j.jobStatus ?? "").toLowerCase() === "archived" && !j.completedAt) continue;
         lifetime[co] += t;
         jobs.push({ value: t, company: co, number: j.jobNumber, title: j.title ?? undefined, at: j.createdAt ?? undefined, kind: "job" });
       }
@@ -180,13 +208,13 @@ export function valueFrom(found: Partial<Record<Account, JValClient[]>>, complai
   lifetime.total = lifetime.dunzo + lifetime.lights;
   const mine = (l: ValJob[]) => (complaint.company === "unknown" ? l : l.filter((x) => x.company === complaint.company));
   const newest = (l: ValJob[]) => [...l].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0];
-  const cut = complaint.day ? complaint.day + "T23:59:59" : "";
+  const cut = complaint.day ?? "";
   const js = mine(jobs);
-  const job = (cut ? newest(js.filter((j) => (j.at ?? "") <= cut)) : undefined) ?? newest(js) ?? newest(mine(quotes)) ?? (complaint.company === "unknown" ? undefined : newest(jobs) ?? newest(quotes));
+  const job = (cut ? newest(js.filter((j) => j.at && pacDayOf(j.at) <= cut)) : undefined) ?? newest(js) ?? newest(mine(quotes)) ?? (complaint.company === "unknown" ? undefined : newest(jobs) ?? newest(quotes));
   return { ...(job ? { job: { ...job, value: Math.round(job.value) } } : {}), lifetime };
 }
 
-const FIELDS = "id name phones { number } jobs(first: 50, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { jobNumber title total jobStatus createdAt } } quotes(first: 10) { nodes { quoteNumber title quoteStatus createdAt amounts { total } } }";
+const FIELDS = "id name phones { number } jobs(first: 50, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { jobNumber title total jobStatus createdAt completedAt } } quotes(first: 20) { nodes { quoteNumber title quoteStatus createdAt amounts { total } } }";
 
 /**
  * Reads one customer from Jobber in both companies: one query each (by phone, else by full name). Throttled is thrown, so
@@ -198,21 +226,24 @@ export async function readValue(env: Env, c: { ck: string; phone?: string; name?
   const base: UhValue = { ck: c.ck, at: new Date(now).toISOString(), lifetime: { dunzo: 0, lights: 0, total: 0 }, matched: {} };
   if (!by) return { ...base, error: "No phone or full name to look up in Jobber" };
   const found: Partial<Record<Account, JValClient[]>> = {};
-  const errors: string[] = [];
+  const errors: string[] = [], notes: string[] = [];
   for (const co of ["dunzo", "lights"] as Account[]) {
     try {
       const q = by === "phone"
         ? `query($t: String!) { clients(searchTerm: $t, searchFields: [PHONES], first: 3) { nodes { ${FIELDS} } } }`
         : `query($t: String!) { clients(searchTerm: $t, first: 3) { nodes { ${FIELDS} } } }`;
       const d = await gql<{ clients: { nodes: JValClient[] } }>(env, co, q, { t: by === "phone" ? digits(c.phone) : String(c.name).trim() });
-      found[co] = sameCustomer(d.clients?.nodes ?? [], c, by);
+      const same = sameCustomer(d.clients?.nodes ?? [], c, by);
+      // By name, a company counts only when exactly one client there has that name (two "John Smith"s: neither).
+      if (by === "name" && same.length > 1) { found[co] = []; notes.push(`${co === "dunzo" ? "Dunzo" : "Lights"}: ${same.length} clients with this name, not counted`); }
+      else found[co] = same;
     } catch (e) {
       if (isThrottled(e)) throw e;
       errors.push(`${co === "dunzo" ? "Dunzo" : "Lights"}: ${errorText(e, 120)}`);
     }
   }
   const v = valueFrom(found, { company: c.company, day: c.day });
-  return { ...base, ...v, by, matched: Object.fromEntries(Object.entries(found).map(([k, l]) => [k, l?.length ?? 0])), ...(errors.length ? { error: errors.join("; ") } : {}) };
+  return { ...base, ...v, by, matched: Object.fromEntries(Object.entries(found).map(([k, l]) => [k, l?.length ?? 0])), ...(errors.length ? { error: errors.join("; ") } : {}), ...(notes.length ? { note: notes.join("; ") } : {}) };
 }
 
 // ---------- The cache: library kind "uhvalue", one row per customer ----------
@@ -235,19 +266,38 @@ export async function saveValue(env: Env, v: UhValue, prev?: UhValue | null): Pr
 }
 
 /**
- * Who to read next: open customers only, newest complaint first; never read before goes first, then values older than a
- * day (oldest first). A value read less than a day ago is not read again. Pure.
+ * Why a customer's value is due for a read, or null: "new" never read, "newer" a complaint came in after the last read
+ * (found later and on the read's Pacific day or after, so a full scan run again over old complaints does not count),
+ * "stale" the last read is `freshMs` old or more. Pure.
  */
-export function pickValues(cands: { ck: string; resolved: boolean; day?: string; phone?: string; name?: string }[], cache: Record<string, { at?: string } | undefined>, now: number, n: number): string[] {
-  const due = cands.filter((c) => !c.resolved && (digits(c.phone).length === 10 || normName(c.name).split(" ").length >= 2))
-    .filter((c) => { const t = Date.parse(cache[c.ck]?.at ?? ""); return !isFinite(t) || now - t >= UV_FRESH_MS; });
-  const never = due.filter((c) => !cache[c.ck]).sort((a, b) => (b.day ?? "").localeCompare(a.day ?? ""));
-  const stale = due.filter((c) => cache[c.ck]).sort((a, b) => (cache[a.ck]?.at ?? "").localeCompare(cache[b.ck]?.at ?? ""));
-  return [...never, ...stale].slice(0, n).map((c) => c.ck);
+export type ValueWhy = "new" | "newer" | "stale";
+export function valueDue(c: { day?: string; newest?: string }, cached: { at?: string } | undefined, now: number, freshMs = UV_FRESH_MS): ValueWhy | null {
+  if (!cached) return "new";
+  const at = cached.at ?? "", t = Date.parse(at);
+  if (!isFinite(t)) return "new";
+  if (c.newest && c.newest > at && (c.day ?? "") >= pacDayOf(at)) return "newer";
+  return now - t >= freshMs ? "stale" : null;
 }
-/** Customers whose value is read in one uhTick run, and the outside calls set aside for each (two Jobber reads, a retry, the save). */
-export const UV_MAX = 2;
-export const UV_COST = 4;
+/**
+ * Who to read next: open customers with a phone or full name only. Never read first (newest complaint first), then those
+ * with a newer complaint, then values a week old or more (oldest first). Pure.
+ */
+export function pickValuesWhy(cands: { ck: string; resolved: boolean; day?: string; newest?: string; phone?: string; name?: string }[], cache: Record<string, { at?: string } | undefined>, now: number, n: number): { ck: string; why: ValueWhy }[] {
+  const due = cands.filter((c) => !c.resolved && (digits(c.phone).length === 10 || normName(c.name).split(" ").length >= 2))
+    .map((c) => ({ c, why: valueDue(c, cache[c.ck], now) })).filter((x): x is { c: typeof x.c; why: ValueWhy } => x.why !== null);
+  const byDay = (a: { c: { day?: string } }, b: { c: { day?: string } }) => (b.c.day ?? "").localeCompare(a.c.day ?? "");
+  const never = due.filter((x) => x.why === "new").sort(byDay);
+  const newer = due.filter((x) => x.why === "newer").sort(byDay);
+  const stale = due.filter((x) => x.why === "stale").sort((a, b) => (cache[a.c.ck]?.at ?? "").localeCompare(cache[b.c.ck]?.at ?? ""));
+  return [...never, ...newer, ...stale].slice(0, n).map((x) => ({ ck: x.c.ck, why: x.why }));
+}
+export const pickValues = (...a: Parameters<typeof pickValuesWhy>): string[] => pickValuesWhy(...a).map((x) => x.ck);
+/**
+ * Customers whose value is read in one uhTick run, and the outside calls set aside for one: two Jobber reads, a throttle
+ * retry each, a token read each (a token refresh can add more), and the save (PATCH, then POST when new).
+ */
+export const UV_MAX = 1;
+export const UV_COST = 8;
 
 // ---------- Suggest gestures again: one small model call for one customer ----------
 /** Reads the model's {"fix":[...]} answer: two to four plain lines, no dashes. Pure. */
