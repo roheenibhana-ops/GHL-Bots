@@ -46,8 +46,12 @@ export interface CardData {
   /** The CompanyCam walkthroughs looked at for this card (owner, 2026-12-12): name, share link (null when not shared, so not
    * read), who made it. Team only, never shown to the customer. */
   walks?: CardWalk[];
+  /** The CompanyCam videos heard with speech to text for this card (owner, 2026-12-12): who spoke, how long, when. Team
+   * only, never shown to the customer. */
+  videos?: CardVideo[];
 }
 export interface CardWalk { title: string; url: string | null; by: string | null; shared: boolean }
+export interface CardVideo { by: string | null; secs: number | null; at: string }
 export interface CardPhoto { id: string; thumb: string; full: string }
 export interface ReportCard { id: string; quote_facts?: Record<string, unknown>; job_photos?: JobPhoto[]; project_id: string; project_name: string | null; address: string | null; front: CardPhoto | null; back: CardPhoto | null; card: CardData; flags: string[]; status: "draft" | "checked"; created_at: string; updated_at: string }
 
@@ -92,13 +96,21 @@ export function cleanCard(x: Record<string, unknown>): CardData {
 }
 
 /** The spoken notes fields, kept only when they hold something. Pure. */
-function cleanCrew(x: Record<string, unknown>): Pick<CardData, "fromCrewNotes" | "crewNotes" | "walks"> {
+function cleanCrew(x: Record<string, unknown>): Pick<CardData, "fromCrewNotes" | "crewNotes" | "walks" | "videos"> {
   const from = (Array.isArray(x.fromCrewNotes) ? x.fromCrewNotes : []).map(str).filter((s): s is string => !!s).slice(0, 16);
   const cn = (x.crewNotes && typeof x.crewNotes === "object" ? x.crewNotes : null) as { by?: unknown; text?: unknown } | null;
   const text = typeof cn?.text === "string" ? cn.text.replace(/\s+/g, " ").trim().slice(0, 1500) : "";
   const by = typeof cn?.by === "string" && cn.by.trim() ? cn.by.trim().slice(0, 40) : null;
   const walks = cleanWalks(x.walks);
-  return { ...(from.length ? { fromCrewNotes: from } : {}), ...(text ? { crewNotes: { by, text } } : {}), ...(walks.length ? { walks } : {}) };
+  const videos = cleanVideos(x.videos);
+  return { ...(from.length ? { fromCrewNotes: from } : {}), ...(text ? { crewNotes: { by, text } } : {}), ...(walks.length ? { walks } : {}), ...(videos.length ? { videos } : {}) };
+}
+/** The videos on a card: at most 6, no link (a video's link is a signed file link and never kept). Pure. */
+export function cleanVideos(v: unknown): CardVideo[] {
+  return (Array.isArray(v) ? v : []).filter((w): w is Record<string, unknown> => !!w && typeof w === "object").map((w) => {
+    const secs = Number(w.secs);
+    return { by: typeof w.by === "string" && w.by.trim() ? w.by.trim().slice(0, 40) : null, secs: Number.isFinite(secs) && secs > 0 ? Math.round(secs) : null, at: typeof w.at === "string" ? w.at.slice(0, 30) : "" };
+  }).slice(0, 6);
 }
 /** The walkthroughs on a card: at most 3, a share link only when it is CompanyCam's own. Pure. */
 export function cleanWalks(v: unknown): CardWalk[] {
@@ -109,10 +121,14 @@ export function cleanWalks(v: unknown): CardWalk[] {
 }
 /** The card with the walkthroughs looked at noted on it (so Kristina's email can name them). The same card when nothing
  * changes. Pure. */
-export function withWalks(card: CardData, walks: Pick<Walk, "title" | "url" | "by" | "shared">[]): CardData {
-  const w = cleanWalks(walks);
-  if (!w.length || JSON.stringify(w) === JSON.stringify(card.walks ?? [])) return card;
-  return { ...card, walks: w };
+export function withWalks(card: CardData, walks: (Pick<Walk, "title" | "url" | "by" | "shared"> & Partial<Pick<Walk, "video" | "text" | "at">>)[]): CardData {
+  // Videos (heard with speech to text) are listed apart from walkthroughs: they have no share link and are never "not shared".
+  const w = cleanWalks(walks.filter((x) => !x.video));
+  const v = cleanVideos(walks.filter((x) => x.video && x.text).map((x) => ({ by: x.by, secs: x.video?.secs ?? null, at: x.at ?? "" })));
+  const sameW = !w.length || JSON.stringify(w) === JSON.stringify(card.walks ?? []);
+  const sameV = !v.length || JSON.stringify(v) === JSON.stringify(card.videos ?? []);
+  if (sameW && sameV) return card;
+  return { ...card, ...(sameW ? {} : { walks: w }), ...(sameV ? {} : { videos: v }) };
 }
 
 /** The home's size as written on the card: stories (1 or 2), home square feet and roof square feet. Pure. */
@@ -369,13 +385,15 @@ export async function lateNotes(env: Env, id: string): Promise<string> {
   if (!rc) return "card not found";
   if (!lateNotesDue(rc)) return "not needed";
   const all = await ccProjectPhotos(env, rc.project_id, 60);
-  // A walkthrough is often finished after the photos, so it is looked for here too (at most 4 more calls).
-  const { walks } = await projectWalks(env, [rc.project_id], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as Walk[] }));
+  // A walkthrough is often finished after the photos, so it is looked for here too (at most 4 more calls), and the crew's
+  // roof videos heard by ccvTick in the meantime (at most 3 more: a list, a cache read, a queue write).
+  const { walks } = await projectWalks(env, [rc.project_id], { maxFetch: 1, maxCalls: 4, videos: 3 }).catch(() => ({ walks: [] as Walk[] }));
   const said = notesAround(all, cardTime(all, rc.front, rc.back, rc.card.date), walks);
   if (!said) return "no crew notes";
   const card = await withNotes(env, rc.card, said);
   if (card === rc.card) return "notes added nothing";
-  const fromWalk = said.walks.some((w) => w.text) ? ` (with ${said.walks.filter((w) => w.text).length} walkthrough)` : "";
+  const nw = said.walks.filter((w) => w.text && !w.video).length, nv = said.walks.filter((w) => w.text && w.video).length;
+  const fromWalk = nw || nv ? ` (with ${[nw ? `${nw} walkthrough` : "", nv ? `${nv} video` : ""].filter(Boolean).join(" and ")})` : "";
   const h = card.home;
   const facts = h && (h.stories || h.homeSqft || h.roofSqft) ? { quote_facts: fillFacts(rc.quote_facts ?? {}, h) } : {};
   // Only while nobody has checked it or quoted it in the meantime.
@@ -406,8 +424,10 @@ export async function readCards(env: Env, projectId: string, photoIds?: string[]
   const cards = pairs.map((pr) => joinSides(pr.front, pr.back));
   // The crew lead's spoken notes on the job's photos fill what the paper card left blank (owner, 2026-12-12). One text
   // read per card that has notes, at most two cards a read (call limit). With no notes, or a failed read, the card is as read.
-  // CompanyCam walkthroughs of the job are the crew's notes too (owner, 2026-12-12): looked for once for all the cards.
-  const { walks } = pairs.length ? await projectWalks(env, [projectId], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as Walk[] })) : { walks: [] as Walk[] };
+  // CompanyCam walkthroughs of the job are the crew's notes too (owner, 2026-12-12): looked for once for all the cards. So
+  // are the crew's roof videos once transcribed; up to 3 new ones go on the queue here (a list, a cache read and a write
+  // each), heard while the card waits for its notes (autoQuoteNext), so lateNotes can read them.
+  const { walks } = pairs.length ? await projectWalks(env, [projectId], { maxFetch: 1, maxCalls: 4, videos: 5, videoQueue: 3 }).catch(() => ({ walks: [] as Walk[] })) : { walks: [] as Walk[] };
   let reads = 0;
   for (let i = 0; i < pairs.length && reads < 2; i++) {
     const pr = pairs[i];

@@ -820,8 +820,9 @@ export const ownNotes = (company: Account, notes: CcNote[]) => notes.filter((n) 
  * maker's first name, so the company filter (`ownNotes`) drops only the other company's sections of a walk round a house
  * both companies work on. Pure.
  */
-export function walkCcNotes(walks: { at: string; by: string | null; text: string }[]): CcNote[] {
-  return walks.filter((w) => w.text && w.at).flatMap((w) => w.text.split(/\n+/).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).map((t) => ({ at: w.at, t, ...(w.by ? { by: w.by.split(/\s+/)[0] } : {}) })));
+export function walkCcNotes(walks: { at: string; by: string | null; text: string; video?: unknown }[]): CcNote[] {
+  // A video's transcript is one paragraph: one note a sentence, so the company filter drops only the other company's sentences.
+  return walks.filter((w) => w.text && w.at).flatMap((w) => w.text.split(w.video ? /\n+|(?<=[.!?])\s+/ : /\n+/).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).map((t) => ({ at: w.at, t, ...(w.by ? { by: w.by.split(/\s+/)[0] } : {}) })));
 }
 /** CompanyCam photo notes at the address (1 call, plus 1 for each of at most 2 projects): every project at the street that is
  * not plainly the other company's, their photos' descriptions with their time, the other company's notes left out. Their
@@ -842,7 +843,8 @@ async function ccNotes(env: Env, street: string, company: Account, walkCalls = 0
     }
   }
   if (walkCalls > 0 && ps.length) {
-    const w = await C.projectWalks(env, ps.map((p) => String(p.id)), { maxFetch: 1, maxCalls: walkCalls }).catch(() => ({ walks: [], calls: 0 }));
+    // Videos heard with speech to text (owner, 2026-12-12) only with calls to spare beyond the walkthroughs' 4.
+    const w = await C.projectWalks(env, ps.map((p) => String(p.id)), { maxFetch: 1, maxCalls: Math.min(4, walkCalls), videos: Math.max(0, Math.min(3, walkCalls - 4)) }).catch(() => ({ walks: [], calls: 0 }));
     used.calls += w.calls;
     out.push(...walkCcNotes(w.walks));
   }
@@ -970,9 +972,9 @@ export async function jlTick(env: Env, now = Date.now(), o: { force?: boolean; o
       if (j && d?.done && d.doneAt && lookPlan(d.doneAt, false, now, company).compare) {
         const street = j.property?.address.street1 ?? "";
         const day = visitDayOf(j, d.doneAt);
-        // Walkthroughs only with calls to spare beyond this job's usual cost and the store save (at most 4).
+        // Walkthroughs only with calls to spare beyond this job's usual cost and the store save (at most 4), then videos (3 more).
         const used = { calls: 0 };
-        extra = { cc: await ccNotes(env, street, company, Math.min(4, JL_BUDGET - calls - PER_JOB - 3), used).catch(() => []), card: await cardStories(env, street, day) };
+        extra = { cc: await ccNotes(env, street, company, Math.min(7, JL_BUDGET - calls - PER_JOB - 3), used).catch(() => []), card: await cardStories(env, street, day) };
         calls += 4 + used.calls;
       }
       const r = workDone(company, rec, j, prevRow?.body ?? null, now, extra, got.inv);

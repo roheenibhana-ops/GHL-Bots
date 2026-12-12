@@ -52,10 +52,11 @@ export function notesLayout(hasPicture: boolean[], picked: { index: number; text
   const on = new Set(shown.map((s) => s.i));
   return { shown, extra: picked.filter((n) => !on.has(n.index)).map((n) => n.text) };
 }
-/** The walkthroughs from the same visit as the photos: within 2.5 days of the newest photo (or, with no photo times, of the
- * newest walkthrough), so one from an earlier visit to the same house is left out. Pure. */
+/** The walkthroughs and videos from the same visit as the photos: within 2.5 days of the newest photo (or, with no photo
+ * times, of the newest walkthrough), so one from an earlier visit to the same house is left out. Only the photos anchor the
+ * window when they have times: a video from a later visit (a takedown, a return) never moves it. Pure. */
 export function recentWalks(photos: { captured_at?: unknown }[], walks: Walk[]): Walk[] {
-  const newest = Math.max(0, ...photos.map((p) => photoTime(p.captured_at)), ...walks.map((w) => photoTime(w.at)));
+  const newest = Math.max(0, ...photos.map((p) => photoTime(p.captured_at))) || Math.max(0, ...walks.map((w) => photoTime(w.at)));
   return walks.filter((w) => photoTime(w.at) && Math.abs(newest - photoTime(w.at)) <= 2.5 * 86_400_000);
 }
 export const enoughForNotes = (photos: number, notes: number) => notes >= 1 || photos >= 3;
@@ -109,8 +110,9 @@ export async function draftFromNotes(env: Env, projectId: string): Promise<Repor
   // Notes are read from every photo fetched, not only the 20 sent as images: in a big upload the spoken story can sit on
   // an older photo (owner, 2026-12-12).
   // Notes from an earlier visit to the same house are left out: only photos within 2.5 days of the newest one.
-  // CompanyCam walkthroughs of the job (owner, 2026-12-12) are the crew's story too, from the same 2.5 days.
-  const { walks: allWalks } = await projectWalks(env, [projectId], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as Walk[] }));
+  // CompanyCam walkthroughs of the job (owner, 2026-12-12) are the crew's story too, from the same 2.5 days, and so are
+  // the crew's roof videos already heard with speech to text (ccvTick; a new one is queued here).
+  const { walks: allWalks } = await projectWalks(env, [projectId], { maxFetch: 1, maxCalls: 4, videos: 3 }).catch(() => ({ walks: [] as Walk[] }));
   const walks = recentWalks(fetched, allWalks);
   const newest = Math.max(0, ...fetched.map((p) => photoTime(p.captured_at)));
   const recent = (p: { captured_at?: unknown }) => !newest || !photoTime(p.captured_at) || newest - photoTime(p.captured_at) <= 2.5 * 86_400_000;

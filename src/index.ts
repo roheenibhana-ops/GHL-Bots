@@ -1235,7 +1235,7 @@ export default {
       const cards = await (await import("./cardauto")).autoReadCards(env).catch(() => ({} as Record<string, unknown>));
       if (cards.read) return;
       // A card read on an earlier minute goes straight on to its draft quote and the email to the team. That takes a whole run too.
-      if (await (await import("./cardauto")).autoQuoteNext(env).catch(() => null)) return;
+      if (await (await import("./cardauto")).autoQuoteNext(env, rawEnv).catch(() => null)) return;
       // Live complaint watch (owner, 2026-12-12): on minutes ending 2, new Quo texts and calls the app already wrote down are
       // checked in code, then up to 2 queued customer messages are read with the full scan's reader (about 13 to 20 calls each,
       // one email a run). A new complaint goes on Unhappy customers, to Kristina, and she is emailed. It runs before quote
@@ -1252,6 +1252,14 @@ export default {
       // And one job that has photos but still no report card after an hour is told to the team.
       // The day's Jobber schedule is noted through the day, so a visit taken off it later still shows on the day's list, flagged.
       if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 3) { const h = Number(new Date(event.scheduledTime).toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hour12: false })); if (h >= 6 && h < 20) await (await import("./cardauto")).daySeen(env).catch(() => null); }
+      // CompanyCam videos (owner, 2026-12-12): on minutes ending 3 (only the 5 minute answers, which go first, and the day's
+      // schedule note above share them; quote learning, Tinsel and the complaint watch own 2 and 7), one queued roof video is
+      // heard with Workers AI speech to text (about 6 calls, 6 to 30 seconds), and on minutes 3 and 33 the projects with new
+      // photos are looked at for new videos instead (up to about 11 calls). Whenever it looked, set aside a duplicate or claimed
+      // a video, the rest of the minute waits (at most 6 minutes an hour, only while there is video work): accepted, as for
+      // simTick. With nothing to do it costs one library read. A failure never breaks the run. A report card waiting for its
+      // notes hears its own job's videos itself (autoQuoteNext), since that wait takes every minute.
+      if (await (await import("./ccvideo")).ccvTick(env, event.scheduledTime, rawEnv).then((r) => !!r, () => false)) return;
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 4 && (await (await import("./cardauto")).noCardEmail(env).catch(() => null))) return;
       // No paper card an hour after the job was closed: the report made from the photos goes to the customer. One a run.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0 && (await (await import("./cardauto")).sendNotesNext(env).catch(() => null))) return;

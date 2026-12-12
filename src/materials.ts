@@ -975,8 +975,13 @@ async function threadOf(env: Env, contactId: string): Promise<{ lines: string[];
   const photos = th.filter((m) => m.direction === "inbound").flatMap((m) => (m.attachments ?? []).map((x) => (typeof x === "string" ? x : (x as { url?: string })?.url ?? ""))).filter((u) => u && viewablePhoto(u));
   return { lines, photos: [...new Set(photos)].slice(-3) };
 }
+/** A CompanyCam video for this job: not from more than 120 days before the job was made (no job date: kept). Pure. */
+export function videoFits(at: string | null | undefined, createdAt: string | null | undefined): boolean {
+  const t = Date.parse(at ?? ""), c = Date.parse(createdAt ?? "");
+  return !t || !c || t >= c - 120 * 86_400_000;
+}
 /** CompanyCam: the project at this address (by street, then by name and street), its photo notes and its newest photos. */
-async function ccOf(env: Env, street: string, name: string, nowIso: string, hadWalks = false): Promise<Cache> {
+async function ccOf(env: Env, street: string, name: string, nowIso: string, hadWalks = false, createdAt: string | null = null): Promise<Cache> {
   const C = await import("./companycam");
   if (!C.ccToken(env) || !street.trim()) return { at: nowIso, text: "", urls: [], keys: [] };
   const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -989,9 +994,14 @@ async function ccOf(env: Env, street: string, name: string, nowIso: string, hadW
   const photos = await C.ccProjectPhotos(env, p.id, 60);
   // CompanyCam walkthroughs on the project (owner, 2026-12-12): the crew's itemised story of the job, read like a spoken
   // photo note, newest first ahead of the photo notes. At most 4 more calls (a list, a cache read, a fetch and a write).
+  // The crew's roof videos heard with speech to text (owner, 2026-12-12) come with them as notes kept whole, at most 3 more
+  // calls (a list, a cache read, a queue write); their id and version go into the read hash only when a video has words.
   // When they could not be read as fully as last time (ok false), the last CompanyCam read is kept (the caller's fallback),
   // so a brief CompanyCam or database failure does not change the read hash and read the job twice.
-  const { walks, ok } = await C.projectWalks(env, [p.id], { maxFetch: 1, maxCalls: 4 }).catch(() => ({ walks: [] as import("./companycam").Walk[], ok: false }));
+  // Videos only on a project not named as Santa's Lights' (the two share addresses), and none from more than 120 days before
+  // the job (an earlier season's visit to the house).
+  const got = await C.projectWalks(env, [p.id], { maxFetch: 1, maxCalls: 4, videos: C.OTHER_COMPANY.dunzo.test(p.name ?? "") ? 0 : 3 }).catch(() => ({ walks: [] as import("./companycam").Walk[], ok: false }));
+  const ok = got.ok, walks = got.walks.filter((w) => !w.video || videoFits(w.at, createdAt));
   if (!ok && hadWalks) throw new Error("CompanyCam walkthroughs could not be read");
   const wn = walks.filter((w) => w.text).map((w) => { const n = walkNote(w); return { at: w.at, t: clean(n.text), keep: true, label: n.label }; });
   // A spoken walkthrough of the whole job can be long and can sit on an older photo in a big upload: up to 2000 characters
@@ -1099,7 +1109,7 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   // CompanyCam once a day (it costs calls and changes slowly); the report card with it.
   if (r.street && (!r.cc || now - Date.parse(r.cc.at) > 24 * HOUR)) {
     const was = r.cc;
-    const got = await ccOf(env, r.street, name, nowIso, !!was?.walks?.length).catch(() => was ?? { at: nowIso, text: "", urls: [], keys: [] });
+    const got = await ccOf(env, r.street, name, nowIso, !!was?.walks?.length, j.createdAt ?? null).catch(() => was ?? { at: nowIso, text: "", urls: [], keys: [] });
     r.cc = { ...got, card: await cardOf(env, r.street).catch(() => was?.card ?? "") };
   }
   // Notes and note pictures the team adds after the checklist was first made are team updates: they win (owner, 2026-12-11).

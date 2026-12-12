@@ -730,7 +730,14 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           const r = await CC.projectWalks(env, [url.searchParams.get("project") ?? ""].filter((x) => /^\d+$/.test(x)), { maxFetch: 3 });
           return json(r);
         }
-        // Feasibility probe: one CompanyCam video through Workers AI speech to text (reads only, admin only, returns the text).
+        // CompanyCam videos heard with speech to text (owner, 2026-12-12): one step of ccvTick now (looks for new videos on the
+        // projects with new photos, then transcribes the oldest queued one and caches it), and the cache as it stands.
+        if (p === "/admin/dash/cc-video-run" && req.method === "POST") return json({ result: (await (await import("./ccvideo")).ccvTick(env, Date.now(), rawEnv, true)) || "nothing to do" });
+        if (p === "/admin/dash/cc-videos") {
+          const rows = await sb<{ id: number; body: import("./ccvideo").VidBody }[]>(env, "GET", "library?kind=eq.ccvid&company=eq.all&select=id,body&order=id.desc&limit=100");
+          return json({ videos: rows.map((r) => ({ id: r.id, video: r.body.videoId, project: r.body.projectId, status: r.body.status, tries: r.body.tries, by: r.body.by, at: r.body.at, secs: r.body.secs, words: r.body.words ?? null, err: r.body.err ?? null, why: r.body.why ?? null, retryAt: r.body.retryAt ?? null, text: (r.body.text ?? "").slice(0, 600) })) });
+        }
+        // Feasibility probe, kept as an admin tool: one CompanyCam video through Workers AI speech to text (reads only, writes nothing, returns the text).
         if (p === "/admin/dash/cc-video-try" && req.method === "POST") {
           const b = await req.json().catch(() => ({})) as { project?: string; video?: string; model?: string; mode?: string; maxMb?: number; headOnly?: boolean; url?: string; ct?: string; rangeMb?: number; sample?: boolean; opts?: Record<string, unknown> };
           if (!/^\d+$/.test(String(b.project ?? "")) || !/^\d+$/.test(String(b.video ?? ""))) return json({ error: "project and video ids" }, 400);

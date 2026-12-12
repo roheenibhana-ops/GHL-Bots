@@ -491,7 +491,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
 }
 
 /** Takes the next newly read card through to its draft quote. One a run. */
-export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> | null> {
+export async function autoQuoteNext(env: Env, raw?: Env): Promise<Record<string, unknown> | null> {
   if ((env as unknown as Record<string, string | undefined>).CARD_AUTOQUOTE === "off") return null;
   const { id, w } = await getWatch(env);
   const next = (w.queue ?? [])[0];
@@ -521,10 +521,19 @@ export async function autoQuoteNext(env: Env): Promise<Record<string, unknown> |
   // until LATE_NOTES_WAIT after it was read, then the notes are read once more in a run of their own. Once per card.
   if (!(w.notesLate ?? []).includes(next)) {
     const RC = await import("./reportcard");
-    const [c] = await sb<{ card: import("./reportcard").CardData; status: string; quote?: unknown; created_at?: string }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(next)}&select=card,status,quote,created_at&limit=1`);
+    const [c] = await sb<{ card: import("./reportcard").CardData; status: string; quote?: unknown; created_at?: string; project_id?: string }[]>(env, "GET", `report_cards?id=eq.${encodeURIComponent(next)}&select=card,status,quote,created_at,project_id&limit=1`);
     if (c && RC.lateNotesDue(c)) {
       const age = Date.now() - (Date.parse(c.created_at ?? "") || 0);
-      if (age < RC.LATE_NOTES_WAIT) return { card: next, notes: "waiting for the crew's notes" };
+      // The crew's CompanyCam videos come before the paper card (owner via Clark, 2026-12-12): while the card waits for its
+      // notes, this job's queued videos are heard here (one a minute, the minute is the card's anyway), and the notes wait up
+      // to VIDEO_EXTRA_WAIT longer while one of them is still waiting to be heard. A failure never stops the card.
+      const V = await import("./ccvideo");
+      const pid = String(c.project_id ?? "");
+      const waitMore = age >= RC.LATE_NOTES_WAIT && age < RC.LATE_NOTES_WAIT + V.VIDEO_EXTRA_WAIT && pid ? (await V.videosDue(env, pid).catch(() => 0)) > 0 : false;
+      if (age < RC.LATE_NOTES_WAIT || waitMore) {
+        const heard = pid ? await V.ccvTick(env, Date.now(), raw, true, { hearOnly: true, project: pid }).catch(() => false) : false;
+        return { card: next, notes: "waiting for the crew's notes", ...(heard ? { video: heard } : {}) };
+      }
       await putWatch(env, id, { ...w, notesLate: [...(w.notesLate ?? []), next].slice(-60) });
       const r = await RC.lateNotes(env, next).catch((e) => "notes not read: " + (e as Error).message.slice(0, 160));
       return { card: next, notes: r };
@@ -672,8 +681,8 @@ export async function sendCheckupNext(env: Env, wid: number | null, w: Watch): P
  * notes themselves so she can check them (owner, 2026-12-12). Nothing when no spoken notes were used. Pure.
  */
 export function spokenLines(card: unknown): string[] {
-  const c = (card ?? {}) as { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean; walks?: { title?: string; url?: string | null; by?: string | null; shared?: boolean }[] };
-  return [...spokenBase(c), ...walkLines(c.walks)];
+  const c = (card ?? {}) as { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean; walks?: { title?: string; url?: string | null; by?: string | null; shared?: boolean }[]; videos?: { by?: string | null; secs?: number | null; at?: string }[] };
+  return [...spokenBase(c), ...walkLines(c.walks), ...videoLines(c.videos)];
 }
 function spokenBase(c: { fromCrewNotes?: string[]; crewNotes?: { by?: string | null; text?: string } | null; fromNotes?: boolean }): string[] {
   const text = (c.crewNotes?.text ?? "").trim();
@@ -695,6 +704,18 @@ export function walkLines(walks: { title?: string; url?: string | null; by?: str
   if (!ws.length) return [];
   const name = (w: (typeof ws)[number]) => `${w.title ? `"${w.title}"` : "(no title)"}${w.by ? ` by ${w.by}` : ""}`;
   return ["CompanyCam walkthroughs read with the crew's notes (only CompanyCam's itemised summary can be read, not the recording):", ...ws.map((w) => (w.shared && w.url ? `- ${name(w)}: ${w.url}` : `- ${name(w)}: walkthrough not shared, so the app could not read it. Open it in CompanyCam.`))];
+}
+
+/**
+ * For Kristina only: the crew's CompanyCam videos heard with speech to text for the card (owner, 2026-12-12), who spoke and
+ * how long. What was said is in the notes above. Nothing when there were none. Pure.
+ */
+export function videoLines(videos: { by?: string | null; secs?: number | null; at?: string }[] | undefined): string[] {
+  const vs = (videos ?? []).slice(0, 6);
+  if (!vs.length) return [];
+  const len = (s: number | null | undefined) => (!s ? "" : s >= 90 ? `, ${Math.round(s / 60)} min` : `, ${s} s`);
+  const day = (at: string | undefined) => { const t = Date.parse(at ?? ""); return t ? `, ${new Date(t).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })}` : ""; };
+  return ["CompanyCam videos heard with the crew's notes (speech to text, so some words may be wrong; open them in CompanyCam to check):", ...vs.map((v) => `- Video${v.by ? ` by ${v.by}` : ""}${len(v.secs)}${day(v.at)}`)];
 }
 
 export function crewNotes(card: unknown): string[] {

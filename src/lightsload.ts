@@ -569,8 +569,9 @@ async function ccOf(env: Env, street: string, name: string, nowIso: string, hadW
   // CompanyCam walkthroughs (owner, 2026-12-12): the crew's itemised story of a visit, read like the photo notes but kept
   // whole (up to 2000 characters each), ahead of them, each line with its project's name; none from a project named as
   // Dunzo's. The newest 2 projects, at most 5 more calls. When they could not be read as fully as last time, the last
-  // CompanyCam read is kept (the caller's fallback), so the read hash does not flip on a brief failure.
-  const got = await C.projectWalks(env, ps.map((p) => String(p.id)), { maxFetch: 1, maxCalls: 5, maxProjects: 2 }).catch(() => ({ walks: [] as import("./companycam").Walk[], ok: false }));
+  // CompanyCam read is kept (the caller's fallback), so the read hash does not flip on a brief failure. The crew's videos
+  // heard with speech to text (owner, 2026-12-12) come as walks too (at most 4 more calls), filtered by project the same way.
+  const got = await C.projectWalks(env, ps.map((p) => String(p.id)), { maxFetch: 1, maxCalls: 5, maxProjects: 2, videos: 4 }).catch(() => ({ walks: [] as import("./companycam").Walk[], ok: false }));
   if (!got.ok && hadWalks) throw new Error("CompanyCam walkthroughs could not be read");
   const walks = lightsWalks(got.walks, ps);
   // Their own room: the walkthroughs up to 2500 characters, the photo notes their 2000 as before.

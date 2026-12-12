@@ -143,7 +143,7 @@ export async function ccWalkthrough(page: Pick<CcPage, "share_url">, timeoutMs =
 }
 
 /** One walkthrough as the Nest uses it. text is "" when it is not shared or could not be read. */
-export interface Walk { id: string; title: string; by: string | null; at: string; updated: string; url: string | null; shared: boolean; text: string; /** The cache key of the version the text is from. */ key?: string; /** The CompanyCam project it is on. */ projectId?: string }
+export interface Walk { id: string; title: string; by: string | null; at: string; updated: string; url: string | null; shared: boolean; text: string; /** The cache key of the version the text is from. */ key?: string; /** The CompanyCam project it is on. */ projectId?: string; /** A CompanyCam video heard with speech to text (src/ccvideo.ts), not a walkthrough: its length in seconds. */ video?: { secs: number | null } }
 /** The cache key: page id and when it was last changed, so a walkthrough is fetched once per change. Pure. */
 export const walkKey = (p: Pick<CcPage, "id" | "updated_at" | "created_at">) => `${p.id}:${isoOf(p.updated_at) || isoOf(p.created_at)}`;
 /** The keys of the walkthroughs that have text, for a read hash: nothing at all for a job without one. Pure. */
@@ -183,8 +183,21 @@ export function walksFromCache(rows: WalkRow[]): Walk[] {
  * more library read). `ok` is false when what was read may be short of what was read before: the cache could not be read,
  * or there were no calls left for it. Then a caller with an earlier read keeps that one, so the read hash does not flip.
  * A walkthrough that is new and not yet fetched (calls, or the fetch failed) simply has no text yet; ok stays true.
+ * With `videos`, the projects' transcribed CompanyCam videos come after the walkthroughs as walks with `video` set (at
+ * most that many more calls, never transcribing here).
  */
-export async function projectWalks(env: Env, projectIds: string[], o: { max?: number; maxFetch?: number; maxCalls?: number; maxProjects?: number } = {}): Promise<{ walks: Walk[]; calls: number; ok: boolean }> {
+export async function projectWalks(env: Env, projectIds: string[], o: { max?: number; maxFetch?: number; maxCalls?: number; maxProjects?: number; /** Calls for CompanyCam videos on top of maxCalls (src/ccvideo.ts `projectVideos`); 0 or left out: none. */ videos?: number; /** New videos put on the transcription queue (default 1). */ videoQueue?: number } = {}): Promise<{ walks: Walk[]; calls: number; ok: boolean }> {
+  const w = await walksOnly(env, projectIds, o);
+  if (!o.videos || o.videos <= 0 || !ccToken(env)) return w;
+  // The crew's roof videos (owner, 2026-12-12), heard with speech to text: read from the cache only (ccvTick transcribes),
+  // after the walkthroughs, and only those with words, so a job without videos is exactly as before. Only as many projects
+  // as the calls can list and still read the cache (a list a project plus one): fewer calls, no videos read at all.
+  const projects = Math.min(o.maxProjects ?? 2, new Set(projectIds.map(String)).size, o.videos - 1);
+  if (projects < 1) return w;
+  const v = await (await import("./ccvideo")).projectVideos(env, projectIds, { maxCalls: o.videos, maxProjects: projects, queue: o.videoQueue }).catch(() => ({ walks: [] as Walk[], calls: 0, ok: false }));
+  return { walks: [...w.walks, ...v.walks], calls: w.calls + v.calls, ok: w.ok && v.ok };
+}
+async function walksOnly(env: Env, projectIds: string[], o: { max?: number; maxFetch?: number; maxCalls?: number; maxProjects?: number }): Promise<{ walks: Walk[]; calls: number; ok: boolean }> {
   const max = o.max ?? 3, maxFetch = o.maxFetch ?? 2, maxCalls = o.maxCalls ?? 8;
   let calls = 0, ok = true;
   if (!ccToken(env)) return { walks: [], calls, ok };

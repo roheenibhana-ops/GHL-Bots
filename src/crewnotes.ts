@@ -62,9 +62,16 @@ export function pickNotes(notes: CrewNote[], perCap = 3000, total = 8000): Picke
   return [...out.values()].sort((a, b) => a.index - b.index);
 }
 
-/** A CompanyCam walkthrough as one note: its name, who made it, and its summary with the sections on one line. Pure. */
-export function walkNote(w: { title?: string | null; by?: string | null; text: string }): CrewNote {
+/** A CompanyCam walkthrough as one note: its name, who made it, and its summary with the sections on one line. A CompanyCam
+ * video as one note: who spoke, how long, and what was heard. Pure. */
+export function walkNote(w: { title?: string | null; by?: string | null; text: string; video?: { secs: number | null } | null }): CrewNote {
   const by = firstName(w.by);
+  // A CompanyCam video heard with speech to text (owner, 2026-12-12): what was said on the roof, kept whole like a walkthrough.
+  if (w.video) {
+    const s = w.video.secs ?? 0;
+    const len = s >= 90 ? `${Math.round(s / 60)} min` : s > 0 ? `${s} s` : "";
+    return { text: String(w.text ?? "").replace(/\s+/g, " ").trim(), by: w.by ?? null, keep: true, label: `CompanyCam video${by ? ` by ${by}` : ""}${len ? ` (${len})` : ""}, speech to text so some words may be wrong` };
+  }
   const label = `CompanyCam Walkthrough${w.title ? ` "${String(w.title).replace(/"/g, "'")}"` : ""}${by ? ` by ${by}` : ""}`;
   return { text: String(w.text ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean).join(" | "), by: w.by ?? null, keep: true, label };
 }
