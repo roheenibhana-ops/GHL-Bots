@@ -42,6 +42,7 @@ import { addDays, hashOf, pDate } from "./lightsload";
 import { workerOrigin } from "./links";
 import { pacDay, type CallNote } from "./quo";
 import { ccNotesText } from "./crewnotes";
+import type { Learn } from "./joblearn";
 
 const TZ = "America/Los_Angeles";
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
@@ -684,6 +685,10 @@ export type MatRec = {
   ns?: string;
   /** The customer's Quo calls (summaries and voicemails) and Quo texts with the Dunzo line, read every 6 hours. */
   quo?: QuoInfo;
+  /** The checklist as it stood before the first visit was done (src/joblearn.ts compares it with what the crew found). */
+  pre?: { at: string; list: Checklist; lines?: { name: string; quantity?: number | null }[]; learnIds?: string[] };
+  /** The lessons (src/joblearn.ts) the current list was read with. */
+  learnIds?: string[];
 };
 /** The customer's Quo calls and texts, as cached on the record. */
 export type QuoInfo = { at: string; calls: CallNote[]; texts: string[] };
@@ -1016,6 +1021,7 @@ const SYSTEM = [
   "11. sources: a few words on where the key facts came from, with dates (for example \"feet: Clark's note Nov 3; downspouts: phone call Dec 3\"). unsure: what a person should check, or null.",
   "12. CLARK'S PAPER FORM. One of the photos may be Clark's own paper form: \"PRODUCTION FORM / GUTTER INSTALL SCOPE & MATERIAL PICK LIST\" (Dunzo Gutters, The Partridge Standard, Office & Production), with sections 01 Job (Customer / Job, Address, Prepared by, Work type: New install (bare fascia), Replacement, Guards; Remove old guards Yes or No), 02 Gutter & downspout specs (Gutter size 5\", 6\" or 7\"; Profile OG / K-style or Fascia; Gutter color; Gutter LF; Tear-off Yes, No or Partial; End caps Left and Right; Miters Inside and Outside; Downspouts qty, Size 2x3, 3x4, 2\" round or 3\" round; Downspout color), 03 Property (Stories 1, 2 or 3+; Roof Shingle, Tile, Metal, Flat, Wood shake or Other; Fascia Good, Repair needed or Unknown) and 04 Scope & site notes. Only a photo of THAT form counts (not the customer's Health Report Card, not a quote or invoice). If one is there, transcribe it into \"form\" exactly as handwritten: a box counts only with a clear tick; blanks are null; gutterFt is the measured number only (Clark writes \"40 + 20\": give 40); stories 3 for 3+; notes is the handwriting in section 04, split into short items. Use the same facts in the checklist fields with src \"clark\". If several photos are the form, use the newest-looking, most complete one. A form that names a different customer or address than this job, or is plainly for an earlier job, does not count. If no photo is this job's form, \"form\" is null.",
   "13. TEAM UPDATES WIN. A note marked TEAM UPDATE was written in Jobber by the team AFTER this checklist was first made: typed or dictated on the job (a voice note arrives as typed words, maybe with odd spelling), or with a photo attached (a photo labelled as attached to a team update: a piece of paper with numbers or notes on it, or the house). That is the crew telling you the real answer, so whatever a team update says (or the paper in its photo says) beats everything else: photos, your estimates, the owner's defaults, the quote's line items, the customer, and earlier notes and instructions; src \"team\". A later team update beats an earlier one. Read a photographed paper as written, the same way as a note. A photo of Clark's own production form still goes in \"form\" (rule 12). Never ask anyone to fill a form: the team only types a note or snaps a photo.",
+  "14. WHAT PAST JOBS TAUGHT US. The message may end with lessons from earlier jobs, each with how many jobs back it. They may only shift a value you estimate or read off a photo (src \"estimate\" or \"photo\"); they never change anything written, a team update, Clark's form or the owner's defaults. When a lesson changed an estimate, say so in sources.",
   "",
   "Answer with ONLY this JSON, no other words (every field as {\"v\": ..., \"src\": ...} except the lists and the last three):",
   "{\"work\", \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"guardProduct\", \"guardFt\", \"stories\", \"roof\", \"fascia\", \"homeSqft\", \"guardsOn\", \"clean\", \"highRoof\", \"filters\", \"mitersReseal\", \"extras\": [string], \"partsSold\": [string], \"notes\": [string], \"sources\": string, \"unsure\": string | null, \"form\": null | {\"photo\": number, \"customer\", \"address\", \"preparedBy\", \"work\": [string], \"removeOldGuards\", \"size\", \"profile\", \"gutterColour\", \"gutterFt\", \"tearOff\", \"endCapsLeft\", \"endCapsRight\", \"mitersInside\", \"mitersOutside\", \"downspouts\", \"downspoutSize\", \"downspoutColour\", \"stories\", \"roof\", \"fascia\", \"notes\": [string]} (plain values, null when blank)}",
@@ -1024,9 +1030,11 @@ export const MAT_SYSTEM = SYSTEM;
 
 /** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
 export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
-async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written, at: string, fits: (v: FormValues) => boolean = () => true, labels: string[] = []): Promise<{ list: Checklist; form: FormRead | null }> {
+/** The read's message: the sources, then what past jobs taught us (never in SYSTEM, so the cached prefix stays the same), then the ask. Pure. */
+export const matAsk = (sources: string, kind: MatKind, learned = "") => `${sources}${learned ? `\n\n${learned}` : ""}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
+async function extract(env: Env, sources: string, kind: MatKind, photos: string[], w: Written, at: string, fits: (v: FormValues) => boolean = () => true, labels: string[] = [], learned = ""): Promise<{ list: Checklist; form: FormRead | null }> {
   const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 2200 };
-  const ask = `${sources}\n\nFill in the ${kind.toUpperCase()} checklist. Answer with the JSON.`;
+  const ask = matAsk(sources, kind, learned);
   const content: Turn["content"] = [{ type: "text", text: ask }];
   photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}${labels[i] ? ` (${labels[i]})` : ""}:` }); content.push({ type: "image", source: { type: "url", url } }); });
   // A picture the model cannot open fails the whole request (a 400 about the image): then once more without the pictures.
@@ -1054,7 +1062,7 @@ const VISIT_CAP = 2;
 /** Bumped into the read hash of jobs with photos so each is read once for Clark's paper form. */
 export const FORM_READ = "form-v1";
 
-async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null): Promise<{ rec: MatRec; did: string }> {
+async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mode: MatMode, write: boolean, now: number, ref: { id: number | null }, all: MatRec[], liveAt: string | null = null, learn: Learn | null | undefined = undefined): Promise<{ rec: MatRec; did: string }> {
   const nowIso = new Date(now).toISOString();
   const kind = kindOf(j.lineItems.nodes.map((l) => l.name), j.title) ?? kindHint;
   const ph = j.client?.phones.find((p) => p.primary) ?? j.client?.phones[0];
@@ -1101,16 +1109,22 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   const src = sourcesText(j, kind, thread.lines, r.cc?.card ?? "", r.cc?.text ?? "", photos.length, !!r.handsOff, since, quo);
   // FORM_READ in the hash: jobs with photos are read once more so a paper form already on the job is found (2026-12-11).
   // Every note picture's key is in it (not only the ones sent), so any new picture on a note means a new read.
-  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${photos.length ? `\n${FORM_READ}` : ""}${pics.length > jobberPics.length ? `\n${pics.map((p) => photoKey(p.url)).join(" ")}` : ""}${labels.some(Boolean) ? `\n${labels.join("|")}` : ""}`);
+  // What past jobs taught us (src/joblearn.ts): the lessons go into the read, and only their version (moved at most once a
+  // day) into the hash, so a new lesson does not make every job read again on every run.
+  const learned = learn?.text(kind) ?? "";
+  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${photos.length ? `\n${FORM_READ}` : ""}${pics.length > jobberPics.length ? `\n${pics.map((p) => photoKey(p.url)).join(" ")}` : ""}${labels.some(Boolean) ? `\n${labels.join("|")}` : ""}${learn?.hash(kind) ?? ""}`);
   const wr = writtenOf(j, thread.lines, !!r.handsOff, since, quo);
   // Clark's form is for installs only: a clean or parts job never takes one (it would be another job's form).
   // A form read stays only while its photo is still on the job; a form whose photo is gone is dropped before the read.
   if (kind !== "install" || (r.form && !photos.map(photoKey).includes(r.form.photo))) { if (r.form) did.push("Clark's form gone"); r.form = null; }
   const w: Written = { ...writtenFacts(wr.texts, wr.lines), form: r.form?.values ?? null, formAt: r.form?.at ?? null };
-  if (h !== r.hash || !r.list || r.list.kind !== kind) {
+  // learn === null: the lessons could not be read this run. A job already read is not read again now (a hash without the
+  // lessons would mean a read now and another when they are back); it waits for the next run.
+  if ((h !== r.hash && learn !== null) || !r.list || r.list.kind !== kind) {
     try {
       // A form for another customer or address (an old one on the CompanyCam project) is never taken; only installs take one.
-      const got = await extract(env, src, kind, photos, w, nowIso, (v) => kind === "install" && formFits(v, name, r.street ?? ""), labels);
+      const got = await extract(env, src, kind, photos, w, nowIso, (v) => kind === "install" && formFits(v, name, r.street ?? ""), labels, learned);
+      r.learnIds = learn?.ids(kind) ?? [];
       // A form read stays until a newer one is found (while its photo is still on the job, above). The same photo keeps the
       // time it was first read, so a team note written after it still beats it.
       if (got.form) {
@@ -1123,6 +1137,10 @@ async function workJob(env: Env, row: Row | null, j: JJob, kindHint: MatKind, mo
   }
   // What is written always beats a default: applied again on every check, so a list read before this rule is put right too.
   if (r.list && r.list.kind === kind) r.list = withDefaults(r.list, w);
+  // The prediction before the job, frozen once the first visit is done (no calls, not in the hash).
+  // Frozen once a visit is complete or a visit's Pacific day has come (the crew's photos and story can be in before the visit is
+  // closed). It keeps the job's lines it read and the lessons it was read with (src/joblearn.ts).
+  if (r.list && r.list.kind === kind && (await import("./joblearn")).preOpen(j.visits.nodes, now)) r.pre = { at: nowIso, list: r.list, lines: j.lineItems.nodes.map((l) => ({ name: l.name, quantity: l.quantity ?? null })), learnIds: r.learnIds ?? [] };
   const block = blockOf(r.list, await cardUrl(env, j.jobNumber).catch(() => null));
   if (block && blockCore(block) !== blockCore(r.block)) { if (!r.madeAt) r.madeAt = nowIso; else r.changedAt = nowIso; }
   r.block = block;
@@ -1220,6 +1238,8 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
   const out: { job: number; did: string }[] = [];
   if (!pick.length) return { jobs: out };
   const got = await readJobs(env, pick.map((c) => c.id));
+  // null when the lessons cannot be read: jobs already read wait (see workJob), so the read hash never drops them.
+  const learn = await (await import("./joblearn")).learnFor(env, "dunzo").catch(() => null);
   for (const c of pick) {
     const j = got[c.id];
     const row = byJob.get(c.id) ?? null;
@@ -1235,7 +1255,7 @@ async function workStep(env: Env, s: State, mode: MatMode, write: boolean, now: 
     }
     try {
       const ref = { id: row?.id ?? null };
-      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()], s.liveAt ?? null);
+      const { rec, did } = await workJob(env, row, j, c.kind, mode, write, now, ref, [...recs.values()], s.liveAt ?? null, learn);
       await saveRec(env, ref.id, rec);
       recs.set(c.id, rec);
       out.push({ job: c.n, did });

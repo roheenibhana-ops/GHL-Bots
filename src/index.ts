@@ -1267,6 +1267,11 @@ export default {
       if (await (await import("./checkin")).ciTick(env, event.scheduledTime).catch(() => false)) return;
       // Dunzo booking texts (DZ_BOOK_TEXT, owner 2026-12-11): a visit Atlas put on a day or moved to another day is told to the customer once the evening run is done. Odd minutes in sending hours, one customer a run.
       if (await (await import("./dzbooktext")).btTick(env, event.scheduledTime).catch(() => false)) return;
+      // Learning from finished jobs (JOB_LEARN, owner 2026-12-12): on minutes 20 and 50 (UTC, no other run owns them), once a
+      // day the lessons are built (one model call at most), else up to 2 finished jobs of one company are compared with what
+      // Rivet or Tinsel predicted (counted, at most JL_BUDGET = 24 calls; about 12 more are spent by the steps before it on these minutes, so about 36 in all). When nothing was due it rests 2 hours at 2 reads a run. Reads only. When it read or wrote, the flows wait for the next minute
+      // (2 minutes an hour at most): accepted, as for uhTick.
+      if (await (await import("./joblearn")).jlTick(env, event.scheduledTime).catch(() => false)) return;
       // Every five minutes the phone calls are written down, and one sales call is marked against the playbook.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 1 && (await (await import("./callgrade")).gradeCallsNext(env).catch(() => null))) return;
       // Dunzo's scoreboard reads Jobber four times an hour on a run of its own, one kind of record each time.

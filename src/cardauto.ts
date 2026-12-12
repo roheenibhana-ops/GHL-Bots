@@ -447,6 +447,16 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
   ];
   const N = notes ? await import("./cardnotes") : null;
   const fromNotes = N ? ["There was no paper report card for this job. The app made the quote from the crew's photos and notes, so check it with extra care:", ...N.notesLines(rc.card), "The customer gets this report by itself one hour after the job is closed in Jobber, unless the paper card is photographed first. To send it now, use this link: " + `${ORIGIN(env)}/k/${id}/${await N.approveKey(env, id)}`] : [];
+  // What past jobs taught us (src/joblearn.ts), only when the values came from the photos and notes: a line or two for the
+  // team where those reads ran off on earlier jobs. The Jobber note stays the link only (Clark, 2026-12-02); prices never change.
+  const learned = notes ? await (async () => {
+    const JL = await import("./joblearn");
+    const ls = await JL.lessonsNow(env).catch(() => null);
+    if (!ls) return [] as string[];
+    const recs = (rc.card as { recommendations?: { feet?: number | null }[] }).recommendations ?? [];
+    const home = (rc.card as { home?: { stories?: number | null } }).home;
+    return JL.quoteHints(ls.lessons, ls.off, { gutterFt: recs.some((x) => x.feet) ? "photo or estimate" : undefined, stories: home?.stories ? "photo or estimate" : undefined, storiesN: home?.stories ?? null });
+  })() : [];
   // Just the name and the link (owner, 2026-12-03). The checks and prices are on the draft itself and on the dashboard.
   const sent = await emailTeam(env, `New draft quote #${r.quote.quoteNumber} in Jobber: ${job}`, [
     `${r.plan.client?.name ?? job}, quote #${r.quote.quoteNumber}: a draft quote is ready to check.`,
@@ -456,6 +466,7 @@ export async function autoQuote(env: Env, id: string, to?: string[], pick?: { cl
     ...(r.plan.mayHave?.length ? [`Check: the customer may already have bought ${r.plan.mayHave.join(", ")}. Jobber does not say which options they picked.`] : []),
     ...(r.plan.boughtCheck ? [`Check: the app could not read what this customer already bought (${r.plan.boughtCheck}), so nothing was taken off. Make sure the quote does not offer work they have.`] : []),
     ...fromNotes,
+    ...(learned.length ? ["What past jobs taught us:", ...learned.map((x) => "- " + x)] : []),
     ...spokenLines(rc.card),
     ...(was?.into ? [`This is the same quote #${was.number} the app made earlier from the crew's photo notes. The paper card has now come in, so its lines, note and message were rewritten from the real card. Anything changed by hand on that draft has been replaced.`] : []),
     ...((pick as { fromLights?: boolean } | undefined)?.fromLights ? ["This customer was not in Dunzo's Jobber. The app found them in Santa's Lights and copied them across, so check the client and the address."] : []),

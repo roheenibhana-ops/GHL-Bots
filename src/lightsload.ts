@@ -29,6 +29,7 @@ import { credsFor, getContact, ghlRaw } from "./ghl";
 import { inSendWindow, normalizePhone } from "./safety";
 import { chunk, leadOf, pacOffset, sendLeadTexts } from "./crewsheet";
 import { isTakedown, takedownWords } from "./takedown";
+import type { Learn } from "./joblearn";
 
 const TZ = "America/Los_Angeles";
 const E = (env: Env) => env as unknown as Record<string, string | undefined>;
@@ -326,6 +327,10 @@ export type LlRec = {
   dates?: string[]; open?: boolean; rooflineBought?: boolean; hash?: string; load?: Load | null; readAt?: string; checkedAt?: string; ranAs?: LlMode;
   line?: string | null; wouldWrite?: string | null; written?: { at: string; line: string; visits: number }; askedAt?: string; asked?: string; askResult?: string; wouldAsk?: string | null;
   askBlocked?: { at: string; why: string }; past?: string[]; askSeg?: string; askStatus?: string; askTries?: number; handsOff?: { at: string; why: string }; staleLine?: string | null; quo?: { at: string; text: string }; cc?: CcCache; photos?: string[]; errors?: { at: string; what: string }[];
+  /** The load as it stood before the first visit was done (src/joblearn.ts compares it with what the crew found). */
+  pre?: { at: string; load: Load; lines?: { name: string; quantity?: number | null }[]; learnIds?: string[] };
+  /** The lessons (src/joblearn.ts) the current load was read with. */
+  learnIds?: string[];
 };
 type Row = { id: number; body: LlRec };
 /** CompanyCam, read once a day: the photo notes of every project at the address, and up to 4 photo links with their lasting keys. */
@@ -567,6 +572,7 @@ const SYSTEM = [
   "6. Items are the extras bought besides the roofline, each with a count when one is given: for example {\"what\": \"36\\\" wreath w/red bow\", \"count\": 1, \"colour\": \"WW\"}, {\"what\": \"tree trunk\", \"count\": 2, \"colour\": \"WW\"}, {\"what\": \"pillar\", \"count\": 2, \"colour\": null}, {\"what\": \"ground lighting C9\", \"count\": null, \"colour\": null}. Use short singular names: wreath (with its size), tree trunk, tree, pillar, railing, bush, window, ground lighting C9, garland, archway. Do not list the roofline as an item.",
   "7. kind is \"permanent\" for permanent lighting (Minleon, track) and \"seasonal\" otherwise. For permanent jobs give permanentFt and trackColour (the colour of the track, such as Brown or White, only when Clark, a note or the customer stated it) and leave the seasonal fields null and items empty. When no track colour is stated, look at the photos (the fascia, roofline and trim colour, older CompanyCam projects at the address too) and put the track colour that would blend in best in trackColourSuggested, in one or two plain words (such as Brown, White, Tan, Grey, Black)" + (TRACK_COLOURS.length ? `, and it MUST be one of these Minleon track colours: ${TRACK_COLOURS.join(", ")}` : "") + ". A suggestion is never the customer's choice: trackColour stays null. When nothing can be told from the photos, trackColourSuggested is null.",
   "8. sources: a few words saying where the footage and the colour came from (for example \"footage: quote note Nov 3; colour: Clark's instructions\" or \"footage: estimate from 3 photos of the front, single story\"). unsure: what a person should check, or null.",
+  "9. WHAT PAST JOBS TAUGHT US. The message may end with lessons from earlier jobs, each with how many jobs back it. They may only shift footage you estimate from the photos or a track colour you suggest; they never change anything written, Clark's instructions or a colour that was stated. When a lesson changed an estimate, say so in sources.",
   "",
   "Answer with ONLY this JSON, no other words:",
   "{\"kind\": \"seasonal\" | \"permanent\", \"rooflineFt\": number | null, \"rooflineFtSource\": \"written\" | \"estimate\" | null, \"rooflineColour\": \"WW\" | \"CC\" | \"MC\" | other colour | null, \"items\": [{\"what\": string, \"count\": number | null, \"colour\": string | null}], \"trackColour\": string | null, \"trackColourSuggested\": string | null, \"permanentFt\": number | null, \"permanentFtSource\": \"written\" | \"estimate\" | null, \"sources\": string, \"changed\": string, \"unsure\": string | null}",
@@ -575,9 +581,11 @@ export const LL_SYSTEM = SYSTEM;
 
 /** Was this a request the API refused because of a picture (one it could not open or download)? Pure. */
 export const badPicture = (e: unknown) => { const m = String((e as Error)?.message ?? e); return /Claude API 400\b/.test(m) && /image|url|download|media|fetch/i.test(m); };
-async function extract(env: Env, sources: string, hint: "seasonal" | "permanent", photos: string[] = []): Promise<Load> {
+/** The read's message: the sources, then what past jobs taught us (never in SYSTEM, so the cached prefix stays the same), then the ask. Pure. */
+export const llAsk = (sources: string, hint: "seasonal" | "permanent", learned = "") => `${sources}${learned ? `\n\n${learned}` : ""}\n\nThis job looks ${hint} from its title. Answer with the JSON.`;
+async function extract(env: Env, sources: string, hint: "seasonal" | "permanent", photos: string[] = [], learned = ""): Promise<Load> {
   const agent = { name: "report", system: SYSTEM, cachePrefix: SYSTEM, maxTokens: 1200 };
-  const ask = `${sources}\n\nThis job looks ${hint} from its title. Answer with the JSON.`;
+  const ask = llAsk(sources, hint, learned);
   const content: Turn["content"] = [{ type: "text", text: ask }];
   photos.forEach((url, i) => { content.push({ type: "text", text: `Photo ${i + 1}:` }); content.push({ type: "image", source: { type: "url", url } }); });
   // A picture the model cannot open fails the whole request (a 400 about the image): then once more without the pictures.
@@ -596,7 +604,7 @@ const remember = (past: string[] | undefined, line: string) => [...(past ?? []).
 /** How many open visits get their line written in one run; the rest follow on the next check (call limit). */
 const VISIT_CAP = 2;
 
-async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: boolean, now: number, ref: { id: number | null }, all: LlRec[]): Promise<{ rec: LlRec; did: string }> {
+async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: boolean, now: number, ref: { id: number | null }, all: LlRec[], learn: Learn | null | undefined = undefined): Promise<{ rec: LlRec; did: string }> {
   const nowIso = new Date(now).toISOString();
   const kind = isPermanent(j.title) ? "permanent" : "seasonal";
   const ph = j.client?.phones.find((p) => p.primary) ?? j.client?.phones[0];
@@ -621,11 +629,20 @@ async function workJob(env: Env, row: Row | null, j: JJob, mode: LlMode, write: 
   const photos = [...new Set([...(r.cc?.urls ?? []), ...thread.photos, ...noteImages(j).slice(0, 2)])].slice(0, 6);
   r.photos = photos;
   const src = sourcesText(j, thread.lines, r.quo?.text ?? "", r.cc?.text ?? "", !!r.handsOff, photos.length);
-  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}`);
-  if (h !== r.hash || !r.load) {
-    try { r.load = await extract(env, src, kind, photos); r.hash = h; r.readAt = nowIso; did.push("read"); }
+  // What past jobs taught us (src/joblearn.ts): the lessons go into the read, and only their version (moved at most once a
+  // day) into the hash, so a new lesson does not make every job read again on every run.
+  const learned = learn?.text(kind) ?? "";
+  const h = hashOf(`${src}\n${photos.map(photoKey).join(" ")}\n${(r.cc?.keys ?? []).join(" ")}${learn?.hash(kind) ?? ""}`);
+  // learn === null: the lessons could not be read this run. A job already read is not read again now (a hash without the
+  // lessons would mean a read now and another when they are back); it waits for the next run.
+  if ((h !== r.hash && learn !== null) || !r.load) {
+    try { r.load = await extract(env, src, kind, photos, learned); r.hash = h; r.readAt = nowIso; r.learnIds = learn?.ids(kind) ?? []; did.push("read"); }
     catch (e) { err(r, `Reading: ${(e as Error).message}`, now); }
   }
+  // The prediction before the job, frozen once the first visit is done (no calls, not in the hash).
+  // Frozen once a visit is complete or a visit's Pacific day has come (the crew's photos and notes can be in before the visit
+  // is closed). It keeps the job's lines it read and the lessons it was read with (src/joblearn.ts).
+  if (r.load && (await import("./joblearn")).preOpen(j.visits.nodes, now)) r.pre = { at: nowIso, load: r.load, lines: j.lineItems.nodes.map((l) => ({ name: l.name, quantity: l.quantity ?? null })), learnIds: r.learnIds ?? [] };
   const line = loadLine(r.load);
   r.line = line;
   // An app line still in Jobber when there is nothing to write now: shown on the page, never deleted.
@@ -721,6 +738,7 @@ async function workStep(env: Env, s: State, mode: LlMode, write: boolean, now: n
   const out: { job: number; did: string }[] = [];
   if (!pick.length) return { jobs: out };
   const got = await readJobs(env, pick.map((c) => c.id));
+  const learn = await (await import("./joblearn")).learnFor(env, "lights").catch(() => null);
   for (const c of pick) {
     const j = got[c.id];
     const row = byJob.get(c.id) ?? null;
@@ -733,7 +751,7 @@ async function workStep(env: Env, s: State, mode: LlMode, write: boolean, now: n
     }
     try {
       const ref = { id: row?.id ?? null };
-      const { rec, did } = await workJob(env, row, j, mode, write, now, ref, [...recs.values()]);
+      const { rec, did } = await workJob(env, row, j, mode, write, now, ref, [...recs.values()], learn);
       await saveRec(env, ref.id, rec);
       recs.set(c.id, rec);
       out.push({ job: c.n, did });

@@ -578,7 +578,9 @@ const CLARK_PRODUCT: Partial<Record<NeedKey, (f: QbFacts) => string | null>> = {
   downspoutReplace: (f) => (f.downspoutSize === "3x4" ? "3x4 Square Downspout" : "2x3 Square Downspout"),
 };
 
-export interface DraftPlan { title: string; lines: QuoteLineIn[]; total: number; options: number; deposit: number; clark: string[]; notes: string[]; missing: string[]; priced: string[] }
+export interface DraftPlan { title: string; lines: QuoteLineIn[]; total: number; options: number; deposit: number; clark: string[]; notes: string[]; missing: string[]; priced: string[];
+  /** What past jobs taught us (src/joblearn.ts quoteHints), for the team only. Never changes a price. */
+  learned?: string[] }
 /** How the price book priced it, with every number, for the team only (the pinned note and Kristina's email). Pure. */
 export function pricedLines(p: PricedCard): string[] {
   const m = (n: number) => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -608,7 +610,7 @@ export function filterWords(desc: string, filterTicked: boolean): string {
   if (filterTicked) t = t.split("\n").filter((x) => !/ask about our downspout filters|optional add.?on[^\n]*filter/i.test(x)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return t;
 }
-export function buildDraft(f: QbFacts, products: { id: string; name: string; description: string | null }[], o: { pastJobs: number; photos: number }): DraftPlan {
+export function buildDraft(f: QbFacts, products: { id: string; name: string; description: string | null }[], o: { pastJobs: number; photos: number; learned?: string[] }): DraftPlan {
   const { card, facts, notes } = cardFromFacts(f);
   const priced = priceCard(card, facts);
   const built = productLines(priced, card, products);
@@ -681,7 +683,7 @@ export function buildDraft(f: QbFacts, products: { id: string; name: string; des
   lines = lines.map((l) => vagueLine({ ...l, name: l.productOrServiceId ? l.name : tidy(l.name), description: tidyLines(l.description) }));
   const sum = (ls: QuoteLineIn[]) => cents(ls.reduce((t, l) => t + l.quantity * l.unitPrice, 0));
   const missing = need.required.map((k) => QUESTION[k].split(" (")[0]);
-  return { title: vagueText(quoteTitle(f)) || "Quote", lines, total: sum(lines.filter((l) => l.recommended)), options: sum(lines.filter((l) => !l.recommended)), deposit: depositRate(o.pastJobs), clark: [...clark, ...built.unmatched.map((u) => "Not on the Jobber list: " + u), ...priced.notes], notes, missing, priced: pricedLines(priced) };
+  return { title: vagueText(quoteTitle(f)) || "Quote", lines, total: sum(lines.filter((l) => l.recommended)), options: sum(lines.filter((l) => !l.recommended)), deposit: depositRate(o.pastJobs), clark: [...clark, ...built.unmatched.map((u) => "Not on the Jobber list: " + u), ...priced.notes], notes, missing, priced: pricedLines(priced), learned: (o.learned ?? []).slice(0, 3) };
 }
 /** The attributes for Jobber's quoteCreate. Always a draft: nothing here ever marks it sent. Pure. */
 export function quoteAttributes(clientId: string, propertyId: string, d: DraftPlan, note: string, photos: string[]): Record<string, unknown> {
@@ -712,6 +714,7 @@ export function teamNote(l: QbLead, d: DraftPlan, said: string[]): string {
     d.missing.length ? "Still missing (not answered):\n" + d.missing.map((x) => "- " + x).join("\n") : d.clark.length ? "Nothing left to ask the customer. What the team reads from the photos or prices is below." : "Everything the price book needs was answered.",
     d.clark.length || d.notes.length ? "Clark to check or price:\n" + [...d.notes, ...d.clark].map((x) => "- " + x).join("\n") : "",
     d.priced?.length ? "How the price book priced it (the quote shows one price per line, no measurements):\n" + d.priced.map((x) => "- " + x).join("\n") : "",
+    d.learned?.length ? "What past jobs taught us:\n" + d.learned.map((x) => "- " + x).join("\n") : "",
     `Photos: ${l.photos.length}${l.otherPhotos ? `, plus ${l.otherPhotos} the app could not open (see the conversation)` : ""}.`,
   ].filter(Boolean).join("\n\n").slice(0, 9000);
 }
@@ -758,7 +761,7 @@ export function takeoverEmail(l: Pick<QbLead, "name" | "source" | "phone" | "cal
   };
 }
 /** The email when the Jobber draft is made: the number, the total, the link, and what Clark still has to check or price. Internal. Pure. */
-export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[]; priced?: string[] }): { subject: string; lines: string[] } {
+export function draftEmail(name: string, q: { quoteNumber: string; total: number; options: number; link: string | null }, d: { missing: string[]; clark: string[]; notes: string[]; priced?: string[]; learned?: string[] }): { subject: string; lines: string[] } {
   const subject = `Draft quote #${q.quoteNumber} ready for ${name}, ${money(q.total)}: check and send from Jobber`;
   const check = [...d.notes, ...d.clark, ...d.missing.map((m) => `Not answered by the customer: ${m}`)];
   return {
@@ -769,6 +772,7 @@ export function draftEmail(name: string, q: { quoteNumber: string; total: number
       ...(q.options ? [`Options on top: ${money(q.options)}.`] : []),
       ...(check.length ? ["What Clark still needs to check or price:", ...check.map((x) => "- " + x)] : ["Nothing left for Clark to price: everything the price book needs was answered."]),
       ...(d.priced?.length ? ["How it was priced (kept off the quote, which shows one price per line):", ...d.priced.map((x) => "- " + x)] : []),
+      ...(d.learned?.length ? ["What past jobs taught us:", ...d.learned.map((x) => "- " + x)] : []),
       "Nothing has been sent to the customer.",
     ],
   };
@@ -1493,7 +1497,11 @@ async function stepCore(env: Env, row: QbRow, l: QbLead, mode: QbMode, why: Due[
     }
     // The draft.
     const products: JobberProduct[] = await listProducts(env, "dunzo");
-    const d = buildDraft(l.facts, products, { pastJobs, photos: l.photos.length + (l.otherPhotos ?? 0) });
+    // What past jobs taught us (one read): a line in the team note and the email where this lead's facts carry a known bias.
+    const JL = await import("./joblearn");
+    const ls = await JL.lessonsNow(env).catch(() => null);
+    const learned = ls ? JL.quoteHints(ls.lessons, ls.off, JL.qbHintFrom(l.facts)) : [];
+    const d = buildDraft(l.facts, products, { pastJobs, photos: l.photos.length + (l.otherPhotos ?? 0), learned });
     if (!d.lines.length) { l.status = nextStatus(l.status, "handoff"); if (acts) await alertTeam(env, `Quote draft: nothing to quote for ${l.name} yet. Over to you.`).catch(() => undefined); return save("Nothing to quote: handed to the team."); }
     const note = teamNote(l, d, x.said);
     const summaryLines = d.lines.map((x2) => ({ name: x2.name, qty: x2.quantity, price: x2.unitPrice, recommended: x2.recommended }));
