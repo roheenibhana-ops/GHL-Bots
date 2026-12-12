@@ -589,6 +589,32 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
       catch (e) { return json({ error: errorText(e) }, 500); }
     }
     // Dunzo: the app's own schedule for approved jobs (Roheeni, 2026-12-11). GET reads the saved plan; run works it out again now (reads Jobber only).
+    // Archives one empty duplicate Jobber client (owner, 2026-12-11: "go clean it out", for the empty leads beside Nadene
+    // Uys and Vijay Singh). Only when it has no jobs, quotes, requests or invoices, AND another client with the same
+    // phone or email has work. Archived, never deleted, so it can be brought back in Jobber. Dry run unless apply.
+    if (p === "/admin/dash/jobber-dup-archive" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { account?: string; clientId?: string; apply?: boolean };
+      const a = b.account === "lights" ? "lights" : "dunzo";
+      if (!b.clientId) return json({ error: "clientId needed" }, 400);
+      type C = { id: string; name: string; isArchived: boolean; phones: { number: string }[]; emails: { address: string }[]; jobs: { totalCount: number }; quotes: { totalCount: number }; requests: { totalCount: number }; invoices: { totalCount: number } };
+      const bits = "id name isArchived phones { number } emails { address } jobs { totalCount } quotes { totalCount } requests { totalCount } invoices { totalCount }";
+      const c = (await gql<{ client: C | null }>(env, a, `query($id: EncodedId!) { client(id: $id) { ${bits} } }`, { id: b.clientId })).client;
+      if (!c) return json({ error: "no such client" }, 404);
+      const work = (x: C) => x.jobs.totalCount + x.quotes.totalCount + x.requests.totalCount + x.invoices.totalCount;
+      if (c.isArchived) return json({ name: c.name, result: "already archived" });
+      if (work(c)) return json({ name: c.name, result: "kept: it has jobs, quotes, requests or invoices" });
+      const digits = (n: string) => n.replace(/\D/g, "").slice(-10);
+      const phone = digits(c.phones[0]?.number ?? ""), email = (c.emails[0]?.address ?? "").trim().toLowerCase();
+      const term = phone || email;
+      if (!term) return json({ name: c.name, result: "kept: no phone or email to find its twin by" });
+      const others = (await gql<{ clients: { nodes: C[] } }>(env, a, `query($q: String!) { clients(searchTerm: $q, first: 10) { nodes { ${bits} } } }`, { q: term })).clients.nodes
+        .filter((x) => x.id !== c.id && !x.isArchived && ((phone && x.phones.some((y) => digits(y.number) === phone)) || (email && x.emails.some((y) => y.address.trim().toLowerCase() === email))));
+      const twin = others.find((x) => work(x) > 0);
+      if (!twin) return json({ name: c.name, result: "kept: no other client with the same phone or email has work" });
+      if (!b.apply) return json({ name: c.name, result: "would archive", keeps: { id: twin.id, name: twin.name } });
+      const r = await gql<{ clientArchive: { userErrors: { message: string }[] } }>(env, a, `mutation($id: EncodedId!) { clientArchive(clientId: $id) { userErrors { message } } }`, { id: c.id });
+      return json({ name: c.name, result: r.clientArchive.userErrors.length ? "not archived: " + r.clientArchive.userErrors.map((e) => e.message).join("; ") : "archived", keeps: { id: twin.id, name: twin.name } });
+    }
     // One Dunzo visit put on a day and time by hand from here (owner, 2026-12-11: Gregory Butler was promised Monday and
     // came off the calendar). The same rules as Atlas: never today, tomorrow only before 4:30pm Pacific, the visit is
     // read first and one that is complete is not touched. Atlas sees it as a person's visit and never moves it.
