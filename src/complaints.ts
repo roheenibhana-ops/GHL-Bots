@@ -6,9 +6,9 @@
 import type { Account, Env } from "./types";
 import { sb, sbAll } from "./db";
 import { runAgent } from "./agents";
-import { quoChunk, quoNumbers, quoUsers, type QuoCall, type QuoMessage } from "./quo";
+import { quoChunk, quoGet, quoKey, quoNumbers, quoTextsWith, quoUsers, pacDay, QUO_LINE_ID, type QuoCall, type QuoMessage } from "./quo";
 import { companyOf } from "./library";
-import { credsFor, conversationMessages, ghlRaw } from "./ghl";
+import { credsFor, conversationMessages, ghlOnce, ghlRaw } from "./ghl";
 
 export type Grade = "A" | "B" | "C" | "D" | "F";
 export interface Finding {
@@ -224,33 +224,402 @@ export async function complaintsStep(env: Env): Promise<{ done: boolean; read: n
   return { done: !!st.finishedAt, read: st.read, found: st.found, where };
 }
 
-// What the team has done for each customer, ticked on the page: Clark called, the problem fixed, the gesture done.
-export type Mark = { called?: boolean; fixed?: boolean; gesture?: boolean; at?: string };
-export const MARKS = ["called", "fixed", "gesture"] as const;
-async function marksRow(env: Env) {
-  const [r] = await sb<{ id: number; body: Record<string, Mark> }[]>(env, "GET", "library?kind=eq.cmpaction&select=id,body&order=id.desc&limit=1");
-  return r ?? null;
-}
-export async function complaintsMark(env: Env, ck: string, field: string, value: boolean): Promise<Mark> {
-  if (!ck || !(MARKS as readonly string[]).includes(field)) throw new Error("unknown mark");
-  const r = await marksRow(env);
-  const body = r?.body ?? {};
-  body[ck] = { ...body[ck], [field]: value, at: new Date().toISOString() };
-  if (r) await sb(env, "PATCH", `library?id=eq.${r.id}`, { body }, "return=minimal");
-  else await sb(env, "POST", "library", { company: "all", kind: "cmpaction", body }, "return=minimal");
-  return body[ck];
+
+// ---------- The team's side (owner, 2026-12-12): resolved, who has it, updates, and what happened since ----------
+// "Should see the newest to oldest complaints. Once they resolved they can move off ... Make a column for Vic Kristina so we
+// know who it's assigned to ... AND keep it updated with latest happening." All of this is for the team only: nothing here
+// is ever sent to a customer, and the conversation reads below never write to GoHighLevel or Quo.
+
+/** The people a customer can be handed to. Add a name here to add a person everywhere on the page. */
+export const ASSIGNEES = ["Vic", "Kristina"] as const;
+export const NOTE_MAX = 500;
+export const LOG_MAX = 30;
+export type LogEntry = { at: string; who: string; text: string; auto?: boolean };
+// What the team has done for each customer. `fixed` is the old tick; it now means resolved (kept so old marks still read).
+export type Mark = {
+  called?: boolean; fixed?: boolean; gesture?: boolean; at?: string;
+  resolved?: boolean; resolvedAt?: string; resolvedBy?: string;
+  assignee?: string; assignedAt?: string;
+  log?: LogEntry[];
+};
+export const MARKS = ["called", "fixed", "gesture", "resolved"] as const;
+
+/** A name the page may stamp: one of the team, else "Team". Pure. */
+export const cleanWho = (w?: string): string => (ASSIGNEES as readonly string[]).find((a) => a.toLowerCase() === String(w ?? "").trim().toLowerCase()) ?? "Team";
+
+/**
+ * Whether a customer is resolved. A `resolved` mark wins; an old `fixed` tick counts the same; with no mark at all, a
+ * customer whose complaint the reader found already put right (not open) counts as resolved. Pure.
+ */
+export function isResolved(m: Mark | undefined, open: boolean): boolean {
+  if (typeof m?.resolved === "boolean") return m.resolved;
+  if (typeof m?.fixed === "boolean") return m.fixed;
+  return !open;
 }
 
-/** The list for the dashboard: one line per customer, worst first. */
-export async function complaintsList(env: Env, co = "all") {
+const pushLog = (log: LogEntry[] | undefined, e: LogEntry) => [e, ...(log ?? [])].slice(0, LOG_MAX);
+
+/** A tick changed. Resolving stamps who and when and is written to the log; "fixed" is the same as resolved. Pure. */
+export function applyMark(prev: Mark | undefined, field: string, value: boolean, who: string, now: string): Mark {
+  const m: Mark = { ...(prev ?? {}) };
+  if (field === "resolved" || field === "fixed") {
+    m.resolved = value; m.fixed = value;
+    if (value) { m.resolvedAt = now; m.resolvedBy = who; } else { delete m.resolvedAt; delete m.resolvedBy; }
+    m.log = pushLog(m.log, { at: now, who, text: value ? "Marked resolved" : "Opened again", auto: true });
+  } else if (field === "called" || field === "gesture") {
+    m[field] = value;
+    if (value) m.log = pushLog(m.log, { at: now, who, text: field === "called" ? "Clark called them" : "Gesture done", auto: true });
+  } else throw new Error("unknown mark");
+  m.at = now;
+  return m;
+}
+
+/** Who has this customer. An empty or unknown name takes them off everyone. Pure. */
+export function applyAssign(prev: Mark | undefined, name: string, who: string, now: string): Mark {
+  const m: Mark = { ...(prev ?? {}) };
+  const to = (ASSIGNEES as readonly string[]).find((a) => a.toLowerCase() === String(name ?? "").trim().toLowerCase());
+  if ((m.assignee ?? "") === (to ?? "")) return m;
+  if (to) { m.assignee = to; m.assignedAt = now; } else { delete m.assignee; m.assignedAt = now; }
+  m.log = pushLog(m.log, { at: now, who, text: to ? `Assigned to ${to}` : "Taken off everyone", auto: true });
+  m.at = now;
+  return m;
+}
+
+/** A team update ("Vic called, offered a free clean"), newest first, at most LOG_MAX kept and NOTE_MAX characters each. Pure. */
+export function applyNote(prev: Mark | undefined, text: string, who: string, now: string): Mark {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
+  if (!t) throw new Error("Write the update first.");
+  return { ...(prev ?? {}), log: pushLog(prev?.log, { at: now, who, text: t }), at: now };
+}
+
+/** The day of a customer's newest complaint (YYYY-MM-DD): the newest `when` among their issues, else none. Pure. */
+export function complaintDay(x: { when?: string; issues?: { when?: string }[] }): string {
+  return [x.when, ...(x.issues ?? []).map((i) => i.when)].filter((w): w is string => !!w && /^\d{4}-\d{2}-\d{2}$/.test(w)).sort().pop() ?? "";
+}
+const newestAt = (x: { at?: string; issues?: { at?: string }[] }) => [x.at, ...(x.issues ?? []).map((i) => i.at)].filter(Boolean).sort().pop() ?? "";
+
+/**
+ * Newest complaint first. The complaint's own date (`when`, read from the conversation) decides; `at` is when the scan
+ * wrote it down, so it only breaks ties. Customers whose complaint has no date go last, then the worst grade first. Pure.
+ */
+export function newestFirst<T extends { when?: string; at?: string; grade: Grade; issues?: { when?: string; at?: string }[] }>(list: T[]): T[] {
+  const order = (g: Grade) => GRADES.indexOf(g);
+  return [...list].sort((a, b) => {
+    const da = complaintDay(a), db = complaintDay(b);
+    if (da !== db) return !da ? 1 : !db ? -1 : db.localeCompare(da);
+    return newestAt(b).localeCompare(newestAt(a)) || order(b.grade) - order(a.grade);
+  });
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Today", "Yesterday", "3 days ago", else "Dec 4" (with the year when it is not this year). Both days YYYY-MM-DD. Pure. */
+export function relDay(day: string | undefined, today: string): string {
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+  const diff = Math.round((Date.parse(today + "T12:00:00Z") - Date.parse(day + "T12:00:00Z")) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  if (diff > 1 && diff < 7) return `${diff} days ago`;
+  const [y, mo, d] = day.split("-").map(Number);
+  return `${MONTHS[mo - 1]} ${d}${y === Number(today.slice(0, 4)) ? "" : `, ${y}`}`;
+}
+
+/** One message with the customer, from GoHighLevel or Quo, as the page shows it. */
+export type ConvMsg = { at: string; dir: "in" | "out"; who: string; via: "GoHighLevel" | "Quo text" | "Quo call"; text: string };
+/** What the conversations say since the complaint, kept per customer (library kind `uhlatest`, one row each). */
+export type UhLatest = { ck: string; refreshedAt: string; last?: ConvMsg; newMsg?: ConvMsg; since?: number; error?: string };
+/** The newest thing that happened, a team update or a message, for the Latest column. */
+export type Happening = { at: string; kind: "note" | "message"; who: string; text: string; dir?: "in" | "out"; via?: string };
+
+/** A message cut to one plain line of at most `n` characters (links shown as [link]). Pure. */
+export function summarize(m: ConvMsg, n = 160): ConvMsg {
+  const t = String(m.text ?? "").replace(/https?:\/\/\S+/g, "[link]").replace(/[–—]/g, ",").replace(/\s+/g, " ").trim();
+  return { ...m, text: t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t };
+}
+
+/**
+ * From every message with the customer: the newest one on or after the complaint day (`last`), how many there were, and
+ * `newMsg`: the newest message FROM the customer after the complaint day that sounds like trouble, when no PERSON has written
+ * to them since (the bots' own acknowledgements are "Automated" and do not count as an answer). `afterDay` is the complaint day (Pacific, YYYY-MM-DD). Pure.
+ */
+export function convLatest(msgs: ConvMsg[], afterDay: string): { last?: ConvMsg; newMsg?: ConvMsg; since: number } {
+  const day = (iso: string) => pacDay(iso) || iso.slice(0, 10);
+  const since = msgs.filter((m) => m.text.trim() && (!afterDay || day(m.at) >= afterDay)).sort((a, b) => b.at.localeCompare(a.at));
+  const last = since[0] ? summarize(since[0]) : undefined;
+  const trouble = since.find((m) => m.dir === "in" && (!afterDay || day(m.at) > afterDay) && TROUBLE.test(m.text));
+  const answered = trouble && since.some((m) => m.dir === "out" && m.who !== "Automated" && m.at > trouble.at);
+  return { last, newMsg: trouble && !answered ? summarize(trouble) : undefined, since: since.length };
+}
+
+/** The newest of the latest team update (not the automatic log lines) and the latest message. Pure. */
+export function pickLatest(log: LogEntry[] | undefined, conv: UhLatest | undefined): Happening | null {
+  const note = (log ?? []).filter((e) => !e.auto).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const msg = conv?.last;
+  if (note && (!msg || note.at >= msg.at)) return { at: note.at, kind: "note", who: note.who, text: note.text };
+  if (msg) return { at: msg.at, kind: "message", who: msg.who, text: msg.text, dir: msg.dir, via: msg.via };
+  return null;
+}
+
+/**
+ * Which open customers to read the conversations of next: never read first, then the longest ago, skipping anyone read
+ * in the last `minAgeH` hours and anyone with no phone or GoHighLevel id to look up. Pure.
+ */
+export function pickRefresh(cands: { ck: string; resolved: boolean; phone?: string; ghlId?: string }[], latest: Record<string, { refreshedAt?: string } | undefined>, now: number, n: number, minAgeH = 6): string[] {
+  const cut = new Date(now - minAgeH * 3600_000).toISOString();
+  return cands
+    .filter((c) => !c.resolved && (digits(c.phone) || c.ghlId))
+    .map((c) => ({ ck: c.ck, r: latest[c.ck]?.refreshedAt ?? "" }))
+    .filter((c) => c.r < cut)
+    .sort((a, b) => a.r.localeCompare(b.r))
+    .slice(0, Math.max(0, n))
+    .map((c) => c.ck);
+}
+
+/** Whether a customer shows under a filter. Every filter but Resolved and All shows open customers only. Pure. */
+export function inFilter(x: { resolved: boolean; assignee?: string | null; grade: Grade; newMsg?: unknown }, f: string): boolean {
+  if (f === "all") return true;
+  if (f === "resolved") return x.resolved;
+  if (x.resolved) return false;
+  if (f === "open") return true;
+  if (f === "new") return !!x.newMsg;
+  if (f === "unassigned") return !x.assignee;
+  if (f === "bad") return x.grade === "D" || x.grade === "F";
+  if (f.startsWith("a:")) return x.assignee === f.slice(2);
+  return false;
+}
+/** The count on each filter tab. Pure. */
+export function filterCounts(list: { resolved: boolean; assignee?: string | null; grade: Grade; newMsg?: unknown }[]): Record<string, number> {
+  const keys = ["open", "new", ...ASSIGNEES.map((a) => `a:${a}`), "unassigned", "bad", "resolved", "all"];
+  return Object.fromEntries(keys.map((k) => [k, list.filter((x) => inFilter(x, k)).length]));
+}
+
+// Marks are kept one row per customer (library kind `cmpmark`, body { ck, mark }), so two people saving different customers
+// at the same time never lose each other's change. The old single `cmpaction` row (every customer in one body) is still
+// read, so marks made before the change keep counting; a customer's own `cmpmark` row wins over it.
+type MarkRow = { ck: string; mark: Mark };
+async function legacyMarks(env: Env): Promise<Record<string, Mark>> {
+  const [r] = await sb<{ body: Record<string, Mark> }[]>(env, "GET", "library?kind=eq.cmpaction&select=body&order=id.desc&limit=1");
+  return r?.body ?? {};
+}
+/** Every customer's marks: the old shared row, then each customer's own row on top (newest row last wins). */
+async function marksMap(env: Env): Promise<Record<string, Mark>> {
+  const [old, rows] = await Promise.all([legacyMarks(env), sbAll<{ body: MarkRow }>(env, "library?kind=eq.cmpmark&select=body&order=id.asc")]);
+  const out: Record<string, Mark> = { ...old };
+  for (const r of rows) if (r.body?.ck) out[r.body.ck] = r.body.mark ?? {};
+  return out;
+}
+/** Reads this one customer's marks right before writing, changes them, and writes only that customer's row back. */
+async function changeMark(env: Env, ck: string, f: (m: Mark | undefined) => Mark): Promise<Mark> {
+  if (!ck) throw new Error("No customer given.");
+  const q = `library?kind=eq.cmpmark&body->>ck=eq.${encodeURIComponent(ck)}`;
+  const [own] = await sb<{ body: MarkRow }[]>(env, "GET", `${q}&select=body&order=id.desc&limit=1`);
+  const prev = own ? own.body.mark : (await legacyMarks(env))[ck];
+  const mark = f(prev);
+  const body: MarkRow = { ck, mark };
+  if (own) await sb(env, "PATCH", q, { body }, "return=minimal");
+  else await sb(env, "POST", "library", { company: "all", kind: "cmpmark", body }, "return=minimal");
+  return mark;
+}
+export async function complaintsMark(env: Env, ck: string, field: string, value: boolean, who?: string): Promise<Mark> {
+  if (!(MARKS as readonly string[]).includes(field)) throw new Error("unknown mark");
+  const at = new Date().toISOString();
+  return changeMark(env, ck, (m) => applyMark(m, field, value, cleanWho(who), at));
+}
+export async function complaintsAssign(env: Env, ck: string, name: string, who?: string): Promise<Mark> {
+  const at = new Date().toISOString();
+  return changeMark(env, ck, (m) => applyAssign(m, name, cleanWho(who), at));
+}
+/** A team update. Written by the person picked on the page, else the customer's assignee, else "Team". */
+export async function complaintsNote(env: Env, ck: string, text: string, who?: string): Promise<Mark> {
+  const at = new Date().toISOString();
+  return changeMark(env, ck, (m) => applyNote(m, text, cleanWho(who) !== "Team" ? cleanWho(who) : cleanWho(m?.assignee), at));
+}
+
+// ---------- What happened since: the newest message either way, read from GoHighLevel and Quo (read only) ----------
+const e164 = (p: string) => (p.trim().startsWith("+") ? "+" + p.replace(/\D/g, "") : "+1" + digits(p));
+
+/**
+ * The customer's GoHighLevel id in one company: taken only from a finding of that company (a customer of both companies
+ * has a different contact in each location). Without the issue list, the line's own id when its company matches. Pure.
+ */
+export function ghlIdFor(x: { company: Account | "unknown"; ghlId?: string; issues?: { company: Account | "unknown"; ghlId?: string }[] }, co: Account): string | undefined {
+  return (x.issues ?? [x]).find((f) => f.company === co && f.ghlId)?.ghlId;
+}
+/** The one contact from a GoHighLevel phone search whose phone is this number (the search also matches other fields). Pure. */
+export function contactByPhone<T extends { id: string; phone?: string | null }>(list: T[] | undefined, phone: string): T | undefined {
+  const want = digits(phone);
+  return want ? (list ?? []).find((c) => digits(c.phone ?? "") === want) : undefined;
+}
+
+/** Outside calls one customer's read can take: GoHighLevel up to 3 per company tried, Quo 1 for calls and 2 per line, and 2 writes. */
+export const refreshCost = (c: { company: Account | "unknown"; ghlId?: string; phone?: string; issues?: { company: Account | "unknown"; ghlId?: string }[] }): number => {
+  const cos = c.company === "unknown" ? 2 : 1;
+  const ghl = c.company !== "unknown" && ghlIdFor(c, c.company) ? 2 : 3 * cos;
+  const quo = digits(c.phone) ? 1 + 2 * cos : 0;
+  return ghl + quo + 2;
+};
+
+/** Every recent message with one customer in GoHighLevel and Quo. Never writes anything. A part that fails is named in `errors`. */
+async function convFor(env: Env, c: { phone?: string; ghlId?: string; company: Account | "unknown"; name?: string; issues?: { company: Account | "unknown"; ghlId?: string }[] }, users: Record<string, string>): Promise<{ msgs: ConvMsg[]; errors: string[] }> {
+  const msgs: ConvMsg[] = [];
+  const errors: string[] = [];
+  const cos = (c.company === "unknown" ? ["dunzo", "lights"] : [c.company]) as Account[];
+  const them = c.name?.split(" ")[0] || "Customer";
+  // GoHighLevel: the contact (by this company's id, else by phone with the phone checked), their newest conversation, its
+  // last 30 messages. Each call is made once, without the 429 retries, so a busy minute cannot pass the call limit.
+  for (const co of cos) {
+    try {
+      const creds = credsFor(env, co);
+      let contactId = ghlIdFor(c, co);
+      if (!contactId && digits(c.phone)) {
+        const r = await ghlOnce<{ contacts?: { id: string; phone?: string | null }[] }>(creds, "GET", `/contacts/?locationId=${encodeURIComponent(creds.locationId)}&query=${encodeURIComponent(digits(c.phone))}&limit=5`);
+        contactId = contactByPhone(r.contacts, c.phone!)?.id;
+      }
+      if (!contactId) continue;
+      const cv = await ghlOnce<{ conversations?: { id: string }[] }>(creds, "GET", `/conversations/search?locationId=${encodeURIComponent(creds.locationId)}&contactId=${encodeURIComponent(contactId)}&limit=1&sortBy=last_message_date&sort=desc`);
+      const id = cv.conversations?.[0]?.id;
+      if (id) {
+        const got = await ghlOnce<{ messages?: { messages?: { direction?: string; body?: string; dateAdded?: string; userId?: string }[] } }>(creds, "GET", `/conversations/${encodeURIComponent(id)}/messages?limit=30`);
+        for (const m of got.messages?.messages ?? []) {
+          if (!m.body?.trim() || !m.dateAdded || /^Opportunity (created|updated)/i.test(m.body)) continue;
+          const dir = m.direction === "inbound" ? "in" : "out";
+          msgs.push({ at: new Date(m.dateAdded).toISOString(), dir, who: dir === "in" ? them : m.userId ? "Team" : "Automated", via: "GoHighLevel", text: m.body });
+        }
+      }
+      break;
+    } catch (e) { errors.push(`GoHighLevel ${co}: ${String((e as Error).message ?? e).slice(0, 120)}`); }
+  }
+  // Quo: calls with this number (summaries, voicemails), and texts both ways on the company's line(s). Never retried.
+  const key = quoKey(env);
+  if (key && digits(c.phone)) {
+    const phone = e164(c.phone!);
+    try {
+      const calls = (await quoGet<{ data?: QuoCall[] }>(env, "/calls", { include: "summary,voicemail", participant: phone, limit: 20 }, key, 0)).data ?? [];
+      for (const k of calls) {
+        if (k.participants && !k.participants.some((p) => digits(typeof p === "string" ? p : p.phoneNumber) === digits(phone))) continue;
+        const said = k.voicemail?.transcript ? `Voicemail: ${k.voicemail.transcript}` : k.summary?.summary?.length ? k.summary.summary.join(" ") : k.duration ? `Call, ${Math.max(1, Math.round(k.duration / 60))} min` : k.direction === "incoming" ? "Missed call" : "Call, no answer";
+        const dir = k.direction === "incoming" ? "in" : "out";
+        msgs.push({ at: k.createdAt, dir, who: dir === "in" ? them : users[k.answeredBy ?? k.initiatedBy ?? ""] ?? "Team", via: "Quo call", text: said });
+      }
+    } catch (e) { errors.push(`Quo calls: ${String((e as Error).message ?? e).slice(0, 120)}`); }
+    for (const co of cos) {
+      try {
+        for (const m of await quoTextsWith(env, QUO_LINE_ID[co], phone, key, 0)) {
+          if (!m.text?.trim()) continue;
+          const dir = m.direction === "incoming" ? "in" : "out";
+          msgs.push({ at: m.createdAt, dir, who: dir === "in" ? them : m.userId ? users[m.userId] ?? "Team" : "Automated", via: "Quo text", text: m.text });
+        }
+      } catch (e) { errors.push(`Quo texts ${co}: ${String((e as Error).message ?? e).slice(0, 120)}`); }
+    }
+  }
+  return { msgs, errors };
+}
+
+async function latestMap(env: Env): Promise<Record<string, UhLatest>> {
+  const rows = await sbAll<{ body: UhLatest }>(env, "library?kind=eq.uhlatest&select=body&order=id.asc");
+  return Object.fromEntries(rows.filter((r) => r.body?.ck).map((r) => [r.body.ck, r.body]));
+}
+async function saveLatest(env: Env, v: UhLatest): Promise<void> {
+  const got = await sb<unknown[]>(env, "PATCH", `library?kind=eq.uhlatest&body->>ck=eq.${encodeURIComponent(v.ck)}`, { body: v }, "return=representation");
+  if (!got?.length) await sb(env, "POST", "library", { company: "all", kind: "uhlatest", body: v }, "return=minimal");
+}
+type Cust = ReturnType<typeof byCustomer>[number];
+async function refreshCustomer(env: Env, x: Cust, users: Record<string, string>): Promise<UhLatest> {
+  const { msgs, errors } = await convFor(env, x, users);
+  const day = complaintDay(x) || pacDay(x.at);
+  const r = convLatest(msgs, day);
+  const v: UhLatest = { ck: x.ck, refreshedAt: new Date().toISOString(), ...(r.last ? { last: r.last } : {}), ...(r.newMsg ? { newMsg: r.newMsg } : {}), since: r.since, ...(errors.length ? { error: errors.join("; ") } : {}) };
+  await saveLatest(env, v);
+  return v;
+}
+async function loadAll(env: Env) {
   const [st] = await sb<{ body: ScanState }[]>(env, "GET", "library?kind=eq.cmpstate&select=body&order=id.desc&limit=1");
   const rows = (await sbAll<{ body: Finding }>(env, "library?kind=eq.complaint&select=body&order=id.asc")).map((r) => r.body);
-  const marks = (await marksRow(env))?.body ?? {};
-  const list = byCustomer(rows).filter((x) => co === "all" || x.company === co || x.company === "unknown").map((x) => ({ ...x, mark: marks[x.ck] ?? {} }));
-  const s = st?.body;
+  return { st: st?.body ?? null, customers: byCustomer(rows) };
+}
+
+/** The Refresh button: reads one customer's conversations now. */
+export async function complaintsRefresh(env: Env, ck: string): Promise<{ latest: UhLatest }> {
+  const { st, customers } = await loadAll(env);
+  const x = customers.find((c) => c.ck === ck);
+  if (!x) throw new Error("That customer is not on the list.");
+  return { latest: await refreshCustomer(env, x, st?.users ?? {}) };
+}
+
+/**
+ * The minute the cron reads conversations on: minutes ending 4 (UTC). Known cost: on a minute it reads someone, the flow
+ * watcher/runner and Quote draft's lead search do not run that minute (1 flow run in 10; leads are found again on the next
+ * even minute, so at most about 2 minutes later). Accepted so the page keeps up with about 455 open customers.
+ */
+export const uhSlot = (minute: number) => minute % 10 === 4;
+/**
+ * Outside calls for the customers' reads in one run, on top of the 5 Supabase reads before them. The same minute has
+ * already spent calls (settings, card and quote watches, the no card email's Jobber reads), so this stays well under 50.
+ */
+export const UH_BUDGET = 20;
+export const UH_MAX = 3;
+/**
+ * Cron: on minutes ending 4, up to UH_MAX open customers whose conversations were read longest ago (never read first), as
+ * many as fit in UH_BUDGET outside calls (refreshCost each). A read that fails is still stamped `refreshedAt` (earlier
+ * findings kept, the error shown), so a failing customer goes to the back of the line. Returns true when it read anyone.
+ */
+export async function uhTick(env: Env, now: number, o: { force?: boolean } = {}): Promise<boolean> {
+  if (!o.force && !uhSlot(new Date(now).getUTCMinutes())) return false;
+  const { st, customers } = await loadAll(env);
+  if (!customers.length) return false;
+  const marks = await marksMap(env);
+  const latest = await latestMap(env);
+  const cands = customers.map((x) => ({ ...x, resolved: isResolved(marks[x.ck], x.open) }));
+  const picks = pickRefresh(cands, latest, now, UH_MAX);
+  let used = 0, did = 0;
+  for (const ck of picks) {
+    const x = customers.find((c) => c.ck === ck)!;
+    const cost = refreshCost(x);
+    if (used + cost > UH_BUDGET) break;
+    used += cost;
+    try { await refreshCustomer(env, x, st?.users ?? {}); }
+    catch (e) {
+      const prev = latest[ck];
+      await saveLatest(env, { ...(prev ?? {}), ck, refreshedAt: new Date().toISOString(), error: `Read failed: ${String((e as Error).message ?? e).slice(0, 160)}` }).catch(() => undefined);
+    }
+    did++;
+  }
+  return did > 0;
+}
+
+/** The list for the dashboard: one line per customer, newest complaint first, with who has it and the latest happening. */
+export async function complaintsList(env: Env, co = "all") {
+  const { st: s, customers } = await loadAll(env);
+  const marks = await marksMap(env);
+  const latest = await latestMap(env).catch(() => ({} as Record<string, UhLatest>));
+  const now = new Date().toISOString();
+  const today = pacDay(now);
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const list = newestFirst(customers.filter((x) => co === "all" || x.company === co || x.company === "unknown")).map((x) => {
+    const mark = marks[x.ck] ?? {};
+    const lt = latest[x.ck];
+    const resolved = isResolved(mark, x.open);
+    const day = complaintDay(x);
+    const hap = pickLatest(mark.log, lt);
+    // A team update written after the customer's new message counts as an answer to it.
+    const lastNote = (mark.log ?? []).filter((e) => !e.auto).map((e) => e.at).sort().pop() ?? "";
+    const newMsg = !resolved && lt?.newMsg && lastNote < lt.newMsg.at ? lt.newMsg : null;
+    return {
+      ...x, mark, resolved, assignee: mark.assignee ?? null, day, ago: relDay(day, today) || "Date not known",
+      latest: hap ? { ...hap, ago: relDay(pacDay(hap.at), today) } : null,
+      newMsg: newMsg ? { ...newMsg, ago: relDay(pacDay(newMsg.at), today) } : null,
+      conv: lt?.last ?? null, refreshedAt: lt?.refreshedAt ?? null, refreshError: lt?.error ?? null,
+      resolvedAgo: mark.resolvedAt ? relDay(pacDay(mark.resolvedAt), today) : null,
+    };
+  });
+  const open = list.filter((x) => !x.resolved);
   return {
     scan: s ? { startedAt: s.startedAt, finishedAt: s.finishedAt ?? null, texts: s.msgSeen, calls: s.callsSeen, ghl: (s.ghl.dunzo?.seen ?? 0) + (s.ghl.lights?.seen ?? 0), read: s.read } : null,
+    assignees: [...ASSIGNEES],
+    today,
     counts: Object.fromEntries(GRADES.map((g) => [g, list.filter((x) => x.grade === g).length])),
+    openGrades: Object.fromEntries(GRADES.map((g) => [g, open.filter((x) => x.grade === g).length])),
+    kpis: { open: open.length, newMsgs: open.filter((x) => x.newMsg).length, unassigned: open.filter((x) => !x.assignee).length, resolvedWeek: list.filter((x) => x.resolved && (x.mark.resolvedAt ?? "") >= weekAgo).length },
+    filters: filterCounts(list),
     customers: list,
   };
 }

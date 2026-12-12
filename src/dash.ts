@@ -668,7 +668,11 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
         if (p === "/admin/dash/unhappy") return json(await C.complaintsList(env, url.searchParams.get("co") ?? "all"));
         if (p === "/admin/dash/unhappy-start" && req.method === "POST") return json(await C.complaintsStart(env).then((s) => ({ startedAt: s.startedAt })));
         if (p === "/admin/dash/unhappy-step" && req.method === "POST") return json(await C.complaintsStep(env));
-        if (p === "/admin/dash/unhappy-mark" && req.method === "POST") { const b = await req.json() as { ck?: string; field?: string; value?: boolean }; return json(await C.complaintsMark(env, b.ck ?? "", b.field ?? "", b.value === true)); }
+        if (p === "/admin/dash/unhappy-mark" && req.method === "POST") { const b = await req.json() as { ck?: string; field?: string; value?: boolean; who?: string }; return json(await C.complaintsMark(env, b.ck ?? "", b.field ?? "", b.value === true, b.who)); }
+        // Who has this customer (Vic, Kristina or nobody), a team update, and a fresh read of their conversations (reads only).
+        if (p === "/admin/dash/unhappy-assign" && req.method === "POST") { const b = await req.json() as { ck?: string; name?: string; who?: string }; return json(await C.complaintsAssign(env, b.ck ?? "", b.name ?? "", b.who)); }
+        if (p === "/admin/dash/unhappy-note" && req.method === "POST") { const b = await req.json() as { ck?: string; text?: string; who?: string }; return json(await C.complaintsNote(env, b.ck ?? "", String(b.text ?? ""), b.who)); }
+        if (p === "/admin/dash/unhappy-refresh" && req.method === "POST") { const b = await req.json() as { ck?: string }; return json(await C.complaintsRefresh(env, b.ck ?? "")); }
       } catch (e) { return json({ error: errorText(e) }, 502); }
     }
     if (p.startsWith("/admin/dash/calls")) {

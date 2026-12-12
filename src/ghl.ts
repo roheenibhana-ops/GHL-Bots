@@ -33,6 +33,8 @@ async function call<T>(c: GhlCreds, method: string, path: string, body?: unknown
 
 /** A plain call to the GHL API, for one off lookups. */
 export const ghlRaw = <T>(c: GhlCreds, method: string, path: string, body?: unknown) => call<T>(c, method, path, body);
+/** The same call made exactly once: a 429 is an error, not retried (for cron reads that must stay inside the call limit). */
+export const ghlOnce = <T>(c: GhlCreds, method: string, path: string, body?: unknown) => call<T>(c, method, path, body, 4);
 
 /** One page of contacts. NOTE: body shape is from the OpenAPI spec; verify against a live account in the dry run. */
 export async function searchContacts(
