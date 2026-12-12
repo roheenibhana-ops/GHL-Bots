@@ -136,7 +136,7 @@ export function watchBudgetLine(v: UhValue, r: GestureRules, company?: Account |
 }
 
 // ---------- What the customer is worth, from Jobber (read only) ----------
-export interface ValJob { value: number; company: Account; number?: number; title?: string; at?: string; kind: "job" | "quote" }
+export interface ValJob { value: number; company: Account; number?: number; title?: string; at?: string; kind: "job" | "quote"; parts?: number }
 export interface UhValue {
   ck: string; at: string;
   job?: ValJob;
@@ -222,7 +222,19 @@ export function valueFrom(found: Partial<Record<Account, JValClient[]>>, complai
   const cut = complaint.day ?? "";
   const js = mine(jobs);
   const job = (cut ? newest(js.filter((j) => j.at && pacDayOf(j.at) <= cut)) : undefined) ?? newest(js) ?? newest(mine(quotes)) ?? (complaint.company === "unknown" ? undefined : newest(jobs) ?? newest(quotes));
-  return { ...(job ? { job: { ...job, value: Math.round(job.value) } } : {}), lifetime };
+  if (!job) return { lifetime };
+  // One project is often split into several jobs (a Lights purchase and its install): the jobs in the same company made
+  // in the 120 days up to the chosen job count together.
+  let out: ValJob = job;
+  if (job.kind === "job" && job.at) {
+    const end = Date.parse(job.at), from = end - 120 * 86400_000;
+    const same = jobs.filter((j) => j.company === job.company && j.at && Date.parse(j.at) <= end && Date.parse(j.at) >= from);
+    if (same.length > 1) {
+      const rest = same.filter((j) => j !== job).sort((a, b) => b.value - a.value);
+      out = { ...job, value: same.reduce((n, j) => n + j.value, 0), title: [job.title, ...rest.map((j) => j.title)].filter(Boolean).slice(0, 3).join(" + ") + (same.length > 3 ? " and more" : ""), parts: same.length };
+    }
+  }
+  return { job: { ...out, value: Math.round(out.value) }, lifetime };
 }
 
 const FIELDS = "id name phones { number } jobs(first: 50, sort: [{ key: CREATED_AT, direction: DESCENDING }]) { nodes { jobNumber title total jobStatus createdAt completedAt } } quotes(first: 20) { nodes { quoteNumber title quoteStatus createdAt amounts { total } } }";

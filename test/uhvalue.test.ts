@@ -252,3 +252,13 @@ describe("subjectCompany", () => {
     expect(subjectCompany("Nobody called back")).toBeUndefined();
   });
 });
+
+describe("valueFrom project", () => {
+  it("counts jobs of one project in the same company together", () => {
+    const c = (jobs: { n: number; t: number; at: string; title: string }[]) => [{ name: "J", jobs: { nodes: jobs.map((j) => ({ jobNumber: j.n, title: j.title, total: j.t, jobStatus: "active", createdAt: j.at, completedAt: null })) } }];
+    const v = valueFrom({ lights: c([{ n: 806, t: 400, at: "2026-09-05T04:54:53Z", title: "Purchase" }, { n: 790, t: 10000, at: "2026-08-20T00:00:00Z", title: "Install" }, { n: 500, t: 2000, at: "2025-11-01T00:00:00Z", title: "Old season" }]) } as never, { company: "lights", day: "2026-12-11" });
+    expect(v.job?.value).toBe(10400);
+    expect(v.job?.parts).toBe(2);
+    expect(v.lifetime.total).toBe(12400);
+  });
+});
