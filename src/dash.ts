@@ -730,7 +730,7 @@ export async function handleDash(req: Request, env: Env, url: URL, rawEnv: Env =
           return json({ connected: true, projects: list.map((x) => ({ id: x.id, name: x.name, address: CC.addressLine(x), photos: x.photo_count ?? 0, last: x.last_activity_at ?? x.created_at ?? null })) });
         }
         if (p === "/admin/dash/cc-walks") {
-          const r = await CC.projectWalks(env, [url.searchParams.get("project") ?? ""].filter((x) => /^\d+$/.test(x)), { maxFetch: 3 });
+          const r = await CC.projectWalks(env, [url.searchParams.get("project") ?? ""].filter((x) => /^\d+$/.test(x)), { maxFetch: 3, ...(url.searchParams.get("videos") === "1" ? { videos: 5, videoQueue: 3 } : {}) });
           return json(r);
         }
         // CompanyCam videos heard with speech to text (owner, 2026-12-12): one step of ccvTick now (looks for new videos on the
